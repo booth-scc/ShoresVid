@@ -1,0 +1,43 @@
+{
+  "_note": "Shape of the shared calibration contract (also used by the camera calibration ticket). Copy to calibration/cameras.json at the repo root, or pass --calibration=<path>. Every value here is a PLACEHOLDER copied from the reference app's PTZOptics assumptions, not a measurement of a BirdDog X4 Ultra. null falls back to the same placeholder.",
+  "cameras": [
+    {
+      "id": "cam-1",
+      "model": "BirdDog X4 Ultra",
+      "ip": "192.168.10.183",
+      "mount": {
+        "position": "back left",
+        "inverted": false,
+        "homePanCounts": 0,
+        "homeTiltCounts": 0
+      },
+      "pan": {
+        "countsPerDegree": 14.4,
+        "minCounts": -2448,
+        "maxCounts": 2448
+      },
+      "tilt": {
+        "countsPerDegree": 14.4,
+        "minCounts": -432,
+        "maxCounts": 1296
+      },
+      "zoom": {
+        "maxPosition": 16384,
+        "hfovDegrees": [
+          { "position": 0, "hfov": 58 },
+          { "position": 16384, "hfov": 3.175 }
+        ]
+      },
+      "speed": {
+        "panDegPerSecondWide": 60,
+        "panDegPerSecondTele": 6,
+        "tiltDegPerSecondWide": 40,
+        "tiltDegPerSecondTele": 4
+      },
+      "latencyMs": {
+        "commandToMotion": 110,
+        "absolutePositionAccuracyCounts": 0
+      }
+    }
+  ]
+}
