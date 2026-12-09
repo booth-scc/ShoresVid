@@ -157,6 +157,12 @@ Cost: one 128×256 embedding per ambiguous crossing, i.e. a few per service. Sam
 
 So: **~110 ms photons → VISCA command; 150–250 ms before the picture has visibly moved; several hundred ms to settle a large correction.**
 
+> **The ~110 ms is a budget estimate, not a measurement.** Only the 5.0 ms inference figure and the
+> LAN timings in that table were measured; the NDI glass-to-glass number is a certification ceiling
+> and the servo delay is vendor behaviour nobody has timed here. Anything downstream — including the
+> framing controller's default prediction horizon — must label it as an estimate until ticket #7
+> captures the real command-to-motion.
+
 What that means for the loop:
 
 - Out of a 100–200 ms budget, NDI eats essentially all of it. There is no version of Follow that reacts to where the speaker *was*; it must compute the error against a **predicted position ~150 ms ahead** (constant-velocity extrapolation, clamped, with the dead zone applied to the predicted position).

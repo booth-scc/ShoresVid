@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ShoresVid.FramingController;
 using ShoresVid.FramingController.Calibration;
+using ShoresVid.FramingController.Drive;
 using ShoresVid.FramingController.Overlay.Picture;
 
 namespace ShoresVid.FramingController.Overlay;
@@ -27,11 +28,14 @@ public sealed class MainWindow : Window
     private readonly CameraSetup _setup;
     private readonly SyntheticPictureSource _source;
     private readonly FramingController _controller;
+    private readonly ViscaDrive? _drive;
+    private readonly string _driveStatus;
     private readonly PreviewSurface _preview = new();
     private readonly TextBlock _traceText = new();
     private readonly TextBlock _statusText = new();
     private readonly TextBlock _shotText = new();
     private readonly TextBlock _phaseText = new();
+    private readonly TextBlock _horizonText = new();
     private readonly Button _pauseButton = new() { Content = "Pause" };
     private readonly Queue<string> _trace = new();
     private readonly DispatcherTimer _timer;
@@ -59,6 +63,22 @@ public sealed class MainWindow : Window
         _controller = new FramingController(_rule, _setup, SyntheticPictureSource.SettledPose(_setup, _rule), _options);
         _source = new SyntheticPictureSource(_setup) { Camera = _controller.Pose };
 
+        var driveRequested = args.Contains("--drive", StringComparer.OrdinalIgnoreCase);
+
+        // The UDP sink is constructed only if every drive check passes; a refused --drive never even
+        // opens a socket (the refusal is printed in the header instead).
+        var (drive, driveReason) = ViscaDrive.TryCreate(
+            calibration,
+            camera.Id,
+            driveRequested,
+            driveRequested ? ip => new UdpViscaSink(ip) : null);
+        _drive = drive;
+        _driveStatus = driveReason;
+
+        Title = drive is { Sink.IsLive: true }
+            ? "ShoresVid — Follow framing controller (DRIVE MODE)"
+            : "ShoresVid — Follow framing controller (offline prototype)";
+
         Content = BuildLayout(calibration, camera);
 
         _clock.Start();
@@ -66,7 +86,12 @@ public sealed class MainWindow : Window
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
 
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            _drive?.SendStop();
+            (drive?.Sink as IDisposable)?.Dispose();
+        };
     }
 
     private TimeSpan Now => (_pausedAt ?? _clock.Elapsed) - _pausedAccumulated;
@@ -77,10 +102,9 @@ public sealed class MainWindow : Window
 
         if (_paused)
         {
-            _preview.SetFraming(_rule, _lastCommand, _lastObservation);
+            _preview.SetFraming(_rule, _lastCommand, _lastObservation, _controller.PredictionHorizon);
             return;
         }
-
         _source.Camera = _controller.Pose;
         _source.Advance(now);
 
@@ -97,7 +121,9 @@ public sealed class MainWindow : Window
         _lastCommand = command;
         _lastObservation = observation;
 
-        _preview.SetFraming(_rule, command, observation);
+        _drive?.Send(command);
+
+        _preview.SetFraming(_rule, command, observation, _controller.PredictionHorizon);
         Record(command, now);
         UpdateReadouts(command);
     }
@@ -108,7 +134,7 @@ public sealed class MainWindow : Window
     private void Record(FramingCommand command, TimeSpan now)
     {
         var status = command.Lost ? "LOST hold" : command.InDeadZone ? "dead-zone" : "follow  ";
-        var visca = command.Visca?.ToHex() ?? "81 01 06 01 00 00 03 03 FF";
+        var visca = command.Visca.ToHex() + "  zoom-abs " + command.ViscaZoom.ToHex();
 
         var line = string.Create(CultureInfo.InvariantCulture,
             $"{now.Minutes:00}:{now.Seconds:00}.{now.Milliseconds / 10:00}  " +
@@ -128,11 +154,11 @@ public sealed class MainWindow : Window
             command.PanDegrees >= _setup.PanMaxDegrees - 1e-6;
 
         _statusText.Text = command.Lost
-            ? "LOST — holding still"
+            ? "LOST — holding still, stop sent"
             : atLimit
-                ? "AT TRAVEL LIMIT — holding"
+                ? "AT TRAVEL LIMIT — holding, stop sent"
                 : command.InDeadZone
-                    ? "Inside dead zone — no command"
+                    ? "Inside dead zone — no motion, stop sent"
                     : "Following";
 
         var hfov = _setup.Lens.HfovAt(command.ZoomPosition);
@@ -145,6 +171,9 @@ public sealed class MainWindow : Window
             ? $"speaker out of frame ({_source.Phase})"
             : $"speaker {_source.Phase} · true azimuth {_source.TrueAzimuthDegrees:+0.0;-0.0;0.0}° · " +
               $"predicted {command.PredictedCentreX:0} px, wanted {command.DesiredCentreX:0} px";
+
+        _horizonText.Text = string.Create(CultureInfo.InvariantCulture,
+            $"horizon {_controller.PredictionHorizon.TotalMilliseconds:0} ms — {_controller.PredictionHorizonBasis}");
     }
 
     private Control BuildLayout(CalibrationSet calibration, CameraCalibration camera)
@@ -191,9 +220,12 @@ public sealed class MainWindow : Window
 
         var subtitle = new TextBlock
         {
-            Text = "Synthetic picture, simulated lens. No camera is connected and nothing is sent over VISCA.",
+            Text = "Synthetic picture; the lens is simulated from the calibration, not read back. " +
+                   _driveStatus,
             FontSize = 12,
             Foreground = Dim,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 760,
         };
 
         var titleStack = new StackPanel { Spacing = 2 };
@@ -248,9 +280,12 @@ public sealed class MainWindow : Window
 
         var heading = new TextBlock
         {
-            Text = "Command trace — the 10 Hz command that would go to VISCA (velocity, plus the absolute target the drive loop would read back)",
+            Text = "Command trace — the 10 Hz datagrams handed to the drive sink: " +
+                   "pan/tilt velocity (81 01 06 01) and absolute zoom (81 01 04 47). " +
+                   "Nothing is read back from a camera in this prototype.",
             FontSize = 12,
             Foreground = Dim,
+            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 6),
         };
 
@@ -316,10 +351,26 @@ public sealed class MainWindow : Window
             v => _rule = _rule with { EasingRatePerSecond = v });
 
         stack.Children.Add(SectionHeading("Controller"));
-        AddSlider(stack, "Prediction horizon", 0.0, 300, _options.PredictionHorizon.TotalMilliseconds,
+        _horizonText.FontSize = 11;
+        _horizonText.Foreground = Dim;
+        _horizonText.TextWrapping = TextWrapping.Wrap;
+
+        AddSlider(stack, "Prediction horizon", 0.0, 300,
+            _options.PredictionHorizon?.TotalMilliseconds ?? _controller.PredictionHorizon.TotalMilliseconds,
             v => $"{v:0} ms",
             v => _options = _options with { PredictionHorizon = TimeSpan.FromMilliseconds(v) },
             applyOnChange: false);
+
+        stack.Children.Add(_horizonText);
+        stack.Children.Add(new TextBlock
+        {
+            Text = "100 ms is the NDI preview budget from follow-perception.md — an estimate, not a " +
+                   "measurement. The camera's measured command-to-motion is added to it when the " +
+                   "calibration file has one; drag the slider to override the whole horizon.",
+            FontSize = 11,
+            Foreground = Dim,
+            TextWrapping = TextWrapping.Wrap,
+        });
 
         stack.Children.Add(SectionHeading("Scenario"));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -422,11 +473,17 @@ public sealed class MainWindow : Window
             _pausedAt = _clock.Elapsed;
             _paused = true;
             _pauseButton.Content = "Resume";
+
+            // Pausing abandons the current velocity command: tell the head to stop.
+            _drive?.SendStop();
         }
     }
 
     private void ResetShot()
     {
+        // Reset abandons any move in flight before the pose jumps.
+        _drive?.SendStop();
+
         _paused = false;
         _pausedAt = null;
         _pausedAccumulated = TimeSpan.Zero;
@@ -440,7 +497,7 @@ public sealed class MainWindow : Window
         _lastObservation = null;
         _trace.Clear();
         _traceText.Text = string.Empty;
-        _preview.SetFraming(_rule, null, null);
+        _preview.SetFraming(_rule, null, null, _controller.PredictionHorizon);
     }
 
     private static CalibrationSet LoadCalibration(string[] args)

@@ -150,6 +150,24 @@ public class ViscaReplyTests
     }
 
     [Fact]
+    public void Rejects_a_five_nibble_Sony_FR7_reply_instead_of_reading_it_as_fact()
+    {
+        // The FR7 returns five nibbles per axis and a 0x6000 zoom; the X4 command takes four.
+        // Sony's layout is not BirdDog's, so a reply shaped that way must fail loudly.
+        var datagram = Reply(
+            0x11, 1,
+            0x90, 0x50,
+            0x00, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x02,
+            0xFF);
+
+        var reply = ViscaReplyParser.Parse(datagram, expectedSequence: 1);
+
+        var malformed = Assert.IsType<ViscaReply.Malformed>(reply);
+        Assert.Contains("Unrecognised", malformed.Reason);
+    }
+
+    [Fact]
     public void Rejects_position_bytes_that_are_not_nibbles()
     {
         var datagram = Reply(0x11, 1, 0x90, 0x50, 0x1A, 2, 3, 4, 5, 6, 7, 8, 0xFF);

@@ -52,6 +52,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
         "absolutePositionAccuracyCounts": null,
         "commandToAck": null,
         "commandToMotionMethod": null,
@@ -118,6 +119,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
         "absolutePositionAccuracyCounts": null,
         "commandToAck": null,
         "commandToMotionMethod": null,
@@ -175,6 +177,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
         "absolutePositionAccuracyCounts": null,
         "commandToAck": null,
         "commandToMotionMethod": null,
@@ -241,6 +244,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
         "absolutePositionAccuracyCounts": null,
         "commandToAck": null,
         "commandToMotionMethod": null,

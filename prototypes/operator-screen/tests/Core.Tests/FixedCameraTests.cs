@@ -5,49 +5,64 @@ namespace ShoresVid.Prototype.OperatorScreen.Core.Tests;
 public class FixedCameraTests
 {
     [Fact]
-    public void The_Maki_tile_offers_no_movement_controls()
+    public void The_Maki_is_a_box_source_and_not_a_Camera()
     {
         var screen = OperatorScreen.CreateDefault();
-        var maki = screen.Camera("Cam-2S");
 
+        var maki = screen.Source("Cam-2S");
+
+        // The GLOSSARY: the Maki is "not a Camera". The type is what makes that impossible to get
+        // wrong in the control panel.
+        Assert.IsType<BoxCamera>(maki);
+        Assert.IsNotType<Camera>(maki);
         Assert.False(maki.CanMove);
         Assert.False(maki.CanFollow);
+        Assert.True(maki.IsFixedSource);
         Assert.Empty(maki.Shots);
-        Assert.Equal(CommandOutcome.Blocked, screen.Nudge(maki, panDelta: 2.0, tiltDelta: 0));
-        Assert.Equal(CommandOutcome.Blocked, screen.Zoom(maki, delta: 0.05));
-        Assert.Null(screen.PendingPrompt);
+        Assert.Contains("fixed", maki.PositionText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void The_Maki_can_be_staged_and_cut_to_but_never_moves()
+    public void Staging_the_Maki_shows_an_explanation_and_no_movement_controls()
     {
         var screen = OperatorScreen.CreateDefault();
-        var maki = screen.Camera("Cam-2S");
-        var before = maki.Position;
+        var maki = screen.Source("Cam-2S");
+        var before = maki.PositionText;
 
         Assert.Equal(CommandOutcome.Done, screen.Stage(maki));
         Assert.Same(maki, screen.Next);
         Assert.Same(maki, screen.Controlled);
 
-        screen.Stage(maki);
-        screen.Nudge(maki, panDelta: 2.0, tiltDelta: 0);
-        screen.Zoom(maki, delta: 0.05);
-
-        Assert.Equal(before, maki.Position);
-        Assert.Contains("fixed", screen.Notice, StringComparison.OrdinalIgnoreCase);
+        // The control panel swaps to the explanation: no camera, no shots, and no Live takeover.
+        Assert.True(screen.ControlledIsFixed);
+        Assert.False(screen.ControlledCanMove);
+        Assert.Null(screen.ControlledCamera);
+        Assert.Empty(screen.ControlledShots);
+        Assert.Equal(before, maki.PositionText);
     }
 
     [Fact]
-    public void Starting_Follow_on_the_Maki_is_blocked()
+    public void Starting_Follow_on_the_Maki_is_impossible_because_it_is_not_a_Camera()
     {
         var screen = OperatorScreen.CreateDefault();
-        var maki = screen.Camera("Cam-2S");
-        screen.Stage(maki);
 
-        var outcome = screen.StartFollow(maki);
+        var maki = screen.Box("Cam-2S");
 
-        Assert.Equal(CommandOutcome.Blocked, outcome);
+        Assert.Throws<ArgumentException>(() => screen.Camera("Cam-2S"));
+        Assert.False(maki.CanStartFollow);
         Assert.False(maki.IsFollowing);
-        Assert.Contains("cannot follow", screen.Notice);
+    }
+
+    [Fact]
+    public void Cutting_to_the_Maki_is_allowed_and_it_never_moves()
+    {
+        var screen = OperatorScreen.CreateDefault();
+        var maki = screen.Source("Cam-2S");
+
+        screen.Stage(maki);
+        screen.Cut();
+
+        Assert.Same(maki, screen.Live);
+        Assert.True(screen.ControlledIsFixed);
     }
 }

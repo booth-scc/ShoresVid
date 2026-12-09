@@ -1,0 +1,28 @@
+ShoresVid — third-party credits
+===============================
+
+This repository contains ShoresVid's own clean-room C# implementation. The notices below are for
+upstream work and runtimes that ShoresVid is built against, refers to, or was modelled on. None of
+their code is copied into this repository except where a file says so.
+
+churchfront-video
+-----------------
+https://github.com/Churchfront/churchfront-video
+Copyright the churchfront-video contributors.
+Licensed under the Apache License, Version 2.0.
+Used as a *specification and acceptance test* for behaviour, not as source: see
+docs/adr/0002-clean-room-csharp.md. No churchfront-video source is copied or modified here.
+
+Figtree font
+------------
+Designed by Erik Kennedy.
+Licensed under the SIL Open Font License, Version 1.1.
+Credited because the project was planned around it (docs/adr/0002-clean-room-csharp.md). No font files
+are redistributed in this repository: the current prototypes request Inter, which Avalonia bundles for
+them, and nothing in this repo loads or embeds Figtree.
+
+NDI runtime and SDK
+-------------------
+NDI is © Vizrt NDI AB. The NDI runtime and SDK are used under Vizrt's NDI licence, not an open-source
+licence. They are **not** redistributed in this repository: NDI 6 Tools is installed separately on the
+livestream PC, and the P/Invoke façade in spike/NdiProbe binds to that installed runtime.

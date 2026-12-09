@@ -83,6 +83,40 @@ public class CalibrationMathTests
     }
 
     [Fact]
+    public void Speed_from_read_backs_uses_the_measured_travel_and_elapsed_time()
+    {
+        // 4000 counts at 160 counts/degree is 25 degrees, over 2 s: 12.5 deg/s.
+        var speed = CalibrationMath.SpeedFromReadBacks(
+            startCounts: 1000,
+            endCounts: 5000,
+            countsPerDegree: 160,
+            elapsed: TimeSpan.FromSeconds(2));
+
+        Assert.NotNull(speed);
+        Assert.Equal(12.5, speed.DegreesPerSecond, 6);
+        Assert.Equal(25, speed.TravelDegrees, 6);
+        Assert.Equal(TimeSpan.FromSeconds(2), speed.Elapsed);
+    }
+
+    [Fact]
+    public void Speed_from_read_backs_refuses_a_latency_dominated_short_move()
+    {
+        // 30 counts is 0.19 degrees: the command delay, not the servo, would set this number.
+        Assert.Null(CalibrationMath.SpeedFromReadBacks(
+            startCounts: 0,
+            endCounts: 30,
+            countsPerDegree: 160,
+            elapsed: TimeSpan.FromSeconds(1)));
+
+        // A move of the right length that completed suspiciously fast is also refused.
+        Assert.Null(CalibrationMath.SpeedFromReadBacks(
+            startCounts: 0,
+            endCounts: 4000,
+            countsPerDegree: 160,
+            elapsed: TimeSpan.FromMilliseconds(250)));
+    }
+
+    [Fact]
     public void Accuracy_reports_mean_and_max_absolute_count_error()
     {
         var errors = new (int Commanded, int ReadBack)[]

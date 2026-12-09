@@ -20,6 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ShoresVid.FramingController\ShoresVid.FramingController.csproj" />
+    <!-- The committed calibration file is parsed by two hand-maintained DTOs; this reference lets a
+         test prove they agree on it. See calibration/schema.md. -->
+    <ProjectReference Include="..\..\..\tools\ShoresVid.Calibration\ShoresVid.Calibration.csproj" />
   </ItemGroup>
 
 </Project>

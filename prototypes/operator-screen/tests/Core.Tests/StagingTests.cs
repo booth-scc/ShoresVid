@@ -46,7 +46,7 @@ public class StagingTests
         Assert.Same(screen.Next, screen.Controlled);
         var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
         Assert.Equal("Cam-1", prompt.CameraName);
-        Assert.Contains("on LIVE", prompt.Detail);
+        Assert.Contains("on Live", prompt.Detail);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class StagingTests
 
         Assert.Same(onLive, screen.Controlled);
         Assert.True(screen.ControlsMoveLiveCamera);
-        Assert.Contains("ON LIVE", screen.ControlHeading);
+        Assert.Contains("LIVE", screen.ControlHeading);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class StagingTests
     {
         var screen = OperatorScreen.CreateDefault();
         screen.Cut();
-        var onLive = screen.Live;
+        var onLive = screen.Camera("Cam-3");
         var before = onLive.Position;
 
         var outcome = screen.Nudge(onLive, panDelta: 2.0, tiltDelta: 0);
@@ -103,5 +103,28 @@ public class StagingTests
         Assert.Same(screen.Next, screen.Controlled);
         Assert.False(screen.ControlsMoveLiveCamera);
         Assert.Contains("NEXT", screen.ControlHeading);
+    }
+
+    [Fact]
+    public void A_tile_tap_stages_the_box_source_and_a_cut_puts_it_on_Live()
+    {
+        // The window's Tapped handler passes the tile's DataContext, which is a Source: the box tile
+        // must behave like any other tile even though it has no controls.
+        var screen = OperatorScreen.CreateDefault();
+        Source tapped = screen.Source("Cam-2S");
+
+        var outcome = screen.Stage(tapped);
+
+        Assert.Equal(CommandOutcome.Done, outcome);
+        Assert.Same(tapped, screen.Next);
+        Assert.Same(tapped, screen.Controlled);
+        Assert.False(screen.ControlsMoveLiveCamera);
+
+        screen.Cut();
+
+        Assert.Same(tapped, screen.Live);
+        Assert.True(tapped.IsLive);
+        Assert.Equal("Cam-2S Maki is a fixed box camera · NEXT", screen.ControlHeading);
+        Assert.Contains("fixed", screen.Controlled.ControlMarker, StringComparison.OrdinalIgnoreCase);
     }
 }

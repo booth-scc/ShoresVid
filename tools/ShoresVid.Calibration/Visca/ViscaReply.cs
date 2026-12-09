@@ -6,6 +6,11 @@ namespace ShoresVid.Calibration.Visca;
 /// A parsed VISCA reply. Parsing is driven by datagram length and payload shape, never by the
 /// first two payload bytes alone: <c>90 50</c> is both completion on socket 0 and the prefix of
 /// every inquiry reply.
+///
+/// The position-reply shapes are **spec-derived, not vendor-documented**: `docs/research/
+/// birddog-x4-visca.md` §2.2 records the expected four-nibble-per-axis layout as OUTSTANDING until
+/// one real reply is captured. Nothing here is known to match a BirdDog yet, so an unrecognised
+/// shape is a <see cref="ViscaReply.Malformed"/> failure, never a best-effort read.
 /// </summary>
 public abstract record ViscaReply
 {
@@ -96,6 +101,9 @@ public static class ViscaReplyParser
         }
 
         // Pan/tilt inquiry: 90 50 + four pan nibbles + four tilt nibbles + FF (11 bytes).
+        // SPEC-DERIVED, NOT CAPTURED: research §2.2 lists this layout as OUTSTANDING. A reply that
+        // does not have exactly this shape (for example Sony's five-nibble FR7 reply) falls through
+        // to the loud "Unrecognised" failure below rather than being read as if it matched.
         if (payload.Length == 11 && payload[0] == ReplyHeader && payload[1] == ReplyInquiry)
         {
             if (!TryDecodeNibbles(payload[2..10], out var values, out var reason))
@@ -108,7 +116,7 @@ public static class ViscaReplyParser
             return new ViscaReply.PanTiltPosition(pan, tilt);
         }
 
-        // Zoom inquiry: 90 50 + four nibbles + FF (7 bytes).
+        // Zoom inquiry: 90 50 + four nibbles + FF (7 bytes). Spec-derived; see the pan/tilt note.
         if (payload.Length == 7 && payload[0] == ReplyHeader && payload[1] == ReplyInquiry)
         {
             if (!TryDecodeNibbles(payload[2..6], out var values, out var reason))

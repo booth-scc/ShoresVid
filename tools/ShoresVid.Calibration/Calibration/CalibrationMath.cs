@@ -15,6 +15,9 @@ public sealed record AxisFit(
 
 public sealed record PositionAccuracy(double MeanAbsoluteCounts, int MaxAbsoluteCounts, int Samples);
 
+/// <summary>One axis's mechanical speed, with the travel and interval it was averaged over.</summary>
+public sealed record MeasuredSpeed(double DegreesPerSecond, double TravelDegrees, TimeSpan Elapsed);
+
 /// <summary>
 /// The derived quantities calibration exists to produce. Every function here is a pure
 /// transformation of read-backs and operator-measured angles, so the arithmetic can be checked
@@ -134,6 +137,40 @@ public static class CalibrationMath
         }
 
         return Math.Abs(endCounts - startCounts) / countsPerDegree / elapsed.TotalSeconds;
+    }
+
+    /// <summary>
+    /// A speed measurement is latency-dominated below this travel: the command delay and the
+    /// acceleration ramp are a fixed cost, so a short move mostly measures them, not the rate.
+    /// </summary>
+    public const double MinimumSpeedTravelDegrees = 20.0;
+
+    /// <summary>
+    /// Below this elapsed time the fixed costs (command latency, acceleration) dominate too much
+    /// for the average to describe the mechanical speed.
+    /// </summary>
+    public static readonly TimeSpan MinimumSpeedElapsed = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// Angular speed from the read-backs either side of a move, or null when the move was too short
+    /// (in angle or in time) to be separated from command latency and acceleration.
+    /// </summary>
+    public static MeasuredSpeed? SpeedFromReadBacks(
+        int startCounts,
+        int endCounts,
+        double countsPerDegree,
+        TimeSpan elapsed)
+    {
+        var travelDegrees = Math.Abs(endCounts - startCounts) / countsPerDegree;
+        if (travelDegrees < MinimumSpeedTravelDegrees || elapsed < MinimumSpeedElapsed)
+        {
+            return null;
+        }
+
+        return new MeasuredSpeed(
+            DegreesPerSecond(startCounts, endCounts, countsPerDegree, elapsed),
+            travelDegrees,
+            elapsed);
     }
 
     public static PositionAccuracy PositionAccuracy(

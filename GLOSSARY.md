@@ -7,7 +7,7 @@ The Windows control surface for Shores Community Church's live production: the s
 ### Switcher
 
 **Live**:
-The source currently on air — what the congregation and the stream are seeing.
+The source currently on Live — what the congregation and the stream are seeing.
 _Avoid_: Program, on-air, active
 
 **Next**:

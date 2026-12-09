@@ -41,6 +41,7 @@ public class CalibrationFileTests
             Assert.Empty(camera.Zoom.HfovDegrees);
             Assert.Null(camera.Speed.PanDegPerSecondWide);
             Assert.Null(camera.LatencyMs.CommandToMotion);
+            Assert.Null(camera.LatencyMs.PositionPollLowerBoundMs);
             Assert.Null(camera.LatencyMs.AbsolutePositionAccuracyCounts);
         }
     }
@@ -110,7 +111,11 @@ public class CalibrationFileTests
                 Assert.True(camera.GetProperty("speed").TryGetProperty(key, out _), key);
             }
 
-            foreach (var key in new[] { "commandToMotion", "absolutePositionAccuracyCounts" })
+            foreach (var key in new[]
+                     {
+                         "commandToMotion", "positionPollLowerBoundMs",
+                         "absolutePositionAccuracyCounts",
+                     })
             {
                 Assert.True(camera.GetProperty("latencyMs").TryGetProperty(key, out _), key);
             }

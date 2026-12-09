@@ -26,37 +26,49 @@ public partial class MainWindow : Window
 
     private void OnTileTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: Camera camera })
+        // Every tile is a Source, so the box source stages and cuts like any other. Only cameras get
+        // movement controls, and the Core decides that from the type.
+        if (sender is Control { DataContext: Source source })
         {
-            Screen.Stage(camera);
+            Screen.Stage(source);
         }
 
         e.Handled = true;
     }
 
-    private void OnNudgeLeftClick(object? sender, RoutedEventArgs e) =>
-        Screen.Nudge(Screen.Controlled, -PanStep, 0);
+    private void OnNudgeLeftClick(object? sender, RoutedEventArgs e) => NudgeControlled(-PanStep, 0);
 
-    private void OnNudgeRightClick(object? sender, RoutedEventArgs e) =>
-        Screen.Nudge(Screen.Controlled, PanStep, 0);
+    private void OnNudgeRightClick(object? sender, RoutedEventArgs e) => NudgeControlled(PanStep, 0);
 
-    private void OnNudgeUpClick(object? sender, RoutedEventArgs e) =>
-        Screen.Nudge(Screen.Controlled, 0, TiltStep);
+    private void OnNudgeUpClick(object? sender, RoutedEventArgs e) => NudgeControlled(0, TiltStep);
 
-    private void OnNudgeDownClick(object? sender, RoutedEventArgs e) =>
-        Screen.Nudge(Screen.Controlled, 0, -TiltStep);
+    private void OnNudgeDownClick(object? sender, RoutedEventArgs e) => NudgeControlled(0, -TiltStep);
 
-    private void OnZoomInClick(object? sender, RoutedEventArgs e) =>
-        Screen.Zoom(Screen.Controlled, ZoomStep);
+    private void NudgeControlled(double panDelta, double tiltDelta)
+    {
+        if (Screen.ControlledCamera is { } camera)
+        {
+            Screen.Nudge(camera, panDelta, tiltDelta);
+        }
+    }
 
-    private void OnZoomOutClick(object? sender, RoutedEventArgs e) =>
-        Screen.Zoom(Screen.Controlled, -ZoomStep);
+    private void OnZoomInClick(object? sender, RoutedEventArgs e) => ZoomControlled(ZoomStep);
+
+    private void OnZoomOutClick(object? sender, RoutedEventArgs e) => ZoomControlled(-ZoomStep);
+
+    private void ZoomControlled(double delta)
+    {
+        if (Screen.ControlledCamera is { } camera)
+        {
+            Screen.Zoom(camera, delta);
+        }
+    }
 
     private void OnShotClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control { DataContext: Shot shot })
+        if (sender is Control { DataContext: Shot shot } && Screen.ControlledCamera is { } camera)
         {
-            Screen.Recall(Screen.Controlled, shot);
+            Screen.Recall(camera, shot);
         }
     }
 

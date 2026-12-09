@@ -44,6 +44,15 @@ public sealed class FramingController
     public CameraSetup Setup => _setup;
     public CameraPose Pose { get; private set; }
 
+    /// <summary>The horizon this tick extrapolates by: the preview budget plus the camera's measured
+    /// command-to-motion, or the operator's override.</summary>
+    public TimeSpan PredictionHorizon =>
+        _options.ResolvePredictionHorizon(_setup.CommandToMotion).Horizon;
+
+    /// <summary>Where <see cref="PredictionHorizon"/> came from. Printed, not hidden.</summary>
+    public string PredictionHorizonBasis =>
+        _options.ResolvePredictionHorizon(_setup.CommandToMotion).Basis;
+
     public PreviewGeometry Geometry =>
         PreviewGeometry.Create(_setup.Lens.HfovAt(Pose.ZoomPosition), _options.PreviewWidth, _options.PreviewHeight);
 
@@ -84,7 +93,7 @@ public sealed class FramingController
 
         var vx = _motion.VelocityXPixelsPerSecond;
         var vy = _motion.VelocityYPixelsPerSecond;
-        var horizon = _options.PredictionHorizon.TotalSeconds;
+        var horizon = PredictionHorizon.TotalSeconds;
         var predictedX = observation.CentreX + vx * horizon;
         var predictedY = observation.EyeLineY + vy * horizon;
 
@@ -92,8 +101,10 @@ public sealed class FramingController
         // they are heading into is in shot. The direction must be the speaker's direction
         // in the room, not in the frame: once the camera is panning past them the frame
         // velocity reverses even though they have not. Room velocity is the frame velocity
-        // plus the camera's own pan rate (pan positive right, frame x positive right).
-        var frameVelocityDegrees = vx * geometry.DegreesPerPixelX;
+        // plus the camera's own pan rate (pan positive right, frame x positive right). The
+        // pixels-to-degrees gain is taken at the speaker's own column, because the atan
+        // mapping's slope shrinks toward the frame edge.
+        var frameVelocityDegrees = vx * geometry.DegreesPerPixelAt(observation.CentreX);
         var speakerVelocityDegrees = frameVelocityDegrees + _panRate;
         var leadDirection = UpdateLeadDirection(speakerVelocityDegrees);
         var leadPx = leadDirection * _rule.LeadRoomFraction * geometry.Width;
@@ -106,8 +117,18 @@ public sealed class FramingController
         // standing speaker inside the box produces no command at all.
         var deadHalfWidth = _rule.DeadZoneWidthFraction * geometry.Width / 2;
         var deadHalfHeight = _rule.DeadZoneHeightFraction * geometry.Height / 2;
-        var excessX = Excess(predictedX - desiredX, deadHalfWidth) * geometry.DegreesPerPixelX;
-        var excessY = Excess(predictedY - desiredEyeY, deadHalfHeight) * geometry.DegreesPerPixelY;
+
+        // Convert the error through the atan mapping at the framing point, not by a global
+        // degrees-per-pixel factor: away from centre the same pixel spans a smaller angle.
+        var excessXPixels = Excess(predictedX - desiredX, deadHalfWidth);
+        var excessX = geometry.DegreesFromCentre(desiredX + excessXPixels) -
+                      geometry.DegreesFromCentre(desiredX);
+
+        // Positive here means the person sits below the framing eye line, which needs a
+        // downward tilt (tilt positive is up).
+        var excessYPixels = Excess(predictedY - desiredEyeY, deadHalfHeight);
+        var excessY = geometry.DegreesFromCentreY(desiredEyeY) -
+                      geometry.DegreesFromCentreY(desiredEyeY + excessYPixels);
 
         var inDeadZone = excessX == 0 && excessY == 0;
 
@@ -134,7 +155,6 @@ public sealed class FramingController
         var zoomRateDemand = _rule.EasingRatePerSecond * (zoomTarget - Pose.ZoomPosition);
         var maxZoomRate = _setup.Lens.MaxPosition / 2.0;
         _zoomRate = Math.Clamp(zoomRateDemand, -maxZoomRate, maxZoomRate);
-
         var pan = Pose.PanDegrees + _panRate * dt;
         var tilt = Pose.TiltDegrees + _tiltRate * dt;
         var zoom = Pose.ZoomPosition + _zoomRate * dt;
@@ -148,9 +168,13 @@ public sealed class FramingController
 
         Pose = new CameraPose(panClamped, tiltClamped, zoomClamped);
 
+        // A stop is a real command: if the controller wants no motion this tick, the camera must be
+        // told to stop, or it keeps doing whatever the last velocity command said. Zoom is absolute,
+        // so it carries the eased lens position and needs no stop of its own.
         var visca = ViscaVelocityCommand.Create(
-            _panRate, _tiltRate, maxPanRate, maxTiltRate, _options.StopThresholdDegreesPerSecond);
-        if (visca.IsStop) visca = null;
+            _panRate, _setup.ToCameraTiltRate(_tiltRate), maxPanRate, maxTiltRate,
+            _options.StopThresholdDegreesPerSecond);
+        var viscaZoom = ViscaZoomCommand.FromPosition(Pose.ZoomPosition, _setup.Lens.MaxPosition);
 
         return new FramingCommand(
             PanDegrees: Pose.PanDegrees,
@@ -167,7 +191,8 @@ public sealed class FramingController
             PredictedEyeLineY: predictedY,
             DesiredCentreX: desiredX,
             DesiredEyeLineY: desiredEyeY,
-            Visca: visca);
+            Visca: visca,
+            ViscaZoom: viscaZoom);
     }
 
     private FramingCommand Hold(PreviewGeometry geometry)
@@ -194,7 +219,8 @@ public sealed class FramingController
             PredictedEyeLineY: double.NaN,
             DesiredCentreX: geometry.Width / 2.0,
             DesiredEyeLineY: _rule.EyeLineFraction * geometry.Height,
-            Visca: null);
+            Visca: ViscaVelocityCommand.Stop,
+            ViscaZoom: ViscaZoomCommand.FromPosition(Pose.ZoomPosition, _setup.Lens.MaxPosition));
     }
 
     private double AdvanceClock(TimeSpan timestamp)

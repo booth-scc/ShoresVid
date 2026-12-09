@@ -118,8 +118,19 @@ public sealed class SpeedCalibration
 
 public sealed class LatencyCalibration
 {
-    /// <summary>Command to first observed motion, in milliseconds.</summary>
+    /// <summary>
+    /// Command to first observed motion, in milliseconds. **Null until an optical measurement
+    /// exists** (LED in frame + 240 fps phone, research §7.1B). Position polling cannot produce
+    /// this number: it measures the poll, not the servo.
+    /// </summary>
     public double? CommandToMotion { get; set; }
+
+    /// <summary>
+    /// A *lower bound* on command-to-motion from polling the position inquiry every
+    /// <see cref="PositionPollIntervalMs"/>. Resolution is one poll interval plus the inquiry round
+    /// trip, so it is never written into <see cref="CommandToMotion"/>.
+    /// </summary>
+    public double? PositionPollLowerBoundMs { get; set; }
 
     /// <summary>Worst absolute position error after a commanded move, in VISCA counts.</summary>
     public double? AbsolutePositionAccuracyCounts { get; set; }
