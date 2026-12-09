@@ -130,7 +130,11 @@ public sealed record CalibrationSet(
             Zoom: new ZoomCalibration(maxZoom, samples),
             Speed: speed,
             Latency: latency,
-            UsesReferenceDefaults: usedFallback);
+            UsesReferenceDefaults: usedFallback)
+        {
+            Fixed = dto.Fixed ?? false,
+            Status = dto.Status,
+        };
     }
 
     private static CameraCalibration CreateReferenceCamera()
@@ -157,7 +161,11 @@ public sealed record CalibrationSet(
                 TiltDegPerSecondWide: 40,
                 TiltDegPerSecondTele: 4),
             Latency: new LatencyCalibration(TimeSpan.FromMilliseconds(110), 0),
-            UsesReferenceDefaults: true);
+            UsesReferenceDefaults: true)
+        {
+            Fixed = false,
+            Status = "reference",
+        };
     }
 
     private sealed class CalibrationFileDto
@@ -170,6 +178,8 @@ public sealed record CalibrationSet(
         public string? Id { get; set; }
         public string? Model { get; set; }
         public string? Ip { get; set; }
+        public bool? Fixed { get; set; }
+        public string? Status { get; set; }
         public MountDto? Mount { get; set; }
         public AxisDto? Pan { get; set; }
         public AxisDto? Tilt { get; set; }

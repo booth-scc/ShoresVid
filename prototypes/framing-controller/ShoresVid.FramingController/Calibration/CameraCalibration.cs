@@ -45,4 +45,11 @@ public sealed record CameraCalibration(
     ZoomCalibration Zoom,
     SpeedCalibration Speed,
     LatencyCalibration Latency,
-    bool UsesReferenceDefaults);
+    bool UsesReferenceDefaults)
+{
+    /// <summary>The Maki is a fixed box camera and can never Follow.</summary>
+    public bool Fixed { get; init; }
+
+    /// <summary>"uncalibrated", "partial", "calibrated" or "fixed", from the calibration file.</summary>
+    public string? Status { get; init; }
+}

@@ -54,11 +54,12 @@ public sealed class MainWindow : Window
         Background = new SolidColorBrush(Color.Parse("#090b10"));
 
         var calibration = LoadCalibration(args);
-        _setup = CameraSetup.FromCalibration(calibration.Cameras[0]);
+        var camera = calibration.Cameras.FirstOrDefault(c => !c.Fixed) ?? calibration.Cameras[0];
+        _setup = CameraSetup.FromCalibration(camera);
         _controller = new FramingController(_rule, _setup, SyntheticPictureSource.SettledPose(_setup, _rule), _options);
         _source = new SyntheticPictureSource(_setup) { Camera = _controller.Pose };
 
-        Content = BuildLayout(calibration);
+        Content = BuildLayout(calibration, camera);
 
         _clock.Start();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
@@ -146,11 +147,11 @@ public sealed class MainWindow : Window
               $"predicted {command.PredictedCentreX:0} px, wanted {command.DesiredCentreX:0} px";
     }
 
-    private Control BuildLayout(CalibrationSet calibration)
+    private Control BuildLayout(CalibrationSet calibration, CameraCalibration camera)
     {
         var root = new DockPanel();
 
-        var header = BuildHeader(calibration);
+        var header = BuildHeader(calibration, camera);
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
@@ -178,7 +179,7 @@ public sealed class MainWindow : Window
         return root;
     }
 
-    private Control BuildHeader(CalibrationSet calibration)
+    private Control BuildHeader(CalibrationSet calibration, CameraCalibration camera)
     {
         var title = new TextBlock
         {
@@ -201,7 +202,7 @@ public sealed class MainWindow : Window
 
         var calibrationText = new TextBlock
         {
-            Text = DescribeCalibration(calibration),
+            Text = DescribeCalibration(calibration, camera),
             FontSize = 11,
             Foreground = calibration.Source == CalibrationSource.File ? Accent : Dim,
             TextWrapping = TextWrapping.Wrap,
@@ -224,15 +225,18 @@ public sealed class MainWindow : Window
         };
     }
 
-    private static string DescribeCalibration(CalibrationSet calibration)
+    private static string DescribeCalibration(CalibrationSet calibration, CameraCalibration camera)
     {
         if (calibration.Source == CalibrationSource.MissingFile)
-            return "Calibration: none — PTZOptics reference placeholders (14.4 counts/deg, 58° wide, 20×). " +
-                   "These are not measurements; drop calibration/cameras.json in to replace them.";
+            return "Calibration: no calibration/cameras.json — PTZOptics reference placeholders " +
+                   "(14.4 counts/deg, 58° wide, 20×). These are not measurements.";
 
-        var camera = calibration.Cameras[0];
-        var fallbacks = camera.UsesReferenceDefaults ? " with reference fallbacks" : string.Empty;
-        return $"Calibration: {Path.GetFileName(calibration.FilePath)} — camera {camera.Id} ({camera.Model}){fallbacks}";
+        var state = camera.Status ?? "unknown status";
+        var fallbacks = camera.UsesReferenceDefaults
+            ? " — measured fields are null, so the PTZOptics placeholders are in use; they are not measurements"
+            : string.Empty;
+        return $"Calibration: {Path.GetFileName(calibration.FilePath)} — camera {camera.Id} " +
+               $"({camera.Model}), {state}{fallbacks}";
     }
 
     private Control BuildTracePanel()

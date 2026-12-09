@@ -47,6 +47,8 @@ public class CalibrationTests : IDisposable
               "id": "cam-1",
               "model": "BirdDog X4 Ultra",
               "ip": "192.168.10.183",
+              "fixed": false,
+              "status": "partial",
               "mount": { "position": "back left", "inverted": true, "homePanCounts": 100, "homeTiltCounts": -50 },
               "pan": { "countsPerDegree": 192.75, "minCounts": -32767, "maxCounts": 32767 },
               "tilt": { "countsPerDegree": 192.75, "minCounts": -5790, "maxCounts": 17370 },
@@ -74,6 +76,8 @@ public class CalibrationTests : IDisposable
         Assert.False(camera.UsesReferenceDefaults);
         Assert.Equal("cam-1", camera.Id);
         Assert.Equal("192.168.10.183", camera.Ip);
+        Assert.Equal("partial", camera.Status);
+        Assert.False(camera.Fixed);
         Assert.True(camera.Mount.Inverted);
         Assert.Equal(100, camera.Mount.HomePanCounts);
         Assert.Equal(192.75, camera.Pan.CountsPerDegree);

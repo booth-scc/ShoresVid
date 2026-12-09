@@ -31,7 +31,8 @@ dotnet build
 dotnet test
 dotnet run --project ShoresVid.FramingController.Overlay
 
-# once the shared calibration file exists (at the repo root, or pass any path)
+# the overlay discovers the repo-root calibration/cameras.json by walking up;
+# pass a path to override
 dotnet run --project ShoresVid.FramingController.Overlay -- --calibration=calibration/cameras.json
 ```
 
@@ -101,19 +102,33 @@ assumptions or is a plausible mechanical value.
 | Acceleration limit | 12 °/s² | Controller mechanic, not a framing rule |
 | Prediction horizon | 110 ms | Controller mechanic; slider 0–300 ms |
 
-The example JSON carries the same numbers. It is documentation of the shape, not a calibration:
-loading it makes the header say a file was loaded, but the values are still placeholders. The
-header only claims "reference placeholders" when no file is found or fields are null.
+The example JSON under the prototype carries the same numbers as documentation of the shape.
+The shared repo file carries nulls and the vendor's `referenceDefaults`; loading it makes the
+header say the camera is uncalibrated and that placeholders are in use.
 
 ## The calibration contract (shared with the calibration ticket)
 
-`calibration/cameras.json` at the repo root, discovered by walking up from the executable, or
-passed with `--calibration=<path>`:
+The shared file now exists: `calibration/cameras.json`, written by
+[`tools/ShoresVid.Calibration`](../../tools/ShoresVid.Calibration/) and specified in
+[`calibration/schema.md`](../../calibration/schema.md). **Every measured field in it is currently
+null** — no powered run has completed — so the prototype still runs entirely on the placeholder
+numbers above. That is visible in the header, not hidden.
+
+The two tickets pull in slightly different directions, and both are right: ticket #7's schema
+says a null means *not measured* and a real Follow must treat an uncalibrated camera as unusable;
+ticket #4 needs a running controller before calibration exists. The prototype therefore loads the
+file, merges nulls **per field** with the labelled PTZOptics placeholders, and exposes
+`UsesReferenceDefaults` so the app can refuse an uncalibrated camera in production while the
+prototype stays tunable. The overlay skips a camera marked `"fixed": true` (the Maki).
+
+Discovery walks up from the executable, so running the overlay from the prototype directory finds
+the repo-root file; `--calibration=<path>` overrides it:
 
 ```json
 {
   "cameras": [{
     "id": "cam-1", "model": "BirdDog X4 Ultra", "ip": "192.168.10.183",
+    "fixed": false, "status": "uncalibrated",
     "mount": { "position": "back left", "inverted": false, "homePanCounts": 0, "homeTiltCounts": 0 },
     "pan":   { "countsPerDegree": 192.75, "minCounts": -32767, "maxCounts": 32767 },
     "tilt":  { "countsPerDegree": 160, "minCounts": -4800, "maxCounts": 14400 },
@@ -125,12 +140,11 @@ passed with `--calibration=<path>`:
 }
 ```
 
-Null (or missing) values fall back **per field** and the camera is flagged
-`UsesReferenceDefaults`. Unknown keys are ignored. A malformed file throws rather than silently
-producing placeholders — a calibration that cannot be read should be obvious.
-
-The example file's numbers are placeholders; the ones in the snippet above are illustrative
-only. Do not treat either as measured.
+The values in that snippet are illustrative; do not treat them as measured. Extra keys — the
+provenance fields in `schema.md`, `referenceDefaults`, `status`, `fixed` — are ignored or carried
+through; the contract keys are the ones the loader needs. Null (or missing) values fall back per
+field and the camera is flagged `UsesReferenceDefaults`. A malformed file throws rather than
+silently producing placeholders — a calibration that cannot be read should be obvious.
 
 ## What to judge at a Thursday rehearsal
 
@@ -206,7 +220,8 @@ to expose.
 - Any real camera, any NDI receive, any VISCA send. No capture, no packet, no video.
 - Counts/degree, travel counts, HFOV at any zoom, speed codes in °/s, SpeedByZoom behaviour,
   command-to-motion latency, position read-back accuracy. All are placeholders or the research
-  figure; ticket #7 owns the measurements.
+  figure; ticket #7 owns the measurements, and the shared `calibration/cameras.json` is still
+  all-null because no powered run has completed.
 - Whether the move *feels* smooth, whether a walking speaker is followed without visible
   correction, and whether a hand-steered zoom holds shot size. These are judgements, not tests.
 - Real pose jitter and real detection dropouts: `SyntheticPictureSource.Observe()` is ground
