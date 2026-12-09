@@ -1,0 +1,3 @@
+# The real calibration file is machine-specific and produced by the camera
+# calibration run; the committed example documents the shape only.
+calibration/cameras.json

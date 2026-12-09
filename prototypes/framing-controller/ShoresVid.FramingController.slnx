@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="ShoresVid.FramingController.Overlay/ShoresVid.FramingController.Overlay.csproj" />
+  <Project Path="ShoresVid.FramingController.Tests/ShoresVid.FramingController.Tests.csproj" />
+  <Project Path="ShoresVid.FramingController/ShoresVid.FramingController.csproj" />
+</Solution>
