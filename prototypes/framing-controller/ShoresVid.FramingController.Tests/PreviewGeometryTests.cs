@@ -79,4 +79,18 @@ public class PreviewGeometryTests
         Assert.True(geometry.DegreesPerPixelAt(640) < geometry.DegreesPerPixelAt(320));
         Assert.Equal(0.0775, geometry.DegreesPerPixelAt(640), 3);
     }
+
+    [Fact]
+    public void Projecting_a_pixel_and_reading_it_back_returns_the_same_angle()
+    {
+        // The synthetic scene and the closed-loop tests project through PixelsFromCentre; this is the
+        // guarantee that they and the controller's DegreesFromCentre are the same mapping.
+        var geometry = PreviewGeometry.Create(60.0);
+
+        foreach (var degrees in new[] { -30.0, -12.5, -1.0, 0.0, 1.0, 12.5, 30.0 })
+        {
+            var pixel = 320 + geometry.PixelsFromCentre(degrees);
+            Assert.Equal(degrees, geometry.DegreesFromCentre(pixel), 9);
+        }
+    }
 }

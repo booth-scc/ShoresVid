@@ -13,10 +13,10 @@ public enum TiltDirection { Stop, Up, Down }
 /// (<c>docs/research/birddog-x4-visca.md</c> §3), not a capture: no command in this prototype has
 /// been sent to a camera.
 ///
-/// A stop is a real command, never the absence of one. The stop bytes are
-/// <c>81 01 06 01 03 03 03 03 FF</c> — the documented form with the direction bytes at 03; the
-/// research note's §10 step 6 writes the same thing as "stop (p=q=3)". Seven-byte shorthand for
-/// this command is not a valid VISCA Direct packet, so it is not used.
+/// A stop is a real command, never the absence of one: <c>81 01 06 01 03 03 03 03 FF</c>, the
+/// documented form with the direction bytes at 03 (the research note writes the same thing as
+/// "stop (p=q=3)"). Seven-byte shorthand for this command is not a valid Direct packet, so it is
+/// not used.
 /// </summary>
 public sealed record ViscaVelocityCommand(
     int PanSpeed,
@@ -114,53 +114,34 @@ public sealed record ViscaVelocityCommand(
     }
 }
 
-public enum ZoomDirection { Stop, Tele, Wide }
-
 /// <summary>
-/// The VISCA zoom velocity command (<c>81 01 04 07 0p FF</c> family). Zoom position 0 is the wide
-/// end of the calibrated lens, so a positive zoom rate drives tele.
+/// The VISCA **absolute** zoom command, <c>81 01 04 47 0p0q0r0s FF</c> (research §1.1): four
+/// nibbles of a 16-bit position.
 ///
-/// The stop bytes are <c>81 01 04 07 03 FF</c>, taken from the review's VISCA command set. No zoom
-/// command has been sent to a camera, and the stop code has not been captured; if a capture shows a
-/// different byte, change <see cref="StopBytes"/> in one place.
+/// There is deliberately no velocity zoom here. BirdDog documents no velocity zoom command, and the
+/// short form some camera families use is not in the research note; the only zoom bytes this
+/// prototype sends are the four-nibble absolute position above. Nothing is sent to stop a zoom
+/// because an absolute move ends where it was told to.
+///
+/// The position comes from the calibration's HFOV table, so it is only as trustworthy as the table
+/// and its observed `wideEnd` (research §4.2).
 /// </summary>
-public sealed record ViscaZoomCommand(int Speed, ZoomDirection Direction)
+public sealed record ViscaZoomCommand(int Position)
 {
-    public static readonly byte[] StopBytes = [0x81, 0x01, 0x04, 0x07, 0x03, 0xFF];
+    public const int MinPosition = 0x0000;
+    public const int MaxPosition = 0xFFFF;
 
-    public static ViscaZoomCommand Stop { get; } = new(0, ZoomDirection.Stop);
+    public static ViscaZoomCommand FromPosition(double position) =>
+        new(Math.Clamp((int)Math.Round(position), MinPosition, MaxPosition));
 
-    /// <summary>Speed 0..7 in the low nibble of the direction byte, as the documented form encodes it.</summary>
-    public static ViscaZoomCommand Create(
-        double zoomPositionsPerSecond,
-        double maxPositionsPerSecond,
-        double stopThresholdPositionsPerSecond = 0.5)
-    {
-        var magnitude = Math.Abs(zoomPositionsPerSecond);
-        if (magnitude < stopThresholdPositionsPerSecond || maxPositionsPerSecond <= 0)
-        {
-            return Stop;
-        }
-
-        var speed = Math.Clamp(
-            (int)Math.Round(magnitude / maxPositionsPerSecond * 7), 1, 7);
-        return new ViscaZoomCommand(
-            speed,
-            zoomPositionsPerSecond > 0 ? ZoomDirection.Tele : ZoomDirection.Wide);
-    }
-
-    public bool IsStop => Direction == ZoomDirection.Stop;
-
-    public byte[] ToBytes()
-    {
-        if (IsStop)
-        {
-            return StopBytes;
-        }
-
-        var direction = Direction == ZoomDirection.Tele ? 0x20 : 0x30;
-        return [0x81, 0x01, 0x04, 0x07, (byte)(direction | Speed), 0xFF];
-    }
+    public byte[] ToBytes() =>
+    [
+        0x81, 0x01, 0x04, 0x47,
+        Nibble(Position, 12), Nibble(Position, 8), Nibble(Position, 4), Nibble(Position, 0),
+        0xFF,
+    ];
 
     public string ToHex() => ViscaVelocityCommand.Format(ToBytes());
+
+    private static byte Nibble(int value, int shift) => (byte)((value >> shift) & 0x0F);
 }

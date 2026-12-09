@@ -66,6 +66,17 @@ public sealed record PreviewGeometry
         Math.Atan((Height / 2.0 - pixelY) / FocalLengthPixels) * 180 / Math.PI;
 
     /// <summary>
+    /// Pixel offset from centre for a pan angle: the inverse of <see cref="DegreesFromCentre"/>.
+    /// The synthetic scene and the closed-loop tests project through this, so they cannot quietly use
+    /// a different mapping from the one the controller reads back.
+    /// </summary>
+    public double PixelsFromCentre(double degrees) =>
+        FocalLengthPixels * Math.Tan(degrees * Math.PI / 180);
+
+    /// <summary>Pixel row offset from centre for a tilt angle, positive above centre.</summary>
+    public double PixelsFromCentreY(double degrees) => PixelsFromCentre(degrees);
+
+    /// <summary>
     /// The local degrees-per-pixel gain at a column: the derivative of the atan mapping. Used for the
     /// speaker's frame velocity, where a global factor would overstate motion at the edge.
     /// </summary>

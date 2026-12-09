@@ -17,8 +17,9 @@ Figtree font
 ------------
 Designed by Erik Kennedy.
 Licensed under the SIL Open Font License, Version 1.1.
-The Avalonia overlay asks for Figtree (falling back to Inter); the font files are not redistributed
-in this repository.
+Credited because the project was planned around it (docs/adr/0002-clean-room-csharp.md). No font files
+are redistributed in this repository: the current prototypes request Inter, which Avalonia bundles for
+them, and nothing in this repo loads or embeds Figtree.
 
 NDI runtime and SDK
 -------------------

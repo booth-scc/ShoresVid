@@ -67,8 +67,6 @@ public class MountInversionTests
         var setup = TestCamera.Setup(commandToMotion: TimeSpan.FromMilliseconds(180));
 
         Assert.Equal(180, setup.CommandToMotion!.Value.TotalMilliseconds);
-        Assert.Equal(110, TestCamera.Setup().CommandToMotion is null
-            ? ControllerOptions.DefaultPredictionHorizon.TotalMilliseconds
-            : 0);
+        Assert.Null(TestCamera.Setup().CommandToMotion);
     }
 }

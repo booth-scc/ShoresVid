@@ -8,6 +8,11 @@ public sealed record HfovSample(double Position, double Hfov);
 /// Interpolation is linear in zoom position; the calibration ticket's table is
 /// expected to be dense enough (wide, mid, tele and the two waist-shot positions)
 /// that a curve fit buys nothing.
+///
+/// Which end of 0..max is wide is **not** documented (research §4.2, OUTSTANDING), so the table's
+/// direction is only known when <see cref="WideEnd"/> was observed. Interpolation does not care,
+/// but the clamps do, and a drive path must refuse a lens whose direction is unknown rather than
+/// guess that position 0 is wide.
 /// </summary>
 public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSample> HfovDegrees)
 {
@@ -16,6 +21,27 @@ public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSampl
 
     /// <summary>"low" or "high": which end of 0..max is wide, once observed.</summary>
     public string? WideEnd { get; init; }
+
+    /// <summary>True when the direction of the zoom axis has been observed.</summary>
+    public bool IsDirectionKnown => WideEnd is "low" or "high";
+
+    /// <summary>The mechanical position of the wide end. Throws when the direction was never observed.</summary>
+    public double WidePosition => WideEnd switch
+    {
+        "low" => 0,
+        "high" => MaxPosition,
+        _ => throw new InvalidOperationException(
+            "zoom.wideEnd was never observed, so the zoom axis direction is unknown (research §4.2)."),
+    };
+
+    /// <summary>The mechanical position of the tele end. Throws when the direction was never observed.</summary>
+    public double TelePosition => WideEnd switch
+    {
+        "low" => MaxPosition,
+        "high" => 0,
+        _ => throw new InvalidOperationException(
+            "zoom.wideEnd was never observed, so the zoom axis direction is unknown (research §4.2)."),
+    };
 
     public double HfovAt(double position)
     {
@@ -41,27 +67,42 @@ public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSampl
         return samples[^1].Hfov;
     }
 
-    /// <summary>Zoom position that yields <paramref name="hfov"/>, clamped to the mechanical range.</summary>
+    /// <summary>
+    /// Zoom position that yields <paramref name="hfov"/>. Works in either direction of the axis;
+    /// beyond the table it clamps to the widest or narrowest measured position, chosen with
+    /// <see cref="WideEnd"/> rather than assuming that position 0 is wide.
+    /// </summary>
     public double PositionForHfov(double hfov)
     {
         var samples = HfovDegrees;
         if (samples.Count == 0)
             throw new InvalidOperationException("Zoom calibration has no HFOV samples.");
-
-        if (samples.Count == 1 || hfov >= samples[0].Hfov) return 0;
-        if (hfov <= samples[^1].Hfov) return MaxPosition;
+        if (!IsDirectionKnown)
+            throw new InvalidOperationException(
+                "zoom.wideEnd was never observed, so asking which zoom position gives a field of " +
+                "view would be a guess (research §4.2).");
+        if (samples.Count == 1)
+            return samples[0].Position;
 
         for (var i = 1; i < samples.Count; i++)
         {
             var a = samples[i - 1];
             var b = samples[i];
-            if (hfov > a.Hfov || hfov < b.Hfov) continue;
+            var low = Math.Min(a.Hfov, b.Hfov);
+            var high = Math.Max(a.Hfov, b.Hfov);
+            if (hfov < low || hfov > high) continue;
+
             var span = a.Hfov - b.Hfov;
-            var t = span <= 0 ? 0 : (a.Hfov - hfov) / span;
+            var t = span == 0 ? 0 : (a.Hfov - hfov) / span;
             return a.Position + (b.Position - a.Position) * t;
         }
 
-        return MaxPosition;
+        // Outside the measured table: clamp to the end that is actually widest/narrowest.
+        var widest = samples.MaxBy(s => s.Hfov)!;
+        if (hfov >= widest.Hfov) return widest.Position;
+
+        var narrowest = samples.MinBy(s => s.Hfov)!;
+        return narrowest.Position;
     }
 
     /// <summary>
@@ -72,9 +113,9 @@ public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSampl
     {
         get
         {
-            var wide = HfovDegrees[0].Hfov * Math.PI / 180;
-            var tele = HfovDegrees[^1].Hfov * Math.PI / 180;
-            return Math.Tan(wide / 2) / Math.Tan(tele / 2);
+            var widest = HfovDegrees.MaxBy(s => s.Hfov)!.Hfov * Math.PI / 180;
+            var narrowest = HfovDegrees.MinBy(s => s.Hfov)!.Hfov * Math.PI / 180;
+            return Math.Tan(widest / 2) / Math.Tan(narrowest / 2);
         }
     }
 }

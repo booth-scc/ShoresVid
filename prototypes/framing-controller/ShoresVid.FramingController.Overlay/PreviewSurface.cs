@@ -37,7 +37,7 @@ public sealed class PreviewSurface : Control
     private FramingCommand? _command;
     private TargetObservation? _observation;
     private FramingRule _rule = FramingRule.Default;
-    private TimeSpan _predictionHorizon = ControllerOptions.DefaultPredictionHorizon;
+    private TimeSpan _predictionHorizon = ControllerOptions.PreviewLatencyBudget;
 
     public void SetFrame(PreviewFrame frame)
     {
@@ -158,8 +158,8 @@ public sealed class PreviewSurface : Control
         }
 
         // Predicted point: where the latency compensation says the person will be. The label prints
-        // the horizon actually in use, which may be the camera's measured figure or the labelled
-        // budget estimate — never a hard-coded "+110 ms".
+        // the horizon actually in use (preview budget + any measured command-to-motion, or the
+        // operator's override) — never a hard-coded number.
         if (_command is not null && !_command.Lost)
         {
             var predicted = P(_command.PredictedCentreX, _command.PredictedEyeLineY);
@@ -171,9 +171,9 @@ public sealed class PreviewSurface : Control
         }
 
         if (_command?.Lost == true)
-            DrawBanner(context, destination, "LOST — holding the shot (GLOSSARY: no hunting)");
+            DrawBanner(context, destination, "LOST — holding the shot; pan/tilt stop sent");
         else if (_command?.InDeadZone == true)
-            DrawBanner(context, destination, "inside the dead zone — no pan/tilt commanded");
+            DrawBanner(context, destination, "inside the dead zone — no motion; pan/tilt stop sent");
     }
 
     private static void DrawBanner(DrawingContext context, Rect destination, string text)

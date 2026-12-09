@@ -60,6 +60,9 @@ public abstract class Source : ObservableObject
 
     public virtual IReadOnlyList<Shot> Shots => [];
 
+    /// <summary>The tile marker for the source the control panel is bound to.</summary>
+    public virtual string ControlMarker => "◀ THESE CONTROLS MOVE THIS CAMERA";
+
     public bool IsLive
     {
         get => _isLive;
@@ -102,6 +105,9 @@ public sealed class BoxCamera : Source
 
     /// <summary>There is no position to report, so the tile says what the picture is instead.</summary>
     public override string PositionText => "Fixed wide shot · no pan, tilt or zoom";
+
+    /// <summary>The box is staged and cut like any source, but nothing moves it.</summary>
+    public override string ControlMarker => "◀ THIS SOURCE IS SELECTED — FIXED PICTURE";
 }
 
 /// <summary>One controllable PTZ Camera: its current pose, its saved shots and its Follow state.</summary>

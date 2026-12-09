@@ -82,7 +82,11 @@ public class FramingControllerDeadZoneTests
             // No motion still means sending the stop: silence leaves the camera moving.
             Assert.True(command.Visca.IsStop);
             Assert.Equal("81 01 06 01 03 03 03 03 FF", command.Visca.ToHex());
-            Assert.True(command.ViscaZoom.IsStop);
+
+            // Zoom is absolute, so "no zoom motion" is the current lens position, not a stop command.
+            Assert.Equal(
+                ViscaZoomCommand.FromPosition(command.ZoomPosition).ToHex(),
+                command.ViscaZoom.ToHex());
         }
 
         Assert.Equal(initialPan, controller.Pose.PanDegrees);

@@ -44,8 +44,8 @@ public sealed class FramingController
     public CameraSetup Setup => _setup;
     public CameraPose Pose { get; private set; }
 
-    /// <summary>The horizon this tick extrapolates by, and why: the camera's measured delay when the
-    /// calibration file has one, otherwise the labelled 110 ms estimate.</summary>
+    /// <summary>The horizon this tick extrapolates by: the preview budget plus the camera's measured
+    /// command-to-motion, or the operator's override.</summary>
     public TimeSpan PredictionHorizon =>
         _options.ResolvePredictionHorizon(_setup.CommandToMotion).Horizon;
 
@@ -155,7 +155,6 @@ public sealed class FramingController
         var zoomRateDemand = _rule.EasingRatePerSecond * (zoomTarget - Pose.ZoomPosition);
         var maxZoomRate = _setup.Lens.MaxPosition / 2.0;
         _zoomRate = Math.Clamp(zoomRateDemand, -maxZoomRate, maxZoomRate);
-
         var pan = Pose.PanDegrees + _panRate * dt;
         var tilt = Pose.TiltDegrees + _tiltRate * dt;
         var zoom = Pose.ZoomPosition + _zoomRate * dt;
@@ -170,11 +169,12 @@ public sealed class FramingController
         Pose = new CameraPose(panClamped, tiltClamped, zoomClamped);
 
         // A stop is a real command: if the controller wants no motion this tick, the camera must be
-        // told to stop, or it keeps doing whatever the last velocity command said.
+        // told to stop, or it keeps doing whatever the last velocity command said. Zoom is absolute,
+        // so it carries the eased lens position and needs no stop of its own.
         var visca = ViscaVelocityCommand.Create(
             _panRate, _setup.ToCameraTiltRate(_tiltRate), maxPanRate, maxTiltRate,
             _options.StopThresholdDegreesPerSecond);
-        var viscaZoom = ViscaZoomCommand.Create(_zoomRate, maxZoomRate);
+        var viscaZoom = ViscaZoomCommand.FromPosition(Pose.ZoomPosition);
 
         return new FramingCommand(
             PanDegrees: Pose.PanDegrees,
@@ -220,7 +220,7 @@ public sealed class FramingController
             DesiredCentreX: geometry.Width / 2.0,
             DesiredEyeLineY: _rule.EyeLineFraction * geometry.Height,
             Visca: ViscaVelocityCommand.Stop,
-            ViscaZoom: ViscaZoomCommand.Stop);
+            ViscaZoom: ViscaZoomCommand.FromPosition(Pose.ZoomPosition));
     }
 
     private double AdvanceClock(TimeSpan timestamp)

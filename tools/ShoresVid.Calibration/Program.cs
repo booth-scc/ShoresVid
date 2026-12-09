@@ -14,7 +14,6 @@ internal static class Cli
 
         Options:
           --dry-run                  Print the packet plan a live run would send. Sends nothing.
-          --init                     Write the skeleton calibration file and exit.
           --camera <id[,id]>         Cameras to run (cam-1, cam-2s, cam-3, cam-4). Default: all X4s.
           --out <path>               Output file. Default: calibration/cameras.json at the repo root.
           --space signed|unsigned    Position space. Default: signed, or ask in an interactive run.
@@ -58,14 +57,6 @@ internal static class Cli
             : CameraCatalog.All.Where(c => !c.Fixed).ToArray();
 
         var outputPath = CalibrationStore.ResolveOutputPath(options.OutputPath);
-
-        if (options.Init)
-        {
-            var skeleton = CalibrationStore.CreateSkeleton();
-            CalibrationStore.Save(outputPath, skeleton);
-            Console.WriteLine($"Wrote skeleton calibration to {outputPath}");
-            return 0;
-        }
 
         if (options.DryRun)
         {
@@ -127,8 +118,6 @@ internal static class Cli
     {
         public bool DryRun { get; private set; }
 
-        public bool Init { get; private set; }
-
         public bool Help { get; private set; }
 
         public bool Interactive { get; private set; } = true;
@@ -157,9 +146,6 @@ internal static class Cli
                 {
                     case "--dry-run":
                         options.DryRun = true;
-                        break;
-                    case "--init":
-                        options.Init = true;
                         break;
                     case "-h":
                     case "--help":

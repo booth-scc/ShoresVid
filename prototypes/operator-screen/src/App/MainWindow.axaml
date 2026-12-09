@@ -241,7 +241,7 @@
                             <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
                                 <Border Classes="badge controlBadge" IsVisible="{Binding IsControlled}"
                                         HorizontalAlignment="Left">
-                                    <TextBlock Text="◀ THESE CONTROLS MOVE THIS CAMERA" />
+                                    <TextBlock Text="{Binding ControlMarker}" />
                                 </Border>
                                 <Border Grid.Column="1" Classes="badge followBadge"
                                         IsVisible="{Binding IsFollowing}">

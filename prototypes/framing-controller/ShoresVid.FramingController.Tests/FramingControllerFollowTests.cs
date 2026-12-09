@@ -2,9 +2,15 @@ using ShoresVid.FramingController;
 
 namespace ShoresVid.FramingController.Tests;
 
+/// <summary>
+/// Closed-loop follow tests. The "world" places the speaker in the preview through
+/// <see cref="PreviewGeometry.PixelsFromCentre"/> — the same rectilinear mapping the controller reads
+/// back — so a controller that only works with a linear pixel factor cannot pass.
+/// </summary>
 public class FramingControllerFollowTests
 {
-    private const double WalkingPixelsPerSecond = 60; // ~5.6 deg/s at 58 deg wide, ~1 m/s at 10 m
+    // ~5.6 deg/s at 58 deg wide: about 1 m/s at 10 m, the walking speed in the research note.
+    private const double WalkingDegreesPerSecond = 5.625;
 
     [Fact]
     public void A_walking_speaker_produces_a_smooth_ramp_not_a_step()
@@ -12,15 +18,15 @@ public class FramingControllerFollowTests
         var controller = new FramingController(TestCamera.Rule(), TestCamera.Setup(), CameraPose.Origin);
         var rates = new List<double>();
         var positions = new List<double>();
-        var degreesPerPixel = 58.0 / 640.0; // reference lens at wide
 
         // Closed loop: the speaker walks in the room at a constant angular speed; where
         // they land in the preview depends on where the camera has got to.
         var worldPan = 6.0;
         for (var i = 0; i < 30; i++)
         {
-            if (i > 0) worldPan += WalkingPixelsPerSecond * degreesPerPixel * 0.1;
-            var pixelX = 320 + (worldPan - controller.Pose.PanDegrees) / degreesPerPixel;
+            if (i > 0) worldPan += WalkingDegreesPerSecond * 0.1;
+            var pixelX = 320 +
+                         controller.Geometry.PixelsFromCentre(worldPan - controller.Pose.PanDegrees);
             var command = controller.Step(TestCamera.Standing(pixelX), TimeSpan.FromSeconds(i * 0.1));
 
             rates.Add(command.PanRateDegreesPerSecond);
@@ -28,7 +34,6 @@ public class FramingControllerFollowTests
         }
 
         var accelerationStep = 12.0 * 0.1; // acceleration limit x tick, both from ControllerOptions
-        var walkingRate = WalkingPixelsPerSecond * 60.0 / 640.0; // 5.625 deg/s
 
         // No step: the command starts at rest, and no tick adds more rate than the
         // acceleration limit allows.
@@ -36,7 +41,8 @@ public class FramingControllerFollowTests
         Assert.True(rates[1] > 0, "the camera should have started moving on the second tick");
         Assert.True(rates[1] <= accelerationStep + 1e-9,
             $"first non-zero rate {rates[1]:0.000} deg/s should be at most one acceleration tick");
-        Assert.True(rates[3] < walkingRate, "the ramp should not have reached walking speed within three ticks");
+        Assert.True(rates[3] < WalkingDegreesPerSecond,
+            "the ramp should not have reached walking speed within three ticks");
 
         for (var i = 1; i < rates.Count; i++)
         {
@@ -47,7 +53,7 @@ public class FramingControllerFollowTests
 
         // The camera ends up travelling at the speaker's angular speed, and the pose has
         // moved a sensible distance (not a jump to the target).
-        Assert.InRange(rates[^1], walkingRate - 0.2, walkingRate + 0.2);
+        Assert.InRange(rates[^1], WalkingDegreesPerSecond - 0.2, WalkingDegreesPerSecond + 0.2);
         Assert.True(positions[^1] - positions[0] > 10, "the camera should have followed for the walk");
         Assert.True(positions[^1] - positions[0] < 22, "the camera should not have jumped ahead of the walk");
 
@@ -67,8 +73,8 @@ public class FramingControllerFollowTests
         // of centre when they walk right, right of centre when they walk left.
         Assert.Equal(320 - 0.08 * 640, walkingRight.DesiredCentreX, 6);
         Assert.Equal(320 + 0.08 * 640, walkingLeft.DesiredCentreX, 6);
-        Assert.Equal(PanDirection.Right, walkingRight.Visca?.PanDirection);
-        Assert.Equal(PanDirection.Left, walkingLeft.Visca?.PanDirection);
+        Assert.Equal(PanDirection.Right, walkingRight.Visca.PanDirection);
+        Assert.Equal(PanDirection.Left, walkingLeft.Visca.PanDirection);
     }
 
     [Fact]
@@ -113,7 +119,6 @@ public class FramingControllerFollowTests
     {
         var rule = TestCamera.Rule() with { LeadRoomFraction = 0.08 };
         var controller = new FramingController(rule, TestCamera.Setup(), CameraPose.Origin);
-        const double degreesPerPixel = 58.0 / 640.0;
         const double walkSpeed = 6.0;
 
         var world = -direction * 4.0;
@@ -121,7 +126,8 @@ public class FramingControllerFollowTests
         for (var i = 0; i < 30; i++)
         {
             world += direction * walkSpeed * 0.1;
-            var pixelX = 320 + (world - controller.Pose.PanDegrees) / degreesPerPixel;
+            var pixelX = 320 +
+                         controller.Geometry.PixelsFromCentre(world - controller.Pose.PanDegrees);
             command = controller.Step(TestCamera.Standing(pixelX), TimeSpan.FromSeconds(i * 0.1));
         }
 
@@ -133,10 +139,11 @@ public class FramingControllerFollowTests
         var controller = new FramingController(rule, TestCamera.Setup(), CameraPose.Origin);
         FramingCommand? command = null;
 
-        // Five observations 100 ms apart at 120 px/s give the predictor an exact slope.
+        // Five observations 100 ms apart at 6 deg/s give the predictor an exact slope.
         for (var i = 0; i < 5; i++)
         {
-            var x = 320 + direction * 120 * (i * 0.1);
+            var world = direction * 6.0 * (i * 0.1);
+            var x = 320 + controller.Geometry.PixelsFromCentre(world);
             command = controller.Step(TestCamera.Standing(x), TimeSpan.FromSeconds(i * 0.1));
         }
 

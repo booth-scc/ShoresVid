@@ -5,7 +5,7 @@ The reference app starts tracking on the camera on Next and lets it carry on whe
 ## Considered Options
 
 - **Bind Follow to the Next slot.** Rejected: it would stop at the moment the volunteer puts the followed shot on Live, and the reference app's behaviour shows that is unusable.
-- **Let Follow run until explicitly stopped, whatever the switcher state.** Rejected: an off-air camera can keep moving while a volunteer with one pair of eyes is watching something else.
+- **Let Follow run until explicitly stopped, whatever the switcher state.** Rejected: a camera that is not on Live can keep moving while a volunteer with one pair of eyes is watching something else.
 - **Bind Follow to its camera, with the Next-or-Live invariant.** Chosen.
 
 ## Consequences

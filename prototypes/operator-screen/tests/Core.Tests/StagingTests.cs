@@ -104,4 +104,27 @@ public class StagingTests
         Assert.False(screen.ControlsMoveLiveCamera);
         Assert.Contains("NEXT", screen.ControlHeading);
     }
+
+    [Fact]
+    public void A_tile_tap_stages_the_box_source_and_a_cut_puts_it_on_Live()
+    {
+        // The window's Tapped handler passes the tile's DataContext, which is a Source: the box tile
+        // must behave like any other tile even though it has no controls.
+        var screen = OperatorScreen.CreateDefault();
+        Source tapped = screen.Source("Cam-2S");
+
+        var outcome = screen.Stage(tapped);
+
+        Assert.Equal(CommandOutcome.Done, outcome);
+        Assert.Same(tapped, screen.Next);
+        Assert.Same(tapped, screen.Controlled);
+        Assert.False(screen.ControlsMoveLiveCamera);
+
+        screen.Cut();
+
+        Assert.Same(tapped, screen.Live);
+        Assert.True(tapped.IsLive);
+        Assert.Equal("Cam-2S Maki is a fixed box camera · NEXT", screen.ControlHeading);
+        Assert.Contains("fixed", screen.Controlled.ControlMarker, StringComparison.OrdinalIgnoreCase);
+    }
 }

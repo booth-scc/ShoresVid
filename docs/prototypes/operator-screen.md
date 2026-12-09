@@ -38,8 +38,9 @@ One window, 1440 × 940 by default:
 - **NEXT monitor** — one-third of the width, a 3 px blue frame, `NEXT` at 30 px, and *NOT LIVE — goes
   Live only when you press CUT*. Deliberately different in colour, size, wording and area, not a tint.
 - **Four source tiles** — `Cam-1`, `Cam-2S Maki`, `Cam-3`, `Cam-4`, each with its mount, a labelled
-  `◉ PICTURE UNAVAILABLE` panel, `LIVE`/`NEXT` badges, and an amber
-  `◀ THESE CONTROLS MOVE THIS CAMERA` marker on the source the control panel is bound to.
+  `◉ PICTURE UNAVAILABLE` panel, `LIVE`/`NEXT` badges, and an amber marker on the source the control
+  panel is bound to: `◀ THESE CONTROLS MOVE THIS CAMERA` for a PTZ head, and
+  `◀ THIS SOURCE IS SELECTED — FIXED PICTURE` for the box.
 - **Controls panel** — the heading names the camera the controls move (`· NEXT` or `· LIVE`), a
   pan/tilt pad, zoom −/+, and a shot grid with in-memory shots (`Wide`, `Waist – centre`,
   `Close – lectern`) and recall. For the Maki the panel is replaced by an explanation: fixed source,
@@ -171,7 +172,8 @@ Everything about human perception here is a judgement made on paper, not evidenc
 - Whether the confirmation's headline, camera name and detail are actually **read** under the mild
   pressure of a live-ish task, and whether Cancel feels like the safe default.
 - Whether the amber `THESE CONTROLS MOVE THIS CAMERA` marker is noticed at all, or whether the heading
-  in the controls panel is what does the work.
+  in the controls panel is what does the work — and whether the box's different marker reads as
+  "selected, and nothing to move".
 - Whether the new tile-click copy — "take the controls … nothing moves until you press a control" — is
   understood as arming rather than moving. It was changed because the old copy promised a move that
   confirming never made; no volunteer has read the new wording.

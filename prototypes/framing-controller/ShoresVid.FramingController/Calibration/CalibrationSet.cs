@@ -36,9 +36,10 @@ public sealed record CalibrationSet(
     /// 14.4 counts/deg, 58 deg wide, 20x, +/-170 deg pan and -30..+90 deg tilt, and speeds that
     /// are mechanically plausible rather than measured (the controller never relied on them).
     ///
-    /// The 110 ms prediction horizon is **not** in here: it is a budget estimate from
+    /// The 100 ms preview latency budget is **not** in here: it is a budget estimate from
     /// docs/research/follow-perception.md, not a calibration figure, and it lives in
-    /// <see cref="ControllerOptions.DefaultPredictionHorizon"/>.
+    /// <see cref="ControllerOptions.PreviewLatencyBudget"/>; the measured command-to-motion is added
+    /// to it when this file carries one.
     /// </summary>
     public static CameraCalibration ReferenceCamera { get; } = CreateReferenceCamera();
 
@@ -81,35 +82,46 @@ public sealed record CalibrationSet(
     private static CameraCalibration Merge(CameraDto dto)
     {
         var fallback = ReferenceCamera;
-        var usedFallback = false;
+        var fallbacks = new List<string>();
 
-        T Use<T>(T? value, T reference) where T : struct
+        T Use<T>(T? value, T reference, string field) where T : struct
         {
-            if (value is null) { usedFallback = true; return reference; }
+            if (value is null) { fallbacks.Add(field); return reference; }
             return value.Value;
         }
 
         string? UseText(string? value, string? reference)
         {
-            if (value is null) { usedFallback = true; return reference; }
+            if (value is null) return reference;
             return value;
         }
 
-        var homePan = Use(dto.Mount?.HomePanCounts, fallback.Mount.HomePanCounts);
-        var homeTilt = Use(dto.Mount?.HomeTiltCounts, fallback.Mount.HomeTiltCounts);
-        var inverted = Use(dto.Mount?.Inverted, fallback.Mount.Inverted);
+        var space = dto.Mount?.PositionSpace is { Length: > 0 } declaredSpace
+            ? declaredSpace
+            : Fallback(fallback.Mount.PositionSpace!, "mount.positionSpace");
+        var homePan = dto.Mount?.HomePanCounts
+            ?? Fallback(space == "unsigned" ? 0x8000 : 0, "mount.homePanCounts");
+        var homeTilt = dto.Mount?.HomeTiltCounts
+            ?? Fallback(space == "unsigned" ? 0x8000 : 0, "mount.homeTiltCounts");
+        var inverted = Use(dto.Mount?.Inverted, fallback.Mount.Inverted, "mount.inverted");
+
+        T Fallback<T>(T reference, string field)
+        {
+            fallbacks.Add(field);
+            return reference;
+        }
 
         var pan = new AxisCalibration(
-            Use(dto.Pan?.CountsPerDegree, fallback.Pan.CountsPerDegree),
-            Use(dto.Pan?.MinCounts, fallback.Pan.MinCounts),
-            Use(dto.Pan?.MaxCounts, fallback.Pan.MaxCounts));
+            Use(dto.Pan?.CountsPerDegree, fallback.Pan.CountsPerDegree, "pan.countsPerDegree"),
+            Use(dto.Pan?.MinCounts, fallback.Pan.MinCounts, "pan.minCounts"),
+            Use(dto.Pan?.MaxCounts, fallback.Pan.MaxCounts, "pan.maxCounts"));
 
         var tilt = new AxisCalibration(
-            Use(dto.Tilt?.CountsPerDegree, fallback.Tilt.CountsPerDegree),
-            Use(dto.Tilt?.MinCounts, fallback.Tilt.MinCounts),
-            Use(dto.Tilt?.MaxCounts, fallback.Tilt.MaxCounts));
+            Use(dto.Tilt?.CountsPerDegree, fallback.Tilt.CountsPerDegree, "tilt.countsPerDegree"),
+            Use(dto.Tilt?.MinCounts, fallback.Tilt.MinCounts, "tilt.minCounts"),
+            Use(dto.Tilt?.MaxCounts, fallback.Tilt.MaxCounts, "tilt.maxCounts"));
 
-        var maxZoom = Use(dto.Zoom?.MaxPosition, fallback.Zoom.MaxPosition);
+        var maxZoom = Use(dto.Zoom?.MaxPosition, fallback.Zoom.MaxPosition, "zoom.maxPosition");
 
         var samples = (dto.Zoom?.HfovDegrees ?? [])
             .Where(s => s.Position is not null && s.Hfov is not null)
@@ -118,21 +130,32 @@ public sealed record CalibrationSet(
             .ToArray();
         if (samples.Length < 2)
         {
-            usedFallback = true;
+            fallbacks.Add("zoom.hfovDegrees");
             samples = fallback.Zoom.HfovDegrees.ToArray();
         }
 
+        // Which end is wide is an observation (research §4.2). A placeholder may draw with the
+        // reference lens's direction, but an unobserved direction is recorded as a fallback so the
+        // camera cannot be driven on a guess.
+        var wideEnd = dto.Zoom?.WideEnd;
+        if (wideEnd is not ("low" or "high"))
+        {
+            fallbacks.Add("zoom.wideEnd");
+            wideEnd = fallback.Zoom.WideEnd;
+        }
+
         var speed = new SpeedCalibration(
-            Use(dto.Speed?.PanDegPerSecondWide, fallback.Speed.PanDegPerSecondWide),
-            Use(dto.Speed?.PanDegPerSecondTele, fallback.Speed.PanDegPerSecondTele),
-            Use(dto.Speed?.TiltDegPerSecondWide, fallback.Speed.TiltDegPerSecondWide),
-            Use(dto.Speed?.TiltDegPerSecondTele, fallback.Speed.TiltDegPerSecondTele));
+            Use(dto.Speed?.PanDegPerSecondWide, fallback.Speed.PanDegPerSecondWide, "speed.panDegPerSecondWide"),
+            Use(dto.Speed?.PanDegPerSecondTele, fallback.Speed.PanDegPerSecondTele, "speed.panDegPerSecondTele"),
+            Use(dto.Speed?.TiltDegPerSecondWide, fallback.Speed.TiltDegPerSecondWide, "speed.tiltDegPerSecondWide"),
+            Use(dto.Speed?.TiltDegPerSecondTele, fallback.Speed.TiltDegPerSecondTele, "speed.tiltDegPerSecondTele"));
 
         var latency = new LatencyCalibration(
             dto.LatencyMs?.CommandToMotion is { } commandToMotion
                 ? TimeSpan.FromMilliseconds(commandToMotion)
                 : null,
-            Use(dto.LatencyMs?.AbsolutePositionAccuracyCounts, fallback.Latency.AbsolutePositionAccuracyCounts))
+            dto.LatencyMs?.AbsolutePositionAccuracyCounts
+                ?? fallback.Latency.AbsolutePositionAccuracyCounts)
         {
             PositionPollLowerBoundMs = dto.LatencyMs?.PositionPollLowerBoundMs,
         };
@@ -143,54 +166,23 @@ public sealed record CalibrationSet(
             Ip: dto.Ip,
             Mount: new CameraMount(UseText(dto.Mount?.Position, fallback.Mount.Position), inverted, homePan, homeTilt)
             {
-                PositionSpace = dto.Mount?.PositionSpace,
+                PositionSpace = space,
             },
             Pan: pan,
             Tilt: tilt,
             Zoom: new ZoomCalibration(maxZoom, samples)
             {
                 HomePosition = dto.Zoom?.HomePosition,
-                WideEnd = dto.Zoom?.WideEnd,
+                WideEnd = wideEnd,
             },
             Speed: speed,
             Latency: latency,
-            UsesReferenceDefaults: usedFallback)
+            UsesReferenceDefaults: fallbacks.Count > 0)
         {
             Fixed = dto.Fixed ?? false,
             Status = dto.Status,
-            MissingMeasuredFields = Missing(dto),
+            FallbackFields = fallbacks,
         };
-    }
-
-    /// <summary>
-    /// The measured fields a drive path needs. Deliberately computed from the file, not from
-    /// <c>UsesReferenceDefaults</c>: provenance fields falling back must not block driving, while a
-    /// missing counts-per-degree must.
-    /// </summary>
-    private static IReadOnlyList<string> Missing(CameraDto dto)
-    {
-        var missing = new List<string>();
-
-        void Need(bool present, string name)
-        {
-            if (!present) missing.Add(name);
-        }
-
-        Need(dto.Pan?.CountsPerDegree is not null, "pan.countsPerDegree");
-        Need(dto.Pan?.MinCounts is not null, "pan.minCounts");
-        Need(dto.Pan?.MaxCounts is not null, "pan.maxCounts");
-        Need(dto.Tilt?.CountsPerDegree is not null, "tilt.countsPerDegree");
-        Need(dto.Tilt?.MinCounts is not null, "tilt.minCounts");
-        Need(dto.Tilt?.MaxCounts is not null, "tilt.maxCounts");
-        Need(dto.Zoom?.MaxPosition is not null, "zoom.maxPosition");
-        Need((dto.Zoom?.HfovDegrees?.Count ?? 0) >= 2, "zoom.hfovDegrees");
-        Need(dto.Speed?.PanDegPerSecondWide is not null, "speed.panDegPerSecondWide");
-        Need(dto.Speed?.PanDegPerSecondTele is not null, "speed.panDegPerSecondTele");
-        Need(dto.Speed?.TiltDegPerSecondWide is not null, "speed.tiltDegPerSecondWide");
-        Need(dto.Speed?.TiltDegPerSecondTele is not null, "speed.tiltDegPerSecondTele");
-        Need(dto.Mount?.Inverted is not null, "mount.inverted");
-
-        return missing;
     }
 
     private static CameraCalibration CreateReferenceCamera()
@@ -213,20 +205,33 @@ public sealed record CalibrationSet(
             [
                 new HfovSample(0, wideHfov),
                 new HfovSample(16384, teleHfov),
-            ]),
+            ])
+            {
+                // Placeholder lens only: the reference app's zoom runs 0 wide to 16384 tele. A real
+                // camera's direction is an observation and lives in the calibration file.
+                WideEnd = "low",
+            },
             Speed: new SpeedCalibration(
                 PanDegPerSecondWide: 60,
                 PanDegPerSecondTele: 6,
                 TiltDegPerSecondWide: 40,
                 TiltDegPerSecondTele: 4),
-            // No latency: the only figure anyone has is the labelled 110 ms budget estimate, which is
-            // not a camera measurement and must not appear to be one.
+            // No latency: the only figure anyone has is the labelled budget estimate, which is not a
+            // camera measurement and must not appear to be one.
             Latency: new LatencyCalibration(null, 0),
             UsesReferenceDefaults: true)
         {
             Fixed = false,
             Status = "reference",
-            MissingMeasuredFields = ["reference placeholder: nothing about this camera is measured"],
+            FallbackFields =
+            [
+                "mount.positionSpace", "mount.homePanCounts", "mount.homeTiltCounts", "mount.inverted",
+                "pan.countsPerDegree", "pan.minCounts", "pan.maxCounts",
+                "tilt.countsPerDegree", "tilt.minCounts", "tilt.maxCounts",
+                "zoom.maxPosition", "zoom.hfovDegrees", "zoom.wideEnd",
+                "speed.panDegPerSecondWide", "speed.panDegPerSecondTele",
+                "speed.tiltDegPerSecondWide", "speed.tiltDegPerSecondTele",
+            ],
         };
     }
 

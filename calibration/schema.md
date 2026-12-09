@@ -39,6 +39,25 @@ The initial file leaves this null. The tool settles it with the four-move probe 
 `0x8000`) and the operator's answer about which move went to the mechanical centre. It is a
 measurement, not an assumption: the research note records that both hypotheses fit the vendor docs.
 
+**Counts become angles through the home, not through the space's zero:** with `home` being
+`mount.homePanCounts`/`homeTiltCounts` (or the space's zero when no home is recorded),
+`degrees = (count − home) / countsPerDegree`. Reading unsigned counts as if zero were the centre makes
+the negative half of the travel unreachable, so a consumer that ignores the space or the home will
+clamp a camera at 0° on one side.
+
+### What a drive path needs
+
+A camera may only be driven when `mount.positionSpace`, both home values, counts/degree, the end-stop
+counts, `zoom.maxPosition`, at least two `zoom.hfovDegrees` samples, `zoom.wideEnd` and the four speed
+values are all measured — `CameraCalibration.CanDrive` in the prototype is that gate, and
+`MissingMeasuredFields` names whatever is absent. `referenceDefaults` and any placeholder are for
+layout only. `zoom.wideEnd` is required because research §4.2 leaves the direction of the zoom axis
+OUTSTANDING; without it, computing a position for a field of view would be a guess.
+
+The prototype's example file carries a non-contract `_latencyBudget` block (100 ms preview, 110 ms
+command-to-motion) purely as documentation of the budget estimates; the tool never writes it and no
+loader reads it.
+
 ## Top level
 
 | Key | Type | Notes |
@@ -73,7 +92,7 @@ measurement, not an assumption: the research note records that both hypotheses f
 | `zoom.hfovDegrees` | array of `{ position, hfov }` | counts, ° | The measured 9-point (or partial) zoom → horizontal angle-of-view table. Empty until measured. |
 | `zoom.homePosition` | integer \| null | counts | Resting zoom position at the start of the run. |
 | `zoom.wideEnd` | string \| null | — | `"low"` or `"high"`: which end of 0..max is wide. The vendor docs do not say, so it is observed. |
-| `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end, measured over at least 20° of travel. |
+| `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end, measured over at least 20° of travel **and** at least 300 ms. |
 | `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
 | `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
 | `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |

@@ -8,8 +8,15 @@ namespace ShoresVid.FramingController;
 /// Built from a <see cref="CameraCalibration"/>, so the same controller runs on the reference
 /// placeholders today and on measured BirdDog numbers when the calibration file lands.
 ///
+/// Counts become degrees through the declared position space and the measured home:
+/// <c>degrees = (count − home) / countsPerDegree</c>, where <c>home</c> is the file's home count or,
+/// when it is absent, the space's zero (0 for signed, 0x8000 for unsigned). Reading unsigned counts
+/// as if zero were the centre would make a whole half of the travel unreachable, which is exactly the
+/// mistake this conversion exists to prevent.
+///
 /// A placeholder setup (<see cref="IsPlaceholder"/>) is for layout and tuning only. A drive path must
-/// refuse it — see <c>ViscaDrive</c> — because placeholders are not this camera's geometry.
+/// refuse it — see <see cref="Drive.ViscaDrive"/> — because placeholders are not this camera's
+/// geometry.
 /// </summary>
 public sealed record CameraSetup
 {
@@ -28,11 +35,19 @@ public sealed record CameraSetup
 
     /// <summary>
     /// The camera's measured command-to-motion delay, or null when the calibration file has none.
-    /// Null is not zero: the controller then uses the labelled budget estimate instead.
+    /// Null is not zero: the controller then uses the labelled preview budget alone.
     /// </summary>
     public TimeSpan? CommandToMotion { get; init; }
 
-    /// <summary>True when any number here came from the reference placeholders.</summary>
+    /// <summary>"signed" or "unsigned" as declared by the calibration file; null when unobserved.</summary>
+    public string? PositionSpace { get; init; }
+
+    /// <summary>The home count the degrees are measured from.</summary>
+    public int HomePanCounts { get; init; }
+
+    public int HomeTiltCounts { get; init; }
+
+    /// <summary>True when any drive-relevant number here came from the reference placeholders.</summary>
     public bool IsPlaceholder { get; init; }
 
     /// <summary>The measured fields this camera still lacks, empty when it can be driven.</summary>
@@ -40,15 +55,29 @@ public sealed record CameraSetup
 
     public static CameraSetup FromCalibration(CameraCalibration camera)
     {
-        // An inverted head flips the tilt axis relative to the room, so the counts' range maps to the
-        // world range with the sign reversed as well.
-        var tiltLow = camera.Tilt.CountsToDegrees(camera.Tilt.MinCounts);
-        var tiltHigh = camera.Tilt.CountsToDegrees(camera.Tilt.MaxCounts);
+        var space = camera.Mount.PositionSpace;
+
+        // Home is a measured count in the file's space; absent, it is the space's zero.
+        var homePan = camera.Mount.HomePanCounts;
+        var homeTilt = camera.Mount.HomeTiltCounts;
+        if (space is not "signed" and not "unsigned")
+        {
+            // Unknown space: centre the range on the declared zero so the overlay can draw, and let
+            // CanDrive/the drive path refuse it.
+            homePan = 0;
+            homeTilt = 0;
+        }
+
+        double PanDegrees(double counts) => (counts - homePan) / camera.Pan.CountsPerDegree;
+        double TiltDegrees(double counts) => (counts - homeTilt) / camera.Tilt.CountsPerDegree;
+
+        var tiltLow = TiltDegrees(camera.Tilt.MinCounts);
+        var tiltHigh = TiltDegrees(camera.Tilt.MaxCounts);
 
         return new CameraSetup
         {
-            PanMinDegrees = camera.Pan.CountsToDegrees(camera.Pan.MinCounts),
-            PanMaxDegrees = camera.Pan.CountsToDegrees(camera.Pan.MaxCounts),
+            PanMinDegrees = PanDegrees(camera.Pan.MinCounts),
+            PanMaxDegrees = PanDegrees(camera.Pan.MaxCounts),
             TiltMinDegrees = camera.Mount.Inverted ? -tiltHigh : tiltLow,
             TiltMaxDegrees = camera.Mount.Inverted ? -tiltLow : tiltHigh,
             Lens = camera.Zoom,
@@ -58,6 +87,9 @@ public sealed record CameraSetup
             TiltDegPerSecondTele = camera.Speed.TiltDegPerSecondTele,
             TiltSign = camera.Mount.Inverted ? -1.0 : 1.0,
             CommandToMotion = camera.Latency.CommandToMotion,
+            PositionSpace = space,
+            HomePanCounts = homePan,
+            HomeTiltCounts = homeTilt,
             IsPlaceholder = camera.UsesReferenceDefaults,
             MissingMeasuredFields = camera.MissingMeasuredFields,
         };

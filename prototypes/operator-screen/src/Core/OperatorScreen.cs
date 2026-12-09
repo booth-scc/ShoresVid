@@ -112,9 +112,11 @@ public sealed class OperatorScreen : ObservableObject
         private set => SetField(ref _notice, value);
     }
 
-    public string ControlHeading => ControlsMoveLiveCamera
-        ? $"These controls move {Controlled.Name} · LIVE"
-        : $"These controls move {Controlled.Name} · NEXT";
+    public string ControlHeading => _controlled is Camera
+        ? ControlsMoveLiveCamera
+            ? $"These controls move {Controlled.Name} · LIVE"
+            : $"These controls move {Controlled.Name} · NEXT"
+        : $"{Controlled.Name} is a fixed box camera · " + (ControlsMoveLiveCamera ? "LIVE" : "NEXT");
 
     /// <summary>View-facing: a box camera has no movement controls, so the panel explains instead.</summary>
     public bool ControlledIsFixed => _controlled is not ShoresVid.Prototype.OperatorScreen.Core.Camera;
@@ -248,7 +250,7 @@ public sealed class OperatorScreen : ObservableObject
             {
                 EndFollowForManualMove(camera);
             }
-        });
+        }, consequence: ManualMoveConsequence(camera));
     }
 
     /// <summary>
@@ -276,7 +278,9 @@ public sealed class OperatorScreen : ObservableObject
                     $" Follow is still running on {camera.Name} and will now hold the " +
                     $"{camera.FollowShotSizeText} shot.";
             }
-        });
+        }, consequence: camera.IsFollowing
+            ? "The camera is following, so confirming keeps its Follow running and retargets the shot size."
+            : null);
     }
 
     /// <summary>A shot recall. On a following Camera it ends Follow (ADR 0004).</summary>
@@ -293,8 +297,13 @@ public sealed class OperatorScreen : ObservableObject
         {
             camera.Position = shot.Position;
             EndFollowForManualMove(camera);
-        });
+        }, consequence: ManualMoveConsequence(camera));
     }
+
+    /// <summary>The sentence a Live-camera guard prompt needs when Follow is running on it.</summary>
+    private static string? ManualMoveConsequence(Camera camera) => camera.IsFollowing
+        ? "The camera is following, so confirming also ends its Follow."
+        : null;
 
     /// <summary>
     /// Follow belongs to its camera: it starts on Next (or on Live through the guard) and then keeps
@@ -420,7 +429,6 @@ public sealed class OperatorScreen : ObservableObject
         AppendNotice($"{char.ToUpperInvariant(actionText[0])}{actionText[1..]}.");
         return CommandOutcome.Done;
     }
-
     private void AppendNotice(string text)
     {
         Notice = text + _interlockNotice;

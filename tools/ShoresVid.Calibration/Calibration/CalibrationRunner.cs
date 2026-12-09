@@ -159,6 +159,11 @@ public sealed class CalibrationRunner
         RunOptions options,
         CancellationToken cancellationToken)
     {
+        // What the file already holds for this camera: a hand-typed optical latency, and any measured
+        // field this run will not retest, must survive the rewrite.
+        var previous = CalibrationStore.Load(options.OutputPath).Cameras
+            .FirstOrDefault(c => string.Equals(c.Id, spec.Id, StringComparison.OrdinalIgnoreCase));
+
         var space = options.Space;
         var preludeResults = await RunPlanAsync(
                 session, CalibrationPlan.Prelude(spec, space), options, cancellationToken)
@@ -177,8 +182,7 @@ public sealed class CalibrationRunner
             Ip = spec.Ip,
             Fixed = false,
             Status = "partial",
-            Notes = CalibrationStore.Load(options.OutputPath).Cameras
-                .FirstOrDefault(c => c.Id == spec.Id)?.Notes,
+            Notes = previous?.Notes,
             Mount = new MountCalibration
             {
                 HomePanCounts = ToCounts(homePan, space),
@@ -234,14 +238,86 @@ public sealed class CalibrationRunner
         {
             await MeasureSpeedAsync(session, camera, space, panRange, tiltRange, options, cancellationToken)
                 .ConfigureAwait(false);
+
+            // A skipped speed measurement must not leave a method string describing a measurement that
+            // never happened; the carry-forward then restores a previous run's method with its values.
+            var measuredAnySpeed =
+                camera.Speed.PanDegPerSecondWide is not null ||
+                camera.Speed.PanDegPerSecondTele is not null ||
+                camera.Speed.TiltDegPerSecondWide is not null ||
+                camera.Speed.TiltDegPerSecondTele is not null;
+            if (!measuredAnySpeed)
+            {
+                camera.Speed.Method = null;
+                camera.Speed.SpeedCode = null;
+            }
         }
 
         await MeasureLatencyAndAccuracyAsync(session, camera, space, panRange, options, cancellationToken)
             .ConfigureAwait(false);
 
+        CarryForward(camera, previous);
         camera.Status = IsComplete(camera) ? "calibrated" : "partial";
         _out.WriteLine($"   {camera.Id}: {camera.Status}");
         return camera;
+    }
+
+    /// <summary>
+    /// Keeps what this run did not measure. The tool cannot see the servo, so a hand-typed optical
+    /// <c>commandToMotion</c> must not be erased by a re-run; the same goes for any measured field a
+    /// non-interactive run skips (speed, HFOV, mount, an axis it could not sweep). This mirrors how
+    /// <c>Notes</c> is preserved, and only fills nulls: a value measured this run always wins.
+    /// </summary>
+    private static void CarryForward(CameraCalibration measured, CameraCalibration? previous)
+    {
+        if (previous is null)
+        {
+            return;
+        }
+
+        // A hand-typed optical figure and the method that describes it travel together: the method
+        // must not be left describing this run's poll bound while the figure becomes the optical one.
+        if (previous.LatencyMs.CommandToMotion is not null && measured.LatencyMs.CommandToMotion is null)
+        {
+            measured.LatencyMs.CommandToMotion = previous.LatencyMs.CommandToMotion;
+            measured.LatencyMs.CommandToMotionMethod = previous.LatencyMs.CommandToMotionMethod;
+        }
+
+        measured.LatencyMs.CommandToAck ??= previous.LatencyMs.CommandToAck;
+
+        measured.Speed.PanDegPerSecondWide ??= previous.Speed.PanDegPerSecondWide;
+        measured.Speed.PanDegPerSecondTele ??= previous.Speed.PanDegPerSecondTele;
+        measured.Speed.TiltDegPerSecondWide ??= previous.Speed.TiltDegPerSecondWide;
+        measured.Speed.TiltDegPerSecondTele ??= previous.Speed.TiltDegPerSecondTele;
+        measured.Speed.Method ??= previous.Speed.Method;
+        measured.Speed.SpeedCode ??= previous.Speed.SpeedCode;
+
+        if (measured.Zoom.HfovDegrees.Count == 0 && previous.Zoom.HfovDegrees.Count > 0)
+        {
+            measured.Zoom.HfovDegrees = previous.Zoom.HfovDegrees;
+        }
+
+        measured.Zoom.WideEnd ??= previous.Zoom.WideEnd;
+        measured.Zoom.MaxPosition ??= previous.Zoom.MaxPosition;
+        measured.Zoom.HomePosition ??= previous.Zoom.HomePosition;
+
+        measured.Mount.Position ??= previous.Mount.Position;
+        measured.Mount.Inverted ??= previous.Mount.Inverted;
+        measured.Mount.PositionSpace ??= previous.Mount.PositionSpace;
+        measured.Mount.HomePanCounts ??= previous.Mount.HomePanCounts;
+        measured.Mount.HomeTiltCounts ??= previous.Mount.HomeTiltCounts;
+
+        measured.Pan.CountsPerDegree ??= previous.Pan.CountsPerDegree;
+        measured.Pan.MinCounts ??= previous.Pan.MinCounts;
+        measured.Pan.MaxCounts ??= previous.Pan.MaxCounts;
+        measured.Pan.LinearAtExtremes ??= previous.Pan.LinearAtExtremes;
+        measured.Pan.Derivation ??= previous.Pan.Derivation;
+
+        measured.Tilt.CountsPerDegree ??= previous.Tilt.CountsPerDegree;
+        measured.Tilt.MinCounts ??= previous.Tilt.MinCounts;
+        measured.Tilt.MaxCounts ??= previous.Tilt.MaxCounts;
+        measured.Tilt.LinearAtExtremes ??= previous.Tilt.LinearAtExtremes;
+        measured.Tilt.Derivation ??= previous.Tilt.Derivation;
     }
 
     /// <summary>Executes exactly the datagrams the plan names, one per step, collecting read-backs.</summary>
@@ -383,22 +459,22 @@ public sealed class CalibrationRunner
                 continue;
             }
 
-            if (step is not PlanStep.Inquiry { Kind: PlanInquiry.PanTiltPosition })
+            if (step is PlanStep.Inquiry { Kind: PlanInquiry.PanTiltPosition } inquiry &&
+                inquiry.Axis is { } axis)
             {
-                continue;
-            }
+                var counts = ToCounts(axis == PlanAxis.Pan ? result.Pan ?? 0 : result.Tilt ?? 0, space);
+                var readBacks = axis == PlanAxis.Pan ? panReadBacks : tiltReadBacks;
+                var samples = axis == PlanAxis.Pan ? panSamples : tiltSamples;
+                var span = axis == PlanAxis.Pan ? PanMechanicalSpanDegrees : TiltMechanicalSpanDegrees;
 
-            if (step.Label.Contains("pan sweep point", StringComparison.Ordinal))
-            {
-                var counts = ToCounts(result.Pan ?? 0, space);
-                panReadBacks.Add(counts);
-                RecordAxisPoint("pan", panReadBacks.Count, counts, panSamples, PanMechanicalSpanDegrees, options);
-            }
-            else if (step.Label.Contains("tilt sweep point", StringComparison.Ordinal))
-            {
-                var counts = ToCounts(result.Tilt ?? 0, space);
-                tiltReadBacks.Add(counts);
-                RecordAxisPoint("tilt", tiltReadBacks.Count, counts, tiltSamples, TiltMechanicalSpanDegrees, options);
+                readBacks.Add(counts);
+                RecordAxisPoint(
+                    axis == PlanAxis.Pan ? "pan" : "tilt",
+                    inquiry.Point ?? readBacks.Count,
+                    counts,
+                    samples,
+                    span,
+                    options);
             }
         }
 
@@ -582,9 +658,9 @@ public sealed class CalibrationRunner
         }
 
         var target = current + direction * delta;
-        var payload = ViscaCommands.PanTiltAbsolute(
-            unchecked((short)(pan ? target : panCounts)),
-            unchecked((short)(pan ? tiltCounts : target)),
+        var payload = CalibrationPlan.PanTiltMovePayload(
+            pan ? target : panCounts,
+            pan ? tiltCounts : target,
             SpeedCode,
             SpeedCode);
 
@@ -632,64 +708,41 @@ public sealed class CalibrationRunner
         var homePan = ToCounts(home.PanCounts, space);
         var homeTilt = ToCounts(home.TiltCounts, space);
 
-        var step = Math.Max(16, (int)Math.Round(2 * countsPerDegree));
-        var direction = homePan + step <= panRange.Max ? 1 : -1;
-        step = direction < 0
-            ? Math.Min(step, homePan - panRange.Min)
-            : Math.Min(step, panRange.Max - homePan);
+        // One builder for these moves: the dry run prints the same payloads from the same code.
+        var moves = CalibrationPlan.DerivedMoves(homePan, homeTilt, countsPerDegree, panRange);
+        var latencyMove = moves.Single(m => m.Purpose == DerivedPurpose.Latency);
 
-        if (step >= 16)
+        var stopwatch = Stopwatch.StartNew();
+        await session
+            .SendWithoutWaitingAsync(latencyMove.Payload, cancellationToken)
+            .ConfigureAwait(false);
+
+        while (stopwatch.Elapsed < TimeSpan.FromSeconds(5))
         {
-            var target = homePan + direction * step;
-            var stopwatch = Stopwatch.StartNew();
-            await session
-                .SendWithoutWaitingAsync(
-                    ViscaCommands.PanTiltAbsolute(
-                        unchecked((short)target),
-                        unchecked((short)homeTilt),
-                        SpeedCode,
-                        SpeedCode),
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            while (stopwatch.Elapsed < TimeSpan.FromSeconds(5))
+            await Task.Delay(PollIntervalMs, cancellationToken).ConfigureAwait(false);
+            var position = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
+            if (ToCounts(position.PanCounts, space) != homePan)
             {
-                await Task.Delay(PollIntervalMs, cancellationToken).ConfigureAwait(false);
-                var position = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-                if (ToCounts(position.PanCounts, space) != homePan)
-                {
-                    camera.LatencyMs.PositionPollLowerBoundMs = stopwatch.Elapsed.TotalMilliseconds;
-                    camera.LatencyMs.PositionPollIntervalMs = PollIntervalMs;
-                    camera.LatencyMs.CommandToMotionMethod =
-                        "NOT a command-to-motion measurement. Position polled every " +
-                        $"{PollIntervalMs} ms; the figure is a lower bound with resolution = poll " +
-                        "interval + inquiry round trip. Only the optical method (LED + 240 fps " +
-                        "phone, research §7.1B) can fill commandToMotion.";
-                    _out.WriteLine(
-                        "   command-to-motion: not measured. Position-poll lower bound " +
-                        $"{camera.LatencyMs.PositionPollLowerBoundMs:0.#} ms.");
-                    break;
-                }
+                camera.LatencyMs.PositionPollLowerBoundMs = stopwatch.Elapsed.TotalMilliseconds;
+                camera.LatencyMs.PositionPollIntervalMs = PollIntervalMs;
+                camera.LatencyMs.CommandToMotionMethod =
+                    "NOT a command-to-motion measurement. Position polled every " +
+                    $"{PollIntervalMs} ms; the figure is a lower bound with resolution = poll " +
+                    "interval + inquiry round trip. Only the optical method (LED + 240 fps " +
+                    "phone, research §7.1B) can fill commandToMotion.";
+                _out.WriteLine(
+                    "   command-to-motion: not measured. Position-poll lower bound " +
+                    $"{camera.LatencyMs.PositionPollLowerBoundMs:0.#} ms.");
+                break;
             }
         }
 
         var samples = new List<(int Commanded, int ReadBack)>();
-        var offsets = new[] { -2.0, -1.0, 0.0, 1.0, 2.0 };
-        foreach (var degrees in offsets)
+        foreach (var move in moves.Where(m => m.Purpose == DerivedPurpose.Accuracy))
         {
-            var commanded = homePan + (int)Math.Round(degrees * countsPerDegree);
-            commanded = Math.Clamp(commanded, panRange.Min, panRange.Max);
-            await MoveRawAsync(
-                session,
-                ViscaCommands.PanTiltAbsolute(
-                    unchecked((short)commanded),
-                    unchecked((short)homeTilt),
-                    SpeedCode,
-                    SpeedCode),
-                options,
-                cancellationToken).ConfigureAwait(false);
+            await MoveRawAsync(session, move.Payload, options, cancellationToken).ConfigureAwait(false);
             var read = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-            samples.Add((commanded, ToCounts(read.PanCounts, space)));
+            samples.Add((move.PanTarget, ToCounts(read.PanCounts, space)));
         }
 
         var accuracy = CalibrationMath.PositionAccuracy(samples);
@@ -736,11 +789,8 @@ public sealed class CalibrationRunner
         CancellationToken cancellationToken) =>
         await MoveRawAsync(
             session,
-            ViscaCommands.PanTiltAbsolute(
-                unchecked((short)move.PanRaw),
-                unchecked((short)move.TiltRaw),
-                move.PanSpeed,
-                move.TiltSpeed),
+            CalibrationPlan.PanTiltMovePayload(
+                move.PanRaw, move.TiltRaw, move.PanSpeed, move.TiltSpeed),
             options,
             cancellationToken).ConfigureAwait(false);
 

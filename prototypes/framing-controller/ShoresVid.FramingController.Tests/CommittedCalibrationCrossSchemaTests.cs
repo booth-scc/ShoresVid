@@ -80,7 +80,9 @@ public class CommittedCalibrationCrossSchemaTests
                 Assert.Equal(
                     toolCamera.Mount.Inverted ?? reference.Mount.Inverted,
                     prototypeCamera.Mount.Inverted);
-                Assert.Equal(toolCamera.Mount.PositionSpace, prototypeCamera.Mount.PositionSpace);
+                Assert.Equal(
+                    toolCamera.Mount.PositionSpace ?? reference.Mount.PositionSpace,
+                    prototypeCamera.Mount.PositionSpace);
                 Assert.Equal(
                     toolCamera.Mount.HomePanCounts ?? reference.Mount.HomePanCounts,
                     prototypeCamera.Mount.HomePanCounts);
@@ -100,7 +102,9 @@ public class CommittedCalibrationCrossSchemaTests
                     toolCamera.Zoom.MaxPosition ?? reference.Zoom.MaxPosition,
                     prototypeCamera.Zoom.MaxPosition, 6);
                 Assert.Equal(toolCamera.Zoom.HomePosition, prototypeCamera.Zoom.HomePosition);
-                Assert.Equal(toolCamera.Zoom.WideEnd, prototypeCamera.Zoom.WideEnd);
+                Assert.Equal(
+                    toolCamera.Zoom.WideEnd ?? reference.Zoom.WideEnd,
+                    prototypeCamera.Zoom.WideEnd);
                 Assert.Equal(
                     toolCamera.Zoom.HfovDegrees.Count == 0
                         ? reference.Zoom.HfovDegrees.Count

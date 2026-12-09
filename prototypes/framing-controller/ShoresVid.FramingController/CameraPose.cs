@@ -13,24 +13,26 @@ public sealed record CameraPose(double PanDegrees, double TiltDegrees, double Zo
 /// <summary>Knobs that are controller mechanics rather than composition.</summary>
 public sealed record ControllerOptions
 {
-    /// <summary>The labelled fallback when neither the operator nor the calibration file supplies a delay.</summary>
-    public static readonly TimeSpan DefaultPredictionHorizon = TimeSpan.FromMilliseconds(110);
+    /// <summary>
+    /// The preview (glass-to-frame) latency budget, in milliseconds. **A budget estimate, not a
+    /// measurement**: it is the NDI|HX3 ≤100 ms glass-to-glass target from
+    /// <c>docs/research/follow-perception.md</c> §4, not a reading taken on this PC.
+    ///
+    /// The prediction horizon is this plus the camera's own command-to-motion delay, when the
+    /// calibration file has one — the two are separate terms and neither replaces the other.
+    /// </summary>
+    public static readonly TimeSpan PreviewLatencyBudget = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// How far ahead to extrapolate. **This is a budget estimate, not a measurement.** The 110 ms
-    /// default is the photons-to-command estimate from
-    /// <c>docs/research/follow-perception.md</c> §4 for this PC's perception stack; the camera's own
-    /// command-to-motion is a separate, unmeasured quantity.
-    ///
-    /// Null means "decide for me": use the camera's measured <c>latencyMs.commandToMotion</c> when
-    /// the calibration file has one, otherwise the labelled 110 ms estimate. Set a value to override
-    /// (the overlay's slider does).
+    /// Override for the whole prediction horizon. **Null means "compose it"**: the preview budget
+    /// above plus the camera's measured <c>latencyMs.commandToMotion</c> when the calibration file has
+    /// one. Set a value to override the composition (the overlay's slider does).
     /// </summary>
     public TimeSpan? PredictionHorizon { get; init; }
 
     /// <summary>
-    /// The horizon actually used, and the reason: the measured figure when the calibration file has
-    /// one, the labelled estimate otherwise. Printed rather than hidden.
+    /// The horizon actually used, and why: operator override, or the preview budget plus the measured
+    /// command delay. Printed rather than hidden.
     /// </summary>
     public (TimeSpan Horizon, string Basis) ResolvePredictionHorizon(TimeSpan? measuredCommandToMotion)
     {
@@ -39,12 +41,18 @@ public sealed record ControllerOptions
             return (explicitHorizon, "set by the operator, not a measurement");
         }
 
+        var preview = PreviewLatencyBudget.TotalMilliseconds;
         if (measuredCommandToMotion is { } measured)
         {
-            return (measured, "measured command-to-motion from the calibration file");
+            var command = measured.TotalMilliseconds;
+            return (
+                PreviewLatencyBudget + measured,
+                $"preview budget {preview:0} ms (estimate) + {command:0} ms measured command-to-motion");
         }
 
-        return (DefaultPredictionHorizon, "budget estimate, not a measurement");
+        return (
+            PreviewLatencyBudget,
+            $"preview budget {preview:0} ms (estimate); command-to-motion not measured, so it is not included");
     }
 
     /// <summary>Velocity is a least-squares slope over this much recent history.</summary>

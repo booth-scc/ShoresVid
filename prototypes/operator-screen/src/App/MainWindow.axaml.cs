@@ -26,9 +26,11 @@ public partial class MainWindow : Window
 
     private void OnTileTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Control { DataContext: Camera camera })
+        // Every tile is a Source, so the box source stages and cuts like any other. Only cameras get
+        // movement controls, and the Core decides that from the type.
+        if (sender is Control { DataContext: Source source })
         {
-            Screen.Stage(camera);
+            Screen.Stage(source);
         }
 
         e.Handled = true;

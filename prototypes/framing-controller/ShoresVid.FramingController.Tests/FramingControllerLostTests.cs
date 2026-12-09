@@ -44,7 +44,9 @@ public class FramingControllerLostTests
 
         Assert.True(lost.Lost);
         Assert.Equal("81 01 06 01 03 03 03 03 FF", lost.Visca.ToHex());
-        Assert.Equal("81 01 04 07 03 FF", lost.ViscaZoom.ToHex());
+        Assert.Equal(
+            ViscaZoomCommand.FromPosition(lost.ZoomPosition).ToHex(),
+            lost.ViscaZoom.ToHex());
     }
 
     [Fact]

@@ -14,6 +14,9 @@ public interface IViscaSink
 {
     string Name { get; }
 
+    /// <summary>True when datagrams leave this process.</summary>
+    bool IsLive { get; }
+
     void Send(ReadOnlySpan<byte> datagram);
 }
 
@@ -43,13 +46,15 @@ public static class ViscaDatagram
 
 /// <summary>
 /// The default sink: it records every datagram and can print it, but sends nothing. The overlay runs
-/// with this until drive mode is explicitly requested against a measured camera.
+/// with this unless drive mode was both requested and allowed.
 /// </summary>
 public sealed class RecordingViscaSink : IViscaSink
 {
     private readonly List<byte[]> _sent = [];
 
-    public string Name => "recording (no socket)";
+    public string Name => "recording sink (no socket; nothing is sent)";
+
+    public bool IsLive => false;
 
     public IReadOnlyList<byte[]> Sent => _sent;
 
@@ -68,7 +73,7 @@ public sealed class RecordingViscaSink : IViscaSink
     }
 }
 
-/// <summary>UDP to the camera's VISCA port. Never constructed by a test.</summary>
+/// <summary>UDP to the camera's VISCA port. Never constructed by a test, and only when drive is allowed.</summary>
 public sealed class UdpViscaSink : IViscaSink, IDisposable
 {
     public const int ViscaPort = 52381;
@@ -82,12 +87,14 @@ public sealed class UdpViscaSink : IViscaSink, IDisposable
             throw new ArgumentException($"'{ip}' is not an IP address.", nameof(ip));
         }
 
-        _client = new UdpClient(address.AddressFamily) { };
+        _client = new UdpClient(address.AddressFamily);
         _client.Connect(address, ViscaPort);
-        Name = $"UDP {ip}:{ViscaPort}";
+        Name = $"UDP {ip}:{ViscaPort} (commands are sent; nothing is read back)";
     }
 
     public string Name { get; }
+
+    public bool IsLive => true;
 
     public void Send(ReadOnlySpan<byte> datagram)
     {
@@ -99,13 +106,13 @@ public sealed class UdpViscaSink : IViscaSink, IDisposable
 }
 
 /// <summary>
-/// The guarded drive path: encodes the controller's pan/tilt and zoom commands into VISCA datagrams
-/// and hands them to a sink.
+/// The guarded drive path: encodes the controller's pan/tilt velocity and absolute zoom into VISCA
+/// datagrams and hands them to a sink.
 ///
 /// It refuses to exist unless drive mode was explicitly requested, a calibration file was loaded, and
-/// that camera's measured fields are all present. A placeholder calibration is enough to draw an
-/// overlay and tune a rule, and never enough to move a lens. Nothing here has been run against a
-/// camera: no drive datagram in this repository has been sent to hardware.
+/// that camera's measured fields are all present — including the position space and the observed
+/// direction of the zoom axis. A placeholder calibration is enough to draw an overlay and tune a
+/// rule, and never enough to move a lens. **Nothing here has been run against a camera.**
 /// </summary>
 public sealed class ViscaDrive
 {
@@ -130,12 +137,16 @@ public sealed class ViscaDrive
     /// <summary>
     /// Returns the drive path, or null with the reason it refused. The reason is meant to be printed
     /// verbatim: it names the file, the camera and every missing field.
+    ///
+    /// <paramref name="udpSinkFactory"/> is only invoked after every check has passed, so a refused
+    /// `--drive` never even constructs a socket. Without it the sink is
+    /// <see cref="RecordingViscaSink"/>, which records and sends nothing.
     /// </summary>
     public static (ViscaDrive? Drive, string Reason) TryCreate(
         CalibrationSet set,
         string cameraId,
-        IViscaSink sink,
-        bool driveRequested)
+        bool driveRequested,
+        Func<string, IViscaSink>? udpSinkFactory = null)
     {
         if (!driveRequested)
         {
@@ -169,13 +180,22 @@ public sealed class ViscaDrive
             return (null, $"refusing to drive {cameraId}: the calibration file has no IP address for it");
         }
 
+        var sink = udpSinkFactory?.Invoke(camera.Ip) ?? new RecordingViscaSink();
         return (new ViscaDrive(camera.Id, camera.Ip, sink), $"drive mode: {sink.Name}, camera {camera.Id} at {camera.Ip}");
     }
 
-    /// <summary>Sends this tick's pan/tilt and zoom commands, including the explicit stops.</summary>
+    /// <summary>Sends this tick's pan/tilt velocity and absolute zoom commands.</summary>
     public void Send(FramingCommand command)
     {
         Sink.Send(ViscaDatagram.Command(command.Visca.ToBytes(), ++_sequence));
         Sink.Send(ViscaDatagram.Command(command.ViscaZoom.ToBytes(), ++_sequence));
     }
+
+    /// <summary>
+    /// Sends the explicit pan/tilt stop and nothing else. Used whenever the loop abandons a move —
+    /// pause, reset, window close — because "no command" leaves a velocity-driven head moving. Zoom is
+    /// absolute and has already stopped.
+    /// </summary>
+    public void SendStop() =>
+        Sink.Send(ViscaDatagram.Command(ViscaVelocityCommand.StopBytes, ++_sequence));
 }

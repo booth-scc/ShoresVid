@@ -4,10 +4,10 @@ namespace ShoresVid.FramingController.Overlay.Picture;
 
 /// <summary>
 /// The offline picture: a 640x360 BGRA frame with a drawn figure walking a scripted path,
-/// projected through the same lens geometry the controller uses. There is no camera and no
-/// NDI here, and the header says so. It exposes the ground truth box as
-/// <see cref="Observe"/>, which stands in for the perception stack: this prototype is
-/// judging the controller, not detection (ticket #3 measured that separately).
+/// projected through the **same** <see cref="PreviewGeometry"/> mapping the controller reads back
+/// (rectilinear, atan). There is no camera and no NDI here, and the header says so. It exposes the
+/// ground truth box as <see cref="Observe"/>, which stands in for the perception stack: this
+/// prototype is judging the controller, not detection (ticket #3 measured that separately).
 /// </summary>
 public sealed class SyntheticPictureSource : IPictureSource
 {
@@ -86,30 +86,52 @@ public sealed class SyntheticPictureSource : IPictureSource
     public static CameraPose SettledPose(CameraSetup setup, FramingRule rule)
     {
         var wantedHeightPixels = Math.Max(1, rule.ShotScale * FrameHeight);
-        var hfov = SpeakerScenario.BodyHeightDegrees * FrameWidth / wantedHeightPixels;
+
+        // Pick the lens that renders the body's angular height at the wanted pixel height, then place
+        // the eye line by inverting the same atan mapping the controller uses. The zoom choice uses
+        // the small-angle focal length as its starting point; the controller then trims it.
+        var focal = wantedHeightPixels / (SpeakerScenario.BodyHeightDegrees * Math.PI / 180);
+        var hfov = 2 * Math.Atan(FrameWidth / 2.0 / focal) * 180 / Math.PI;
         var zoom = setup.Lens.PositionForHfov(hfov);
-        var degreesPerPixel = setup.Lens.HfovAt(zoom) / FrameWidth;
-        var tilt = SpeakerScenario.EyeElevationDegrees
-                   - (FrameHeight / 2.0 - rule.EyeLineFraction * FrameHeight) * degreesPerPixel;
+
+        var geometry = PreviewGeometry.Create(setup.Lens.HfovAt(zoom), FrameWidth, FrameHeight);
+        var wantedEyeRow = rule.EyeLineFraction * FrameHeight;
+        var eyeOffsetDegrees = Math.Atan((FrameHeight / 2.0 - wantedEyeRow) / geometry.FocalLengthPixels)
+                               * 180 / Math.PI;
+        var tilt = SpeakerScenario.EyeElevationDegrees - eyeOffsetDegrees;
 
         return new CameraPose(0, Math.Clamp(tilt, setup.TiltMinDegrees, setup.TiltMaxDegrees), zoom);
     }
 
+    private PreviewGeometry Geometry => PreviewGeometry.Create(
+        _setup.Lens.HfovAt(Camera.ZoomPosition), FrameWidth, FrameHeight);
+
     private (double X, double EyeY, double HeightPixels) Project(SpeakerState speaker)
     {
-        var degreesPerPixel = _setup.Lens.HfovAt(Camera.ZoomPosition) / FrameWidth;
-        var x = FrameWidth / 2.0 + (speaker.AzimuthDegrees - Camera.PanDegrees) / degreesPerPixel;
-        var eyeY = FrameHeight / 2.0 - (SpeakerScenario.EyeElevationDegrees - Camera.TiltDegrees) / degreesPerPixel;
-        var height = SpeakerScenario.BodyHeightDegrees / degreesPerPixel;
-        return (x, eyeY, height);
+        var geometry = Geometry;
+        var x = FrameWidth / 2.0 +
+                geometry.PixelsFromCentre(speaker.AzimuthDegrees - Camera.PanDegrees);
+        var eyeY = FrameHeight / 2.0 -
+                   geometry.PixelsFromCentreY(SpeakerScenario.EyeElevationDegrees - Camera.TiltDegrees);
+
+        // Head top is 10 % of the body above the eye line, feet 90 % below: project both and take the
+        // pixel distance, so the box height follows the rectilinear mapping too.
+        var topY = FrameHeight / 2.0 -
+                   geometry.PixelsFromCentreY(
+                       SpeakerScenario.EyeElevationDegrees + 0.1 * SpeakerScenario.BodyHeightDegrees - Camera.TiltDegrees);
+        var bottomY = FrameHeight / 2.0 -
+                      geometry.PixelsFromCentreY(
+                          SpeakerScenario.EyeElevationDegrees - 0.9 * SpeakerScenario.BodyHeightDegrees - Camera.TiltDegrees);
+
+        return (x, eyeY, bottomY - topY);
     }
 
     private (double X, double Y) ProjectPoint(double panDegrees, double elevationDegrees)
     {
-        var degreesPerPixel = _setup.Lens.HfovAt(Camera.ZoomPosition) / FrameWidth;
+        var geometry = Geometry;
         return (
-            FrameWidth / 2.0 + (panDegrees - Camera.PanDegrees) / degreesPerPixel,
-            FrameHeight / 2.0 - (elevationDegrees - Camera.TiltDegrees) / degreesPerPixel);
+            FrameWidth / 2.0 + geometry.PixelsFromCentre(panDegrees - Camera.PanDegrees),
+            FrameHeight / 2.0 - geometry.PixelsFromCentreY(elevationDegrees - Camera.TiltDegrees));
     }
 
     private void Render()
@@ -120,8 +142,9 @@ public sealed class SyntheticPictureSource : IPictureSource
 
         // Set pieces: a back wall with a few vertical panels, so camera motion is visible
         // even while the tracked figure is held near centre.
-        var degreesPerPixel = _setup.Lens.HfovAt(Camera.ZoomPosition) / FrameWidth;
-        var panelWidth = Math.Max(2, 0.9 / degreesPerPixel);
+        var geometry = Geometry;
+        var panelWidth = Math.Max(
+            2, geometry.PixelsFromCentre(0.45) - geometry.PixelsFromCentre(-0.45));
         foreach (var pan in backdrop)
         {
             var (x, _) = ProjectPoint(pan, 0);
@@ -134,17 +157,18 @@ public sealed class SyntheticPictureSource : IPictureSource
         var (_, floorY) = ProjectPoint(0, -10.1);
         _canvas.FillRect(0, floorY, FrameWidth, FrameHeight - floorY, new BgraCanvas.Rgb(31, 27, 26));
 
-        DrawSpeaker(degreesPerPixel);
+        DrawSpeaker(geometry);
     }
 
-    private void DrawSpeaker(double degreesPerPixel)
+    private void DrawSpeaker(PreviewGeometry geometry)
     {
         var (x, eyeY, height) = Project(Speaker);
         if (height < 5) return;
 
         var top = eyeY - 0.1 * height;
         var bottom = top + height;
-        var shoulderWidth = SpeakerScenario.BodyWidthDegrees / degreesPerPixel;
+        var shoulderWidth = geometry.PixelsFromCentre(SpeakerScenario.BodyWidthDegrees / 2) -
+                            geometry.PixelsFromCentre(-SpeakerScenario.BodyWidthDegrees / 2);
 
         var jacket = new BgraCanvas.Rgb(58, 104, 196);
         var jacketShade = new BgraCanvas.Rgb(44, 82, 158);

@@ -25,7 +25,7 @@ public class ViscaDriveTests
         {
             Fixed = false,
             Status = "calibrated",
-            MissingMeasuredFields = [],
+            FallbackFields = [],
         };
 
     private static CalibrationSet MeasuredSet(CameraCalibration camera) =>
@@ -35,7 +35,7 @@ public class ViscaDriveTests
     public void Drive_is_refused_unless_the_flag_is_passed()
     {
         var (drive, reason) = ViscaDrive.TryCreate(
-            MeasuredSet(MeasuredCamera()), "cam-1", new RecordingViscaSink(), driveRequested: false);
+            MeasuredSet(MeasuredCamera()), "cam-1", driveRequested: false);
 
         Assert.Null(drive);
         Assert.Contains("--drive", reason);
@@ -45,7 +45,7 @@ public class ViscaDriveTests
     public void Drive_is_refused_when_the_calibration_file_is_missing()
     {
         var (drive, reason) = ViscaDrive.TryCreate(
-            CalibrationSet.ReferenceDefaults, "cam-1", new RecordingViscaSink(), driveRequested: true);
+            CalibrationSet.ReferenceDefaults, "cam-1", driveRequested: true);
 
         Assert.Null(drive);
         Assert.Contains("not found", reason);
@@ -56,11 +56,11 @@ public class ViscaDriveTests
     {
         var maki = MeasuredCamera() with
         {
-            Id = "cam-2s", Ip = "192.168.10.137", Fixed = true, MissingMeasuredFields = [],
+            Id = "cam-2s", Ip = "192.168.10.137", Fixed = true,
         };
 
         var (drive, reason) = ViscaDrive.TryCreate(
-            MeasuredSet(maki), "cam-2s", new RecordingViscaSink(), driveRequested: true);
+            MeasuredSet(maki), "cam-2s", driveRequested: true);
 
         Assert.Null(drive);
         Assert.Contains("fixed camera", reason);
@@ -69,35 +69,63 @@ public class ViscaDriveTests
     [Fact]
     public void Drive_is_refused_when_a_measured_field_is_null_and_says_which()
     {
+        // No observed zoom direction: the zoom table cannot be turned into a position.
         var unmeasured = MeasuredCamera() with
         {
-            MissingMeasuredFields = ["pan.countsPerDegree", "zoom.hfovDegrees"],
+            Zoom = new ZoomCalibration(16384, [new HfovSample(0, 58), new HfovSample(16384, 3.175)]),
         };
 
         var (drive, reason) = ViscaDrive.TryCreate(
-            MeasuredSet(unmeasured), "cam-1", new RecordingViscaSink(), driveRequested: true);
+            MeasuredSet(unmeasured), "cam-1", driveRequested: true);
 
         Assert.Null(drive);
-        Assert.Contains("pan.countsPerDegree", reason);
-        Assert.Contains("zoom.hfovDegrees", reason);
+        Assert.Contains("zoom.wideEnd", reason);
+    }
+
+    [Fact]
+    public void Drive_is_refused_when_the_position_space_is_unknown()
+    {
+        var unmeasured = MeasuredCamera() with
+        {
+            Mount = new CameraMount("back left", Inverted: false, 0, 0) { PositionSpace = null },
+        };
+
+        var (drive, reason) = ViscaDrive.TryCreate(
+            MeasuredSet(unmeasured), "cam-1", driveRequested: true);
+
+        Assert.Null(drive);
+        Assert.Contains("mount.positionSpace", reason);
     }
 
     [Fact]
     public void Drive_is_refused_when_the_camera_is_not_in_the_file()
     {
         var (drive, reason) = ViscaDrive.TryCreate(
-            MeasuredSet(MeasuredCamera()), "cam-4", new RecordingViscaSink(), driveRequested: true);
+            MeasuredSet(MeasuredCamera()), "cam-4", driveRequested: true);
 
         Assert.Null(drive);
         Assert.Contains("not in", reason);
     }
 
     [Fact]
-    public void A_measured_camera_is_drivable_and_a_tick_sends_the_velocity_and_zoom_datagrams()
+    public void A_refusal_never_constructs_the_udp_sink()
+    {
+        var (drive, _) = ViscaDrive.TryCreate(
+            CalibrationSet.ReferenceDefaults,
+            "cam-1",
+            driveRequested: true,
+            udpSinkFactory: _ => throw new InvalidOperationException(
+                "a refused drive must not construct a socket"));
+
+        Assert.Null(drive);
+    }
+
+    [Fact]
+    public void A_measured_camera_is_drivable_and_a_tick_sends_the_velocity_and_absolute_zoom()
     {
         var sink = new RecordingViscaSink();
         var (drive, reason) = ViscaDrive.TryCreate(
-            MeasuredSet(MeasuredCamera()), "cam-1", sink, driveRequested: true);
+            MeasuredSet(MeasuredCamera()), "cam-1", driveRequested: true, udpSinkFactory: _ => sink);
 
         Assert.NotNull(drive);
         Assert.Contains("cam-1", reason);
@@ -127,33 +155,52 @@ public class ViscaDriveTests
         Assert.Equal(1u, Sequence(panTilt));
         Assert.Equal(command!.Visca.ToHex(), RecordingViscaSink.Hex(panTilt.AsSpan(8)));
 
+        // Zoom is the absolute command: 81 01 04 47 + four nibbles + FF, never a velocity form.
         var zoom = sink.Sent[1];
         Assert.Equal(0x01, zoom[0]);
         Assert.Equal(0x00, zoom[1]);
         Assert.Equal(0x00, zoom[2]);
-        Assert.Equal(0x06, zoom[3]);
+        Assert.Equal(0x09, zoom[3]);
         Assert.Equal(2u, Sequence(zoom));
         Assert.Equal(command.ViscaZoom.ToHex(), RecordingViscaSink.Hex(zoom.AsSpan(8)));
+        Assert.StartsWith("81 01 04 47", command.ViscaZoom.ToHex());
+        Assert.Equal(9, command.ViscaZoom.ToBytes().Length);
     }
 
     [Fact]
-    public void A_hold_tick_sends_the_explicit_stops_through_the_drive_path()
+    public void A_hold_tick_sends_the_explicit_stop_and_the_current_zoom_position()
     {
         var sink = new RecordingViscaSink();
         var (drive, _) = ViscaDrive.TryCreate(
-            MeasuredSet(MeasuredCamera()), "cam-1", sink, driveRequested: true);
+            MeasuredSet(MeasuredCamera()), "cam-1", true, _ => sink);
 
         var controller = new FramingController(
             TestCamera.Rule(), CameraSetup.FromCalibration(MeasuredCamera()), CameraPose.Origin);
 
-        drive!.Send(controller.Step(null, TimeSpan.Zero));
+        var hold = controller.Step(null, TimeSpan.Zero);
+        drive!.Send(hold);
 
         Assert.Equal(
             "81 01 06 01 03 03 03 03 FF",
             RecordingViscaSink.Hex(sink.Sent[0].AsSpan(8)));
         Assert.Equal(
-            "81 01 04 07 03 FF",
+            ViscaZoomCommand.FromPosition(hold.ZoomPosition).ToHex(),
             RecordingViscaSink.Hex(sink.Sent[1].AsSpan(8)));
+    }
+
+    [Fact]
+    public void Abandoning_a_move_sends_the_pan_tilt_stop()
+    {
+        var sink = new RecordingViscaSink();
+        var (drive, _) = ViscaDrive.TryCreate(
+            MeasuredSet(MeasuredCamera()), "cam-1", true, _ => sink);
+
+        drive!.SendStop();
+
+        Assert.Single(sink.Sent);
+        Assert.Equal(
+            "81 01 06 01 03 03 03 03 FF",
+            RecordingViscaSink.Hex(sink.Sent[0].AsSpan(8)));
     }
 
     private static uint Sequence(byte[] datagram) =>

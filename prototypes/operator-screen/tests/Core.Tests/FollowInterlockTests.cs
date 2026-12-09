@@ -118,10 +118,42 @@ public class FollowInterlockTests
         Assert.Equal(CommandOutcome.NeedsConfirmation, outcome);
         Assert.True(onLive.IsFollowing, "nothing has been confirmed yet");
 
+        // The prompt must say what confirming does to Follow, not only that it moves the camera.
+        var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
+        Assert.Contains("ends its Follow", prompt.Detail);
+
         screen.Confirm();
 
         Assert.False(onLive.IsFollowing);
         Assert.Contains("stopped following", screen.Notice);
+    }
+
+    [Fact]
+    public void The_Live_prompt_for_a_manual_zoom_says_Follow_keeps_running()
+    {
+        var screen = OperatorScreen.CreateDefault();
+        var onLive = screen.Camera("Cam-1");
+        screen.StartFollow(onLive);
+        screen.Confirm();
+
+        var outcome = screen.Zoom(onLive, delta: 0.05);
+
+        Assert.Equal(CommandOutcome.NeedsConfirmation, outcome);
+        var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
+        Assert.Contains("keeps its Follow running", prompt.Detail);
+        Assert.Contains("retargets the shot size", prompt.Detail);
+    }
+
+    [Fact]
+    public void A_Live_camera_that_is_not_following_gets_no_Follow_sentence()
+    {
+        var screen = OperatorScreen.CreateDefault();
+        var onLive = screen.Camera("Cam-1");
+
+        screen.Nudge(onLive, panDelta: 1.0, tiltDelta: 0);
+
+        var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
+        Assert.DoesNotContain("Follow", prompt.Detail);
     }
 
     [Fact]

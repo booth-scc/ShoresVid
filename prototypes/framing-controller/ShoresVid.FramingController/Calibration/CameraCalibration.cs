@@ -45,10 +45,11 @@ public sealed record LatencyCalibration(
 /// <summary>
 /// One camera's calibrated numbers, merged with the reference defaults wherever the
 /// calibration file says null. <see cref="UsesReferenceDefaults"/> is true when any
-/// value came from the fallback, so the UI can say so rather than hiding it.
+/// drive-relevant value came from the fallback, so the UI can say so rather than hiding it.
 ///
-/// Placeholders are for layout and offline tuning only: <see cref="CanDrive"/> is the gate a drive
-/// path must check, and it refuses while any measured field is null.
+/// Placeholders are for layout and offline tuning only. <see cref="MissingMeasuredFields"/> is
+/// computed from the values and from the fields the loader had to substitute — never from a list a
+/// caller can leave empty — and <see cref="CanDrive"/> is the gate a drive path must check.
 /// </summary>
 public sealed record CameraCalibration(
     string Id,
@@ -68,10 +69,40 @@ public sealed record CameraCalibration(
     /// <summary>"uncalibrated", "partial", "calibrated" or "fixed", from the calibration file.</summary>
     public string? Status { get; init; }
 
-    /// <summary>Every calibrated field the file did not supply. Empty for a fully measured camera.</summary>
-    public IReadOnlyList<string> MissingMeasuredFields { get; init; } = [];
+    /// <summary>
+    /// Drive-relevant fields the loader had to substitute with a placeholder. Recorded at merge time
+    /// because the placeholder value itself is indistinguishable from a measured one.
+    /// </summary>
+    public IReadOnlyList<string> FallbackFields { get; init; } = [];
 
-    /// <summary>True only when the camera is a PTZ head with every measured field present.</summary>
+    /// <summary>Every driver-relevant field that is absent, substituted or unusable.</summary>
+    public IReadOnlyList<string> MissingMeasuredFields
+    {
+        get
+        {
+            var missing = new List<string>(FallbackFields);
+
+            void Need(bool present, string name)
+            {
+                if (!present && !missing.Contains(name)) missing.Add(name);
+            }
+
+            Need(Pan.CountsPerDegree > 0, "pan.countsPerDegree");
+            Need(Tilt.CountsPerDegree > 0, "tilt.countsPerDegree");
+            Need(Zoom.MaxPosition > 0, "zoom.maxPosition");
+            Need(Zoom.HfovDegrees.Count >= 2, "zoom.hfovDegrees");
+            Need(Zoom.IsDirectionKnown, "zoom.wideEnd");
+            Need(Speed.PanDegPerSecondWide > 0, "speed.panDegPerSecondWide");
+            Need(Speed.PanDegPerSecondTele > 0, "speed.panDegPerSecondTele");
+            Need(Speed.TiltDegPerSecondWide > 0, "speed.tiltDegPerSecondWide");
+            Need(Speed.TiltDegPerSecondTele > 0, "speed.tiltDegPerSecondTele");
+            Need(Mount.PositionSpace is "signed" or "unsigned", "mount.positionSpace");
+
+            return missing;
+        }
+    }
+
+    /// <summary>True only when the camera is a PTZ head with every drive-relevant field present.</summary>
     public bool CanDrive => !Fixed && MissingMeasuredFields.Count == 0;
 
     public string DescribeReadiness() => Fixed

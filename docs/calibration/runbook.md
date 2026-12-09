@@ -124,7 +124,8 @@ For each camera, keep the tool's console output alongside the JSON diff:
 Then run the optical command-to-motion check from `docs/research/birddog-x4-visca.md` §7.1B (laser
 pointer, LED, phone at 240 fps) and type that one number into `latencyMs.commandToMotion` by hand,
 with `latencyMs.commandToMotionMethod` saying it was the optical method. That is the only way the
-field is ever filled; the tool leaves it null.
+field is ever filled; the tool leaves it null, and a later re-run of the tool keeps the hand-typed
+value (and any other measured field it did not retest) rather than erasing it.
 
 If a camera fails, copy the whole `FAILED …` block, including the ICMP/TCP/VISCA evidence, into the
 ticket. That is the finding.

@@ -1,5 +1,10 @@
 {
-  "_note": "Shape of the shared calibration contract (also used by the camera calibration ticket). Copy to calibration/cameras.json at the repo root, or pass --calibration=<path>. Every value here is a PLACEHOLDER copied from the reference app's PTZOptics assumptions, not a measurement of a BirdDog X4 Ultra. null falls back to the same placeholder.",
+  "_note": "Shape of the shared calibration contract (also used by the camera calibration ticket). Copy to calibration/cameras.json at the repo root, or pass --calibration=<path>. Every measured value here is a PLACEHOLDER copied from the reference app's PTZOptics assumptions, not a measurement of a BirdDog X4 Ultra. null falls back to the same placeholder, and a camera with any substitution is not drivable.",
+  "_latencyBudget": {
+    "_note": "Budget estimate for the controller's prediction horizon. NOT a measurement and NOT part of the calibration contract: the tool never writes it. The horizon is the preview budget plus the measured command-to-motion, so these are the two budgets the placeholder falls back to.",
+    "previewMs": 100,
+    "commandToMotionMs": 110
+  },
   "cameras": [
     {
       "id": "cam-1",
@@ -8,6 +13,7 @@
       "mount": {
         "position": "back left",
         "inverted": false,
+        "positionSpace": "signed",
         "homePanCounts": 0,
         "homeTiltCounts": 0
       },
@@ -23,6 +29,8 @@
       },
       "zoom": {
         "maxPosition": 16384,
+        "homePosition": 0,
+        "wideEnd": "low",
         "hfovDegrees": [
           { "position": 0, "hfov": 58 },
           { "position": 16384, "hfov": 3.175 }
@@ -35,7 +43,8 @@
         "tiltDegPerSecondTele": 4
       },
       "latencyMs": {
-        "commandToMotion": 110,
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": 24,
         "absolutePositionAccuracyCounts": 0
       }
     }

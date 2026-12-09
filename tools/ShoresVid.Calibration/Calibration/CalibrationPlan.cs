@@ -34,9 +34,20 @@ public sealed record AxisRange(int Min, int Mid, int Max)
 /// </summary>
 public sealed record SweepAssumptions(PositionSpace Space, AxisRange Pan, AxisRange Tilt);
 
+/// <summary>Which axis a sweep step belongs to. Typed so the runner never parses a label.</summary>
+public enum PlanAxis
+{
+    Pan,
+    Tilt,
+}
+
 public abstract record PlanStep(string Label)
 {
-    public sealed record Inquiry(string Label, PlanInquiry Kind) : PlanStep(Label);
+    public sealed record Inquiry(
+        string Label,
+        PlanInquiry Kind,
+        PlanAxis? Axis = null,
+        int? Point = null) : PlanStep(Label);
 
     /// <summary>Raw 16-bit positions, kept unsigned so both position-space hypotheses fit.</summary>
     public sealed record Move(
@@ -44,9 +55,11 @@ public abstract record PlanStep(string Label)
         ushort PanRaw,
         ushort TiltRaw,
         int PanSpeed,
-        int TiltSpeed) : PlanStep(Label);
+        int TiltSpeed,
+        PlanAxis? Axis = null,
+        int? Point = null) : PlanStep(Label);
 
-    public sealed record Zoom(string Label, int Position) : PlanStep(Label);
+    public sealed record Zoom(string Label, int Position, int? Point = null) : PlanStep(Label);
 }
 
 /// <summary>
@@ -124,14 +137,16 @@ public static class CalibrationPlan
         }
 
         var steps = new List<PlanStep>();
-        AppendAxisSweep(steps, "pan", assumptions.Pan);
-        AppendAxisSweep(steps, "tilt", assumptions.Tilt);
+        AppendAxisSweep(steps, PlanAxis.Pan, assumptions.Pan);
+        AppendAxisSweep(steps, PlanAxis.Tilt, assumptions.Tilt);
 
         var positions = ZoomSweepPositions();
         for (var i = 0; i < positions.Length; i++)
         {
-            steps.Add(new PlanStep.Zoom($"zoom point {i + 1}/{positions.Length} at 0x{positions[i]:X4}", positions[i]));
-            steps.Add(new PlanStep.Inquiry($"read zoom after zoom point {i + 1}", PlanInquiry.ZoomPosition));
+            steps.Add(new PlanStep.Zoom(
+                $"zoom point {i + 1}/{positions.Length} at 0x{positions[i]:X4}", positions[i], i + 1));
+            steps.Add(new PlanStep.Inquiry(
+                $"read zoom after zoom point {i + 1}", PlanInquiry.ZoomPosition, Point: i + 1));
         }
 
         return steps;
@@ -179,37 +194,88 @@ public static class CalibrationPlan
                 ? ViscaCommands.PanTiltPositionInquiry()
                 : ViscaCommands.ZoomPositionInquiry(),
             sequence),
-        PlanStep.Move move => ViscaPacket.Command(
-            ViscaCommands.PanTiltAbsolute(
-                unchecked((short)move.PanRaw),
-                unchecked((short)move.TiltRaw),
-                move.PanSpeed,
-                move.TiltSpeed),
-            sequence),
+        PlanStep.Move move => ViscaPacket.Command(PanTiltMovePayload(move.PanRaw, move.TiltRaw, move.PanSpeed, move.TiltSpeed), sequence),
         PlanStep.Zoom zoom => ViscaPacket.Command(ViscaCommands.ZoomAbsolute(zoom.Position), sequence),
         _ => throw new ArgumentOutOfRangeException(nameof(step), step, "Unknown plan step."),
     };
 
+    /// <summary>A pan/tilt absolute payload. One builder for the plan, the derived moves and the speed move.</summary>
+    public static byte[] PanTiltMovePayload(int panRaw, int tiltRaw, int panSpeed = 10, int tiltSpeed = 10) =>
+        ViscaCommands.PanTiltAbsolute(
+            unchecked((short)panRaw),
+            unchecked((short)tiltRaw),
+            panSpeed,
+            tiltSpeed);
+
+    /// <summary>
+    /// The moves issued after the fit, because their targets depend on counts-per-degree: one latency
+    /// probe (sent without waiting for completion) and five accuracy moves around home. The dry run
+    /// prints these from the same builder, so its examples are not a hand-copied guess.
+    /// </summary>
+    public static IReadOnlyList<DerivedMove> DerivedMoves(
+        int homePan,
+        int homeTilt,
+        double countsPerDegree,
+        AxisRange? panRange = null)
+    {
+        var moves = new List<DerivedMove>();
+        var step = Math.Max(16, (int)Math.Round(2 * countsPerDegree));
+
+        int Clamp(int pan) => panRange is { } range ? Math.Clamp(pan, range.Min, range.Max) : pan;
+
+        var latencyTarget = Clamp(homePan + step);
+        moves.Add(new DerivedMove(
+            "latency: pan +2 deg, sent without waiting for completion",
+            DerivedPurpose.Latency,
+            PanTiltMovePayload(latencyTarget, homeTilt),
+            latencyTarget));
+
+        foreach (var degrees in new[] { -2.0, -1.0, 0.0, 1.0, 2.0 })
+        {
+            var commanded = Clamp(homePan + (int)Math.Round(degrees * countsPerDegree));
+            moves.Add(new DerivedMove(
+                $"accuracy: pan {degrees:+0;-0;0} deg around home",
+                DerivedPurpose.Accuracy,
+                PanTiltMovePayload(commanded, homeTilt),
+                commanded));
+        }
+
+        return moves;
+    }
+
+    /// <summary>The speed example: a pan move of the minimum travel at the measurement speed code.</summary>
+    public static byte[] SpeedMovePayload(double countsPerDegree, int direction = 1) =>
+        PanTiltMovePayload(
+            (int)Math.Round(direction * CalibrationMath.MinimumSpeedTravelDegrees * countsPerDegree),
+            0,
+            panSpeed: 10,
+            tiltSpeed: 10);
+
     private static void AppendAxisSweep(
         List<PlanStep> steps,
-        string axis,
+        PlanAxis axis,
         AxisRange range)
     {
+        var name = axis == PlanAxis.Pan ? "pan" : "tilt";
         var targets = AxisSweepTargets(range);
         for (var i = 0; i < targets.Length; i++)
         {
-            var pan = axis == "pan" ? targets[i] : range.Mid;
-            var tilt = axis == "tilt" ? targets[i] : range.Mid;
+            var pan = axis == PlanAxis.Pan ? targets[i] : range.Mid;
+            var tilt = axis == PlanAxis.Tilt ? targets[i] : range.Mid;
             var fraction = (i - (SweepPoints - 1) / 2.0) / ((SweepPoints - 1) / 2.0);
             steps.Add(new PlanStep.Move(
-                $"{axis} sweep {i + 1}/{SweepPoints} at {fraction:+0.00;-0.00;0.00} of the sweep span",
+                $"{name} sweep {i + 1}/{SweepPoints} at {fraction:+0.00;-0.00;0.00} of the sweep span",
                 unchecked((ushort)pan),
                 unchecked((ushort)tilt),
                 10,
-                10));
+                10,
+                axis,
+                i + 1));
             steps.Add(new PlanStep.Inquiry(
-                $"read pan/tilt after {axis} sweep point {i + 1}",
-                PlanInquiry.PanTiltPosition));
+                $"read pan/tilt after {name} sweep point {i + 1}",
+                PlanInquiry.PanTiltPosition,
+                axis,
+                i + 1));
         }
     }
 
@@ -218,6 +284,19 @@ public static class CalibrationPlan
             ? ((ushort)0x8001, (ushort)0x7FFF, (ushort)0x0000)
             : ((ushort)0x0000, (ushort)0xFFFF, (ushort)0x8000);
 }
+
+/// <summary>What a derived move is for: the runner sends each with different timing.</summary>
+public enum DerivedPurpose
+{
+    /// <summary>Sent without waiting for completion, then the position is polled.</summary>
+    Latency,
+
+    /// <summary>Sent and completed, then read back to measure absolute accuracy.</summary>
+    Accuracy,
+}
+
+/// <summary>A move whose target depends on the counts-per-degree fit, with its payload already encoded.</summary>
+public sealed record DerivedMove(string Label, DerivedPurpose Purpose, byte[] Payload, int PanTarget);
 
 public static class DryRunWriter
 {
@@ -262,7 +341,8 @@ public static class DryRunWriter
         lines.Add(string.Empty);
         lines.Add(
             "Derived moves (issued after the fits; targets depend on the measured counts/degree and " +
-            "are therefore not part of the plan above).");
+            "are therefore not part of the plan above). They are built by the same code the live run " +
+            "uses, not by a second copy of the examples.");
         lines.Add(
             "The example below uses 160 counts/degree, a documented reference default, NOT a measurement:");
         var exampleSequence = (uint)plan.Count + 1;
@@ -278,25 +358,23 @@ public static class DryRunWriter
     }
 
     /// <summary>
-    /// Every remaining command shape the live run uses, with a reference-scale example so the
-    /// reviewer can check the encoding. The live run computes these targets from the fits.
+    /// Every remaining command shape the live run uses, from the shared builders, with a reference-scale
+    /// example so the reviewer can check the encoding.
     /// </summary>
     private static IEnumerable<(string Label, byte[] Payload)> DerivedExamples()
     {
+        const double countsPerDegree = 160; // the documented Sony-compatible reference, not a measurement
+
         yield return (
-            "speed: pan +20 deg wide (3200 counts at 160/deg, speed code 10)",
-            ViscaCommands.PanTiltAbsolute(3200, 0, 10, 10));
+            "speed: pan toward tele at the minimum travel (20 deg = 3200 counts at 160/deg, speed code 10)",
+            CalibrationPlan.SpeedMovePayload(countsPerDegree, direction: 1));
         yield return (
-            "speed: pan +20 deg tele (3200 counts at 160/deg, speed code 10)",
-            ViscaCommands.PanTiltAbsolute(3200, 0, 10, 10));
-        yield return (
-            "latency: pan +2 deg (320 counts, speed code 10) sent without waiting for completion",
-            ViscaCommands.PanTiltAbsolute(320, 0, 10, 10));
-        foreach (var degrees in new[] { -2, -1, 0, 1, 2 })
+            "speed: pan toward wide at the minimum travel (20 deg = 3200 counts at 160/deg, speed code 10)",
+            CalibrationPlan.SpeedMovePayload(countsPerDegree, direction: -1));
+
+        foreach (var move in CalibrationPlan.DerivedMoves(0, 0, countsPerDegree))
         {
-            yield return (
-                $"accuracy: pan {degrees:+0;-0;0} deg around home",
-                ViscaCommands.PanTiltAbsolute(degrees * 160, 0, 10, 10));
+            yield return (move.Label, move.Payload);
         }
     }
 }

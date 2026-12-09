@@ -36,15 +36,17 @@ public class CalibrationRunnerTests : IDisposable
     };
 
     [Fact]
-    public async Task A_live_run_sends_exactly_the_packets_the_dry_run_prints()
+    public async Task A_live_run_sends_the_datagrams_the_dry_run_prints_for_the_same_assumed_answers()
     {
         // The dry run assumes these read-backs; the simulated camera clamps to exactly these limits,
-        // so both sides build their plan from identical inputs.
+        // so both sides build their plan from identical inputs. The test parses the *rendered* dry run,
+        // not the plan, so the writer itself is under test.
         var assumptions = CalibrationPlan.DefaultAssumptions;
         var plan = CalibrationPlan.BuildFull(Camera, assumptions);
-        var expected = plan
-            .Select((step, index) => ViscaPacket.Hex(CalibrationPlan.Datagram(step, (uint)(index + 1))))
-            .ToArray();
+        var rendered = DryRunWriter.Render(Camera, plan, assumptions);
+        var printed = HexDatagrams(rendered).Take(plan.Count).ToArray();
+
+        Assert.Equal(plan.Count, printed.Length);
 
         var camera = new SimulatedCamera();
         var outputPath = Path.Combine(_dir, "cameras.json");
@@ -56,9 +58,17 @@ public class CalibrationRunnerTests : IDisposable
             CancellationToken.None);
 
         Assert.Equal(1, summary.Measured);
-        var sent = camera.Sent.Take(expected.Length).Select(bytes => ViscaPacket.Hex(bytes)).ToArray();
-        Assert.Equal(expected, sent);
+        var sent = camera.Sent.Take(printed.Length).Select(bytes => ViscaPacket.Hex(bytes)).ToArray();
+        Assert.Equal(printed, sent);
     }
+
+    /// <summary>The datagram lines of a dry-run report, in the order they were printed.</summary>
+    private static IEnumerable<string> HexDatagrams(string rendered) =>
+        rendered
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length >= 8 && line.Split(' ').All(part => part.Length == 2 &&
+                part.All(c => char.IsAsciiHexDigitUpper(c))));
 
     [Fact]
     public async Task The_position_poll_is_a_lower_bound_and_command_to_motion_stays_null()
@@ -80,6 +90,96 @@ public class CalibrationRunnerTests : IDisposable
         Assert.Equal(10, written.LatencyMs.PositionPollIntervalMs);
         Assert.Contains("NOT a command-to-motion measurement", written.LatencyMs.CommandToMotionMethod);
         Assert.Equal("partial", written.Status);
+    }
+
+    [Fact]
+    public async Task A_re_run_keeps_a_hand_typed_optical_latency_and_fields_it_did_not_retest()
+    {
+        var outputPath = Path.Combine(_dir, "cameras.json");
+
+        // What a previous, human-finished session left behind: the optical figure the tool cannot
+        // measure, and a speed from an interactive run. This run is non-interactive, so it retests
+        // neither.
+        var previous = new CameraCalibration
+        {
+            Id = "cam-1",
+            Model = "BirdDog X4 Ultra",
+            Ip = "192.168.10.183",
+            Status = "calibrated",
+            Mount = new MountCalibration
+            {
+                Position = "back left",
+                Inverted = false,
+                PositionSpace = "signed",
+                HomePanCounts = 0,
+                HomeTiltCounts = 0,
+            },
+            Pan = new AxisCalibration
+            {
+                CountsPerDegree = 192.75, MinCounts = -32767, MaxCounts = 32767,
+                LinearAtExtremes = true, Derivation = "operator-protractor least-squares fit",
+            },
+            Tilt = new AxisCalibration
+            {
+                CountsPerDegree = 192.75, MinCounts = -5790, MaxCounts = 17370,
+                LinearAtExtremes = true, Derivation = "operator-protractor least-squares fit",
+            },
+            Zoom = new ZoomCalibration
+            {
+                MaxPosition = 16384,
+                HomePosition = 0,
+                WideEnd = "low",
+                HfovDegrees =
+                [
+                    new HfovSample { Position = 0, Hfov = 60 },
+                    new HfovSample { Position = 16384, Hfov = 3.5 },
+                    new HfovSample { Position = 8192, Hfov = 12 },
+                ],
+            },
+            Speed = new SpeedCalibration
+            {
+                PanDegPerSecondWide = 12.5,
+                PanDegPerSecondTele = 2.5,
+                TiltDegPerSecondWide = 9.5,
+                TiltDegPerSecondTele = 2.0,
+                Method = "previous interactive run",
+                SpeedCode = 10,
+            },
+            LatencyMs = new LatencyCalibration
+            {
+                CommandToMotion = 180,
+                CommandToMotionMethod = "optical: LED + 240 fps phone",
+                AbsolutePositionAccuracyCounts = 3,
+            },
+            ReferenceDefaults = new ReferenceDefaults(),
+        };
+
+        CalibrationStore.Save(outputPath, new CalibrationFile { Cameras = [previous], MeasuredAt = "2026-12-01T00:00:00+00:00" });
+
+        var camera = new SimulatedCamera();
+        var runner = new CalibrationRunner(new StringWriter(), new StringWriter(), _ => null);
+
+        var summary = await runner.RunAsync(
+            [Camera],
+            Options(outputPath) with { TransportFactory = _ => camera },
+            CancellationToken.None);
+
+        Assert.Equal(1, summary.Measured);
+
+        var written = CalibrationStore.Load(outputPath).Cameras.Single(c => c.Id == "cam-1");
+
+        // The optical figure survives, though the tool itself only records a poll lower bound.
+        Assert.Equal(180, written.LatencyMs.CommandToMotion);
+        Assert.Equal("optical: LED + 240 fps phone", written.LatencyMs.CommandToMotionMethod);
+        Assert.NotNull(written.LatencyMs.PositionPollLowerBoundMs);
+
+        // Speed was skipped by this non-interactive run and is carried over unchanged.
+        Assert.Equal(12.5, written.Speed.PanDegPerSecondWide);
+        Assert.Equal("previous interactive run", written.Speed.Method);
+
+        // Fields this run did measure are the run's own.
+        Assert.Equal("signed", written.Mount.PositionSpace);
+        Assert.NotNull(written.Pan.CountsPerDegree);
     }
 
     [Fact]

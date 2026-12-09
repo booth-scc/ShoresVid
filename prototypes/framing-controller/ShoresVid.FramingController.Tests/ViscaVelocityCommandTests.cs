@@ -2,8 +2,8 @@ using ShoresVid.FramingController;
 
 namespace ShoresVid.FramingController.Tests;
 
-// The bytes are the documented VISCA encoding from docs/research/birddog-x4-visca.md §3, not a
-// capture: no command here has been sent to a camera. A changed byte should be a changed test.
+// The bytes are the documented VISCA encoding from docs/research/birddog-x4-visca.md §1.1 and §3,
+// not a capture: no command here has been sent to a camera. A changed byte should be a changed test.
 public class ViscaVelocityCommandTests
 {
     [Fact]
@@ -53,15 +53,32 @@ public class ViscaVelocityCommandTests
     }
 
     [Fact]
-    public void Zoom_commands_drive_tele_and_wide_and_stop_explicitly()
+    public void Zoom_is_the_documented_absolute_command_with_four_nibbles()
     {
-        var tele = ViscaZoomCommand.Create(zoomPositionsPerSecond: 4000, maxPositionsPerSecond: 8192);
-        var wide = ViscaZoomCommand.Create(zoomPositionsPerSecond: -4000, maxPositionsPerSecond: 8192);
-        var stop = ViscaZoomCommand.Create(zoomPositionsPerSecond: 0.1, maxPositionsPerSecond: 8192);
+        // Zoom position 0x4000: four nibbles 04 00 00 00, exactly the shape in research §1.1.
+        var zoom = ViscaZoomCommand.FromPosition(0x4000);
 
-        Assert.Equal("81 01 04 07 23 FF", tele.ToHex());
-        Assert.Equal("81 01 04 07 33 FF", wide.ToHex());
-        Assert.True(stop.IsStop);
-        Assert.Equal("81 01 04 07 03 FF", stop.ToHex());
+        Assert.Equal("81 01 04 47 04 00 00 00 FF", zoom.ToHex());
+        Assert.Equal(new byte[] { 0x81, 0x01, 0x04, 0x47, 0x04, 0x00, 0x00, 0x00, 0xFF }, zoom.ToBytes());
+    }
+
+    [Fact]
+    public void Zoom_rounds_and_clamps_into_the_16_bit_field()
+    {
+        Assert.Equal(0, ViscaZoomCommand.FromPosition(-50).Position);
+        Assert.Equal(0xFFFF, ViscaZoomCommand.FromPosition(99999).Position);
+        Assert.Equal("81 01 04 47 00 03 0E 08 FF", ViscaZoomCommand.FromPosition(0x03E8).ToHex());
+    }
+
+    [Fact]
+    public void No_velocity_zoom_command_exists_in_this_prototype()
+    {
+        // BirdDog documents no velocity zoom, so the only zoom payload this project can emit is the
+        // absolute one. Guard against a future "convenience" stop or 2p/3p byte creeping back in.
+        var zoomBytes = ViscaZoomCommand.FromPosition(1234).ToBytes();
+
+        Assert.Equal(0x47, zoomBytes[3]);
+        Assert.Equal(9, zoomBytes.Length);
+        Assert.Equal(0xFF, zoomBytes[^1]);
     }
 }

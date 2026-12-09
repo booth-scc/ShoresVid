@@ -21,8 +21,9 @@ The test project sits beside the console project (not at the repository root) so
 self-contained. It covers packet construction, the header and sequence echo, ACK/completion/inquiry/
 error reply parsing, stale and malformed replies, session retries, the counts-per-degree/HFOV/speed
 arithmetic on synthetic read-backs, the dry-run plan, and the committed JSON's contract keys. The
-whole live measurement path is also run against an in-process simulated camera: that test asserts the
-packets `--dry-run` prints are exactly the packets a live run sends, and that no socket is opened.
+whole live measurement path is also run against an in-process simulated camera: that test parses the
+dry run's printed datagrams and asserts the live run sends exactly those, for the same assumed answers,
+and that no socket is opened.
 
 ## Usage
 
@@ -30,7 +31,6 @@ packets `--dry-run` prints are exactly the packets a live run sends, and that no
 ShoresVid.Calibration [options]
 
   --dry-run                  Print the packet plan a live run would send. Sends nothing.
-  --init                     Write the skeleton calibration file and exit.
   --camera <id[,id]>         Cameras to run. Default: the three X4s.
   --out <path>               Default: calibration/cameras.json at the repo root.
   --space signed|unsigned    Position space. Default: signed, or ask in an interactive run.
@@ -42,12 +42,14 @@ ShoresVid.Calibration [options]
 
 `--dry-run` is the review artefact: it prints every datagram of the plan with its step label and says
 that no packets were sent. It uses the **same plan builder** the live run uses, with the assumed
-read-backs printed at the top — so the packets below are what the live run would send for those
-inputs, not a separate mock-up. The steps whose targets depend on the counts-per-degree fit (speed,
-latency, accuracy) are listed separately, because they cannot exist before the fit.
+read-backs printed at the top. Those packets are what a live run would send if the camera's answers
+matched the assumptions — the live run branches on the endpoint read-backs and on the operator's
+position-space answer, so a camera that answers differently produces a different prefix. The steps
+whose targets depend on the counts-per-degree fit (speed, latency, accuracy) are printed from the same
+builders the runner uses, separately, because they cannot exist before the fit.
 
-`--init` writes the skeleton: one entry per camera, every measured field `null`, and
-`referenceDefaults` present and labelled as vendor numbers, not measurements.
+The calibration file is created by the first successful run. There is no skeleton writer: the file on
+disk is the record, and the tool never overwrites a field it did not measure (see below).
 
 ## What a live run does
 
@@ -67,7 +69,9 @@ latency, accuracy) are listed separately, because they cannot exist before the f
 
 Steps 1–6 are the plan `--dry-run` prints. `status` becomes `calibrated` only when every measured
 block is populated *and* an optical command-to-motion figure has been recorded; a tool-only run leaves
-`partial`, because the tool cannot measure that delay.
+`partial`, because the tool cannot measure that delay. A re-run only fills fields it measured: a
+hand-typed `commandToMotion` and any measured field the run did not retest (for example speed in a
+non-interactive run) are carried forward unchanged, with the method text that describes them.
 
 On a failure it prints the ICMP/TCP/VISCA evidence and a diagnosis, writes nothing for that camera,
 and continues with the others. Exit code is 1 if any selected camera failed.
