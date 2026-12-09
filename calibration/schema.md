@@ -1,0 +1,137 @@
+# Calibration file schema — `calibration/cameras.json`
+
+This file is the app's per-camera record of the numbers Follow needs to convert between pixels,
+degrees and VISCA counts. It is written by [`tools/ShoresVid.Calibration`](../tools/ShoresVid.Calibration/)
+and read by the app. The key names in the **camera contract** below are shared with ticket #4 and
+must not be renamed; extra fields are provenance and may be ignored by a consumer.
+
+**A `null` means "not measured".** It never means zero, "the default", or "about right". Follow must
+treat an uncalibrated camera as unusable for Follow and say so, rather than silently substituting the
+reference defaults. Vendor/documented numbers live under `referenceDefaults` and are labelled as
+defaults.
+
+## Units
+
+| Unit | Meaning |
+| --- | --- |
+| **count** | A raw 16-bit VISCA position value. Pan/tilt positions are read from inquiry `81 09 06 12`, zoom from `81 09 04 47`. How to interpret a count as a coordinate is fixed by `mount.positionSpace` (see below). |
+| **degree (°)** | Physical angle of the camera head or of the lens's horizontal field of view. |
+| **counts/degree** | How many VISCA counts one degree of mechanical travel occupies. Multiply degrees by this to get a count delta. |
+| **metre (m)** | Distance/width measured with a tape during the zoom sweep. |
+| **ms** | Milliseconds. |
+| **°/s** | Degrees per second of mechanical travel. |
+
+### Position space
+
+`mount.positionSpace` is `"signed"` or `"unsigned"` and applies to every count in that camera's
+`mount`, `pan` and `tilt` blocks:
+
+- **signed** — zero is the mechanical centre; positions run negative/positive as signed 16-bit
+  values (`short` on the wire is the same 16 bits).
+- **unsigned** — `0x8000` (32768) is the mechanical centre; positions are unsigned 16-bit.
+
+The initial file leaves this null. The tool settles it with the four-move probe (`0x0000` then
+`0x8000`) and the operator's answer about which move went to the mechanical centre. It is a
+measurement, not an assumption: the research note records that both hypotheses fit the vendor docs.
+
+## Top level
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `schemaVersion` | integer | `1`. |
+| `measuredAt` | string \| null | ISO-8601 timestamp of the last successful camera measurement; null until one completes. |
+| `tool` | string | Producer path. |
+| `notes` | string \| null | Free text about the file's state. |
+| `cameras` | array | One entry per camera, in catalogue order. |
+
+## Camera entry — the shared contract
+
+| Key | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | — | `cam-1`, `cam-2s`, `cam-3`, `cam-4`. |
+| `model` | string | — | `BirdDog X4 Ultra` or `Maki Ultra`. |
+| `ip` | string | — | Static address on `192.168.10.0/24`. |
+| `fixed` | boolean | — | True only for the Maki. A fixed camera has no pan/tilt/zoom to calibrate and is never a follower. |
+| `status` | string | — | `uncalibrated`, `partial`, `calibrated`, or `fixed`. |
+| `notes` | string \| null | — | Human context (mount location, findings). |
+| `mount.position` | string \| null | — | Where the camera sits, e.g. "back left". Recorded by the operator. |
+| `mount.inverted` | boolean \| null | — | True if the head is mounted upside down (Auto Inversion / tilt sign). |
+| `mount.positionSpace` | string \| null | — | `signed` or `unsigned`; see above. |
+| `mount.homePanCounts` | integer \| null | counts | Resting pan position when the run began. |
+| `mount.homeTiltCounts` | integer \| null | counts | Resting tilt position when the run began. |
+| `pan.countsPerDegree` | number \| null | counts/° | Derived from the pan sweep. |
+| `pan.minCounts` | integer \| null | counts | Lowest pan read-back visited at the end stops. |
+| `pan.maxCounts` | integer \| null | counts | Highest pan read-back visited at the end stops. |
+| `pan.linearAtExtremes` | boolean \| null | — | True when the worst fit residual ≤ 0.5° (operator method) or the mid-travel read-back is within 2 % of the end-stop midpoint (range method). |
+| `tilt.*` | same as `pan.*` | | Tilt equivalents. |
+| `zoom.maxPosition` | integer \| null | counts | Highest zoom position read back. The vendor range is 0–0x4000 (16384), but it is only recorded when observed. |
+| `zoom.hfovDegrees` | array of `{ position, hfov }` | counts, ° | The measured 9-point (or partial) zoom → horizontal angle-of-view table. Empty until measured. |
+| `zoom.homePosition` | integer \| null | counts | Resting zoom position at the start of the run. |
+| `zoom.wideEnd` | string \| null | — | `"low"` or `"high"`: which end of 0..max is wide. The vendor docs do not say, so it is observed. |
+| `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end. |
+| `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
+| `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
+| `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |
+| `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. |
+| `latencyMs.absolutePositionAccuracyCounts` | number \| null | counts | Worst absolute error after a commanded position. |
+
+### Provenance fields (extra, not the contract)
+
+These describe how a number was obtained and are safe for the app to ignore:
+
+| Key | Meaning |
+| --- | --- |
+| `pan.derivation` / `tilt.derivation` | `operator-protractor least-squares fit` or `mechanical-range: … linearity assumed`. |
+| `pan.maxResidualDegrees` / `tilt.maxResidualDegrees` | Worst residual of the operator fit (null in range mode). |
+| `pan.samples` / `tilt.samples` | Number of usable sweep points. |
+| `speed.method` | How °/s was measured. The tool times a ~60° absolute move at speed code 10 from send to completion; that includes acceleration and command latency. |
+| `speed.speedCode` | Speed code used for the measurement (10). |
+| `latencyMs.commandToMotionMethod` | `position polling: …` — the figure is a lower bound with resolution = poll interval + inquiry round trip. |
+| `latencyMs.positionPollIntervalMs` | Poll interval used (10 ms). |
+| `latencyMs.commandToAck` | Reserved; null today. |
+| `latencyMs.absolutePositionAccuracyMeanCounts` | Mean absolute error across the accuracy moves. |
+| `latencyMs.absolutePositionAccuracySamples` | Number of accuracy moves (5). |
+| `referenceDefaults.*` | Vendor/document reference numbers. **Never measurements.** |
+
+## How the numbers were derived
+
+- **Counts/degree, operator method (documented runbook):** command nine positions across the
+  visited travel, read each back, and read the physical angle off a protractor taped under the
+  head. Fit `counts = a·angle + b` by least squares; `countsPerDegree = a`. Residuals are reported
+  in degrees; `linearAtExtremes` is false when the worst one exceeds 0.5°.
+- **Counts/degree, range method (fallback):** command the mechanical end stops in the settled
+  position space, read the clamped span, and divide by the vendor mechanical range (pan 340°,
+  tilt 120°). This assumes the encoder is linear across the travel and is labelled as such.
+- **HFOV:** tape a target of measured width `W` at measured distance `D`; the tool computes
+  `2·atan(W / (2D))`. Store the read-back zoom position with each point. Interpolate the table and
+  `f_px = (W_px/2) / tan(hfov/2)` in the app; do not assume 60° or 3.5°.
+- **Speed:** `Δangle / elapsed`, with `Δangle = Δcounts / countsPerDegree`. The elapsed interval is
+  send-to-completion, so it includes acceleration and command latency; that is stated in
+  `speed.method`.
+- **Command-to-motion:** send a small absolute move without waiting for completion, then poll
+  pan/tilt every 10 ms until the read-back changes. This is an honest lower bound, not an optical
+  measurement; the optical method (LED + 240 fps phone) remains in the research runbook.
+- **Absolute-position accuracy:** command five positions around home, read back each, and record the
+  worst absolute difference in counts.
+
+## What a failed run leaves behind
+
+If a camera does not answer — host unreachable, no VISCA reply, malformed reply, or a rejected
+command — the tool prints the ICMP/TCP/VISCA evidence and does **not** update that camera's entry.
+Existing entries for other cameras are preserved. A failure is a finding to record, not a reason to
+invent a number.
+
+## Re-running after a camera is swapped
+
+1. Give the replacement the same static IP (or update `ip` here) and confirm `/about` reports the
+   model you expect.
+2. Disable Camera tracking, SpeedByZoom, Digital Zoom and Teleconvert (see the runbook).
+3. Run `dotnet run --project tools/ShoresVid.Calibration -- --camera <id> --dry-run` to review the
+   packets.
+4. Run the same command without `--dry-run`, answer the mount and protractor prompts, and confirm
+   the new numbers were written.
+5. `git diff calibration/cameras.json` — only the swapped camera's entry should change. Commit the
+   diff with the swap.
+
+A run for one camera rewrites only that camera's entry and refreshes `measuredAt`. Cameras not
+selected are left exactly as they were.
