@@ -20,6 +20,14 @@ An instant change of Live to Next.
 **Fade**:
 A timed change of Live to Next.
 
+**Camera on Next**:
+The Camera whose source is staged on Next.
+_Avoid_: Selected camera, active camera
+
+**Camera on Live**:
+The Camera whose source is on Live.
+_Avoid_: Program camera, active camera
+
 ### Camera
 
 **Camera**:
@@ -37,8 +45,16 @@ _Avoid_: Framing, crop
 ### Following
 
 **Follow**:
-The app's own continuous loop: read the camera's picture, find the person, and steer the camera smoothly. This is the behaviour ShoresVid exists to provide.
+The app's own continuous loop: read the camera's picture, find the person, and steer the camera smoothly. One Follow runs per Camera, and only while that Camera is Next or Live. This is the behaviour ShoresVid exists to provide.
 _Avoid_: Auto-follow, auto-tracking, AI tracking
+
+**Lost**:
+A Following camera whose person is not in its picture; it holds its shot and waits rather than hunting.
+_Avoid_: Searching, tracking error, target lost
+
+**Handoff**:
+The volunteer moving Follow from one Camera to the next. It never happens automatically.
+_Avoid_: Auto-handoff, takeover, switch
 
 **Camera tracking**:
 The BirdDog's own onboard AI tracking, running inside the camera. Smooth enough for slow moves only; over-corrects at tele on a waist shot.
@@ -66,7 +82,7 @@ The person running a service from the operator screen. Assumed to be non-technic
 _Avoid_: User, operator, tech
 
 **Actuation guard**:
-The rule that camera controls act only on the Camera on Next, and that moving the Camera on Live requires an explicit second confirmation.
+The rule that the volunteer's camera controls act only on the Camera on Next, and that moving the Camera on Live requires an explicit second confirmation. Follow's steering is not an operator-commanded move: a Follow that was started deliberately carries on when its Camera goes Live, and runs only while that Camera is Next or Live.
 _Avoid_: Interlock, safety lock
 
 **Picture**:
