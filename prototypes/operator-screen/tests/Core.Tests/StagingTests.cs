@@ -46,7 +46,7 @@ public class StagingTests
         Assert.Same(screen.Next, screen.Controlled);
         var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
         Assert.Equal("Cam-1", prompt.CameraName);
-        Assert.Contains("on LIVE", prompt.Detail);
+        Assert.Contains("on Live", prompt.Detail);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class StagingTests
 
         Assert.Same(onLive, screen.Controlled);
         Assert.True(screen.ControlsMoveLiveCamera);
-        Assert.Contains("ON LIVE", screen.ControlHeading);
+        Assert.Contains("LIVE", screen.ControlHeading);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class StagingTests
     {
         var screen = OperatorScreen.CreateDefault();
         screen.Cut();
-        var onLive = screen.Live;
+        var onLive = screen.Camera("Cam-3");
         var before = onLive.Position;
 
         var outcome = screen.Nudge(onLive, panDelta: 2.0, tiltDelta: 0);

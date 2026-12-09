@@ -5,9 +5,38 @@ namespace ShoresVid.FramingController.Tests;
 public class FramingControllerPredictionTests
 {
     [Fact]
-    public void Prediction_horizon_defaults_to_the_measured_110_ms()
+    public void The_default_horizon_is_the_labelled_budget_estimate()
     {
-        Assert.Equal(110, new ControllerOptions().PredictionHorizon.TotalMilliseconds);
+        // 110 ms is the photons-to-command estimate from follow-perception.md §4. It is not a
+        // camera measurement and must be labelled as an estimate wherever it is shown.
+        Assert.Equal(110, ControllerOptions.DefaultPredictionHorizon.TotalMilliseconds);
+        Assert.Null(new ControllerOptions().PredictionHorizon);
+
+        var controller = new FramingController(TestCamera.Rule(), TestCamera.Setup(), CameraPose.Origin);
+        Assert.Equal(110, controller.PredictionHorizon.TotalMilliseconds);
+        Assert.Contains("budget estimate", controller.PredictionHorizonBasis);
+        Assert.Contains("not a measurement", controller.PredictionHorizonBasis);
+    }
+
+    [Fact]
+    public void A_measured_command_to_motion_from_the_calibration_file_is_used_instead_of_the_estimate()
+    {
+        var setup = TestCamera.Setup(commandToMotion: TimeSpan.FromMilliseconds(180));
+        var controller = new FramingController(TestCamera.Rule(), setup, CameraPose.Origin);
+
+        Assert.Equal(180, controller.PredictionHorizon.TotalMilliseconds);
+        Assert.Contains("measured", controller.PredictionHorizonBasis);
+    }
+
+    [Fact]
+    public void The_operator_horizon_overrides_the_measured_figure_and_says_so()
+    {
+        var setup = TestCamera.Setup(commandToMotion: TimeSpan.FromMilliseconds(180));
+        var controller = new FramingController(
+            TestCamera.Rule(), setup, CameraPose.Origin, TestCamera.Options(TimeSpan.FromMilliseconds(40)));
+
+        Assert.Equal(40, controller.PredictionHorizon.TotalMilliseconds);
+        Assert.Contains("operator", controller.PredictionHorizonBasis);
     }
 
     [Fact]

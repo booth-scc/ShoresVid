@@ -6,18 +6,20 @@ controller have the right shape, and is there a tuning surface to judge the numb
 The judgement itself — whether it reads as smooth on a BirdDog at tele — is field work and has
 not been done. The cameras were offline and no rehearsal was available.
 
-Nothing in this prototype captures, encodes or sends video. The picture is synthetic and says
-so on screen; the VISCA command is printed, not transmitted.
+Nothing in this prototype captures, encodes or receives video. The picture is synthetic and says so on
+screen. No NDI frame was captured. The VISCA bytes are printed, and a guarded drive path can hand them
+to a UDP sink, but no datagram in this repository has been sent to a camera.
 
 ## What is in the box
 
 ```
 prototypes/framing-controller/
   ShoresVid.FramingController/          pure class library, no Avalonia, no NDI
-  ShoresVid.FramingController.Tests/    30 xunit tests at the seams listed below
+  ShoresVid.FramingController.Tests/    xunit tests at the seams listed below
   ShoresVid.FramingController.Overlay/  runnable Avalonia window, synthetic picture only
   calibration/cameras.example.json      the shared calibration shape, with placeholder values
-  .gitignore                            keeps a real calibration/cameras.json out of git
+  .gitignore                            ignores a calibration file written inside this directory,
+                                        not the committed repo-root calibration/cameras.json
 ```
 
 ### Run it
@@ -34,6 +36,9 @@ dotnet run --project ShoresVid.FramingController.Overlay
 # the overlay discovers the repo-root calibration/cameras.json by walking up;
 # pass a path to override
 dotnet run --project ShoresVid.FramingController.Overlay -- --calibration=calibration/cameras.json
+
+# drive mode: refused today, because no camera in the file is measured
+dotnet run --project ShoresVid.FramingController.Overlay -- --drive
 ```
 
 The overlay starts in the waist shot with the speaker standing at centre, then loops a
@@ -48,17 +53,28 @@ re-establishes the shot at the current rule.
 and is meant to be called at 10 Hz, matching the VISCA cadence in
 [`docs/research/follow-perception.md`](../research/follow-perception.md).
 
-- **Pixel to angle** runs on the 640×360 preview grid, not the sensor: a degree costs
-  `HFOV / 640` pixels. At the reference 58° wide lens that is **0.09375°/px**; at 3.175° tele it
-  is 0.00547°/px — the same numbers the research notes derived.
+- **Pixel to angle** runs on the 640×360 preview grid with the rectilinear projection from
+  [`docs/research/birddog-x4-visca.md`](../research/birddog-x4-visca.md) §4.3:
+  `f_px = (W/2)/tan(hfov/2)` and `angle = atan((x − W/2) / f_px)`. At the reference 58° wide lens
+  `f_px ≈ 1039`; at tele it is ≈ 17 200.
+- **Why this departs from the linear factor.** `follow-perception.md` §1 says a degree costs
+  `HFOV / 640` pixels — 0.094°/px at 60° wide. That is the frame's **average** gain. The
+  rectilinear gain is about 10 % larger at frame centre (0.103°/px) and about 17 % smaller at the
+  edge (0.078°/px), and a person is not always at the centre. The controller therefore converts
+  each error through `atan` at the framing point and uses the local derivative for the speaker's
+  frame velocity, rather than multiplying by one global factor. At 60° wide the two mappings
+  disagree by over a degree 160 px off centre.
 - **Dead zone** is a box around where the rule wants the person (the "framing point"). Only the
   part of the error *outside* the box is corrected. That is what makes the approach decelerate
   into the box instead of stopping dead at its edge, and it means a target inside the box emits
   exactly zero pan/tilt rate.
 - **Target prediction** is a least-squares constant-velocity fit over 500 ms of observations,
-  extrapolated by the configured horizon. The default is **110 ms**, the measured
-  photons-to-command figure; the overlay exposes it as a slider because the camera's
-  command-to-motion is still unmeasured and may be the better horizon on a real unit.
+  extrapolated by a horizon. **The 110 ms default is a budget estimate, not a measurement:** it is
+  the photons-to-command figure for this PC's perception stack from `follow-perception.md` §4, not
+  the camera's own command-to-motion. When `calibration/cameras.json` carries a measured
+  `latencyMs.commandToMotion`, the controller uses that instead; when the operator drags the
+  overlay's slider, it uses the slider and says it is an operator value. The panel and the overlay
+  label print the horizon actually in use and where it came from.
 - **Lead room** is signed toward travel and is computed from the speaker's velocity **in the
   room**, not in the frame: room velocity = frame velocity + the camera's own pan rate. Without
   that correction the lead vanishes exactly when the follow is working (the person is stationary
@@ -70,19 +86,43 @@ and is meant to be called at 10 Hz, matching the VISCA cadence in
 - **Shot size** drives zoom through the calibrated HFOV table: the HFOV that renders the
   observed person at the wanted fraction of frame height. Zoom eases with the same proportional
   gain but is not subject to the degree acceleration limit.
-- **Lost** (no observation) holds pan/tilt/zoom exactly, emits no command, and forgets the
-  velocity estimate so reacquisition cannot cause a jump — the GLOSSARY behaviour.
+- **Lost** (no observation) holds pan/tilt/zoom exactly, forgets the velocity estimate so
+  reacquisition cannot cause a jump, and sends explicit stops — the GLOSSARY behaviour.
+- **A stop is a command.** Every tick carries an explicit pan/tilt command and an explicit zoom
+  command. When the controller wants no motion it sends the stop forms, not "nothing": silence
+  leaves the camera doing whatever the last velocity command said. Pan/tilt stop is
+  `81 01 06 01 03 03 03 03 FF`, the documented `PTZ Direct` shape with the direction bytes at 03
+  (the research note writes the same thing as "stop (`p=q=3`)"); the seven-byte shorthand sometimes
+  quoted for it is not a valid Direct packet, so it is not used. Zoom stop is `81 01 04 07 03 FF`.
+  Neither has been captured from a camera.
 
-Angles are in degrees: pan positive to the right, tilt positive up. The visible command is the
-VELOCITY command `81 01 06 01 VV WW 0p 0q FF`; the absolute pan/tilt/zoom on each trace line is
-what drive mode would read back and compare against.
+Angles are in degrees: pan positive to the right, tilt positive up **in the room**. The visible
+command is the VELOCITY command `81 01 06 01 VV WW 0p 0q FF` plus the zoom command; the absolute
+pan/tilt/zoom on each trace line is what drive mode would read back and compare against.
+
+## Mount orientation and measured latency
+
+Two things the calibration file carries that the controller now consumes:
+
+- **`mount.inverted`.** An upside-down head has its tilt axis reversed. The setup flips the tilt
+  sign on the wire (`TiltSign`), and reverses the measured tilt travel limits into the room's
+  frame, so the controller keeps working in "tilt up is up" and the camera gets the direction it
+  needs. A test asserts the same downward demand produces `TiltDown` upright and `TiltUp`
+  inverted.
+- **`latencyMs.commandToMotion`.** Consumed when present. Null means "no measurement", not zero,
+  and falls back to the labelled 110 ms estimate.
 
 ## Reference defaults — placeholders, not measurements
 
 The controller must run before the BirdDogs are calibrated. These are the numbers it runs on
-when `calibration/cameras.json` is absent or a value is null. Only the 110 ms latency is a
-measured figure on this PC; everything else is inherited from the reference app's PTZOptics
-assumptions or is a plausible mechanical value.
+when `calibration/cameras.json` is absent or a value is null.
+
+**Placeholders are for layout and offline tuning only.** The overlay may draw with them so the
+screen looks right; **any path that drives a camera refuses while a measured field is null**, names
+the field, and sends nothing. `CameraSetup.MissingMeasuredFields` is what that gate reads, and
+`ViscaDrive.TryCreate` enforces it. This is stated the same way in
+[`calibration/schema.md`](../../calibration/schema.md) and
+[`docs/calibration/runbook.md`](../calibration/runbook.md).
 
 | Setting | Default | Status |
 | --- | --- | --- |
@@ -93,14 +133,14 @@ assumptions or is a plausible mechanical value.
 | Zoom positions | 0 wide … 16384 tele | 0x4000 is the vendor's exact zoom maximum |
 | Pan speed wide / tele | 60 / 6 °/s | Placeholder; SpeedByZoom is On by default and has no VISCA control |
 | Tilt speed wide / tele | 40 / 4 °/s | Placeholder for the same reason |
-| Command-to-motion latency | 110 ms | Measured photons-to-command; the camera's own delay is unmeasured |
+| Command-to-motion latency | none | The 110 ms horizon is a budget estimate, not a camera measurement |
 | Eye line | 34% from top | Starting composition for a waist shot |
 | Shot size | 72% of frame height | "Waist"; the overlay labels full/waist/close |
 | Lead room | 8% of width | Starting value; must be judged |
 | Dead-zone width / height | 14% / 20% (90 × 72 px) | Starting value; must be judged |
 | Easing rate | 3 /s | Proportional gain; the visible feel knob |
 | Acceleration limit | 12 °/s² | Controller mechanic, not a framing rule |
-| Prediction horizon | 110 ms | Controller mechanic; slider 0–300 ms |
+| Prediction horizon | 110 ms | **Budget estimate, not a measurement**; slider 0–300 ms, or the camera's measured figure |
 
 The example JSON under the prototype carries the same numbers as documentation of the shape.
 The shared repo file carries nulls and the vendor's `referenceDefaults`; loading it makes the
@@ -108,7 +148,7 @@ header say the camera is uncalibrated and that placeholders are in use.
 
 ## The calibration contract (shared with the calibration ticket)
 
-The shared file now exists: `calibration/cameras.json`, written by
+The shared file exists: `calibration/cameras.json`, written by
 [`tools/ShoresVid.Calibration`](../../tools/ShoresVid.Calibration/) and specified in
 [`calibration/schema.md`](../../calibration/schema.md). **Every measured field in it is currently
 null** — no powered run has completed — so the prototype still runs entirely on the placeholder
@@ -118,8 +158,13 @@ The two tickets pull in slightly different directions, and both are right: ticke
 says a null means *not measured* and a real Follow must treat an uncalibrated camera as unusable;
 ticket #4 needs a running controller before calibration exists. The prototype therefore loads the
 file, merges nulls **per field** with the labelled PTZOptics placeholders, and exposes
-`UsesReferenceDefaults` so the app can refuse an uncalibrated camera in production while the
-prototype stays tunable. The overlay skips a camera marked `"fixed": true` (the Maki).
+`UsesReferenceDefaults` and `MissingMeasuredFields` so a drive path can refuse an uncalibrated
+camera while the prototype stays tunable. The overlay skips a camera marked `"fixed": true` (the
+Maki).
+
+The file is read by two hand-maintained DTOs — the tool's `CalibrationModels.cs` and this
+prototype's `CalibrationSet.cs`. That duplication is deliberate for throwaway code and both must be
+changed together; a test parses the committed file through both and fails if the key sets drift.
 
 Discovery walks up from the executable, so running the overlay from the prototype directory finds
 the repo-root file; `--calibration=<path>` overrides it:
@@ -129,22 +174,75 @@ the repo-root file; `--calibration=<path>` overrides it:
   "cameras": [{
     "id": "cam-1", "model": "BirdDog X4 Ultra", "ip": "192.168.10.183",
     "fixed": false, "status": "uncalibrated",
-    "mount": { "position": "back left", "inverted": false, "homePanCounts": 0, "homeTiltCounts": 0 },
+    "mount": { "position": "back left", "inverted": false, "positionSpace": "signed",
+               "homePanCounts": 0, "homeTiltCounts": 0 },
     "pan":   { "countsPerDegree": 192.75, "minCounts": -32767, "maxCounts": 32767 },
     "tilt":  { "countsPerDegree": 160, "minCounts": -4800, "maxCounts": 14400 },
-    "zoom":  { "maxPosition": 16384, "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ] },
+    "zoom":  { "maxPosition": 16384, "homePosition": 0, "wideEnd": "low",
+               "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ] },
     "speed": { "panDegPerSecondWide": 80, "panDegPerSecondTele": 1.7,
                "tiltDegPerSecondWide": 60, "tiltDegPerSecondTele": 1.7 },
-    "latencyMs": { "commandToMotion": 110, "absolutePositionAccuracyCounts": 2 }
+    "latencyMs": { "commandToMotion": null, "positionPollLowerBoundMs": 24,
+                   "absolutePositionAccuracyCounts": 2 }
   }]
 }
 ```
 
-The values in that snippet are illustrative; do not treat them as measured. Extra keys — the
-provenance fields in `schema.md`, `referenceDefaults`, `status`, `fixed` — are ignored or carried
-through; the contract keys are the ones the loader needs. Null (or missing) values fall back per
-field and the camera is flagged `UsesReferenceDefaults`. A malformed file throws rather than
-silently producing placeholders — a calibration that cannot be read should be obvious.
+The values in that snippet are illustrative; do not treat them as measured. `commandToMotion` is
+null because the tool cannot measure it: position polling only produces the labelled lower bound.
+Extra keys — the provenance fields in `schema.md`, `referenceDefaults`, `status`, `fixed` — are
+ignored or carried through; the contract keys are the ones the loader needs. Null (or missing)
+values fall back per field and the camera is flagged `UsesReferenceDefaults`. A malformed file
+throws rather than silently producing placeholders — a calibration that cannot be read should be
+obvious.
+
+## Drive mode — real, guarded, untested against hardware
+
+`Drive/ViscaDrive.cs` encodes the controller's two commands per tick into VISCA-over-IP datagrams
+(8-byte header, sequence number, payload) and hands them to an `IViscaSink`:
+
+- `RecordingViscaSink` is the default. It records and prints; it opens no socket.
+- `UdpViscaSink` sends to the camera's port 52381. It is only constructed when `--drive` is passed.
+
+It refuses to exist — printing why, and sending nothing — unless **all** of these hold:
+
+1. `--drive` was passed explicitly;
+2. `calibration/cameras.json` was found;
+3. the camera is in that file and is not `fixed`;
+4. every measured field is present (`CameraCalibration.CanDrive`), and the refusal lists the missing
+   ones;
+5. the file has an IP address for it.
+
+The overlay's header shows the drive status, so "refused: not measured: missing
+pan.countsPerDegree, …" is on screen at launch, over the synthetic picture. That is the state today:
+every measured field is null, so `--drive` is refused and the only sink that runs is the recording
+one. Unit tests cover each refusal and the emitted bytes through the recording sink; **no test opens
+a socket, and no datagram has been sent to a camera.** The controller's speed codes and stop bytes
+are documented, not measured.
+
+## The picture seam — and what has not happened
+
+`Picture/IPictureSource.cs` is the only dependency Follow has on a picture:
+
+```csharp
+public interface IPictureSource
+{
+    string Name { get; }
+    int Width { get; }
+    int Height { get; }
+    PreviewFrame? TryGetLatestFrame();   // 640x360 BGRA + local arrival time
+}
+```
+
+`SyntheticPictureSource` implements it and is labelled "no camera, no NDI" in the header and
+inside the frame. It also exposes the ground-truth box and the camera pose, because it is both
+the scene and the stand-in detector.
+
+**No NDI frame has been captured, received or rendered by this prototype.** The next step is to
+wire `spike/NdiProbe`'s P/Invoke façade into an `NdiPictureSource` behind this interface: ask for
+`bandwidth=lowest` and `BGRX_BGRA`, copy pixels out of the capture buffer before
+`NDIlib_recv_free_video_v2`, and stamp the local arrival time from a `Stopwatch`. That work needs
+the cameras on the network and a licence-compliant NDI runtime; it is not faked here.
 
 ## What to judge at a Thursday rehearsal
 
@@ -162,10 +260,10 @@ The offline overlay can settle the composition questions before anyone touches a
    camera this is also the question "does a hand-steered zoom hold shot size?" — not answerable
    offline.
 
-Then, once a camera and the NDI source are wired (the seam is described in the next section),
-repeat 1–4 against a live picture, then in drive mode on a waist-up shot at tele. The trace
-numbers that matter are: the rate at which the camera actually moves for a walking speaker, the
-settle time after a reversal, and any visible correction inside the dead zone.
+Then, once a camera and an NDI source are wired, repeat 1–4 against a live picture, then in drive
+mode on a waist-up shot at tele. The trace numbers that matter are: the rate at which the camera
+actually moves for a walking speaker, the settle time after a reversal, and any visible correction
+inside the dead zone.
 
 ## Numbers to record
 
@@ -180,11 +278,11 @@ the answer**; write old → new and one sentence on why.
 | Dead-zone width | 14% (90 px) | | |
 | Dead-zone height | 20% (72 px) | | |
 | Easing rate | 3 /s | | |
-| Prediction horizon | 110 ms | | |
+| Prediction horizon | 110 ms (estimate) | | |
 | Pan/tilt counts per degree | 14.4 | | from the calibration run, not a slider |
 | HFOV wide/tele and zoom curve | 58° / 3.18° | | from the calibration run |
 | Pan/tilt speed curves | 60/6, 40/4 °/s | | from the calibration run |
-| Command-to-motion latency | 110 ms | | measured with a stopwatch or capture |
+| Command-to-motion latency | — | | optical method only (LED + 240 fps phone) |
 | Visible lag at 10 m | — | | seconds or degrees, estimated against a person walking |
 | Overshoot at a reversal | — | | visible / not visible, and how far |
 | Settle time after a 2° correction | — | | from the trace: rate returns to zero |
@@ -197,63 +295,45 @@ to expose.
 
 **Verified offline**
 
-- 30 tests pass; `dotnet build` is warning-free.
-- Inside the dead zone: zero pan/tilt command, including 60 ticks of ±2 px jitter.
+- Tests pass and `dotnet build` is warning-free.
+- Inside the dead zone: zero pan/tilt rate, and the explicit stop bytes rather than silence.
 - Narrowing the dead zone at runtime changes the command without resetting the pose.
 - Walking target: no per-tick rate step larger than the acceleration limit; the rate settles at
   the speaker's angular speed; the pan pose never reverses.
 - Lead room sign is toward travel, survives a camera that is keeping up, and ignores standing
   sway/jitter.
-- Prediction extrapolates by the configured horizon (110 ms → 336 + 180 × 0.110 px).
-- Pan/tilt clamp exactly at travel limits and stop pushing; the initial pose clamps into zoom
-  range.
-- Lost holds pose/zoom exactly, emits no command, and does not creep.
+- Prediction extrapolates by the configured horizon, and the horizon reports whether it is the
+  camera's measured figure, the operator's slider or the labelled 110 ms estimate.
+- An inverted mount flips the tilt direction on the wire and reverses the tilt travel limits.
+- Pan/tilt clamp exactly at travel limits and stop pushing; the initial pose clamps into zoom range.
+- Lost holds pose/zoom exactly, sends both stop commands, and does not creep.
 - Shot size zooms until the person is within 1 px of the wanted height and does not move when
   already correct.
+- The rectilinear mapping is exercised at wide and tele, including a mid-frame point that the
+  linear factor gets wrong.
 - The calibration file parses field-for-field, nulls fall back per field, discovery walks up the
-  tree, and the VISCA velocity bytes encode direction/speed as expected.
-- The overlay launches and runs (checked for 12 s, rendered via `PrintWindow`); the trace at
-  10 Hz shows the live commands.
+  tree, and the two DTO copies agree on the committed file.
+- The drive path refuses without `--drive`, without a file, for a fixed source, for a missing
+  camera and for any missing measured field; when it does run against a recording sink it emits
+  the documented datagrams, stops included.
+- The overlay launches and runs; the trace at 10 Hz shows the live commands.
 
 **Pending — not verified by this prototype**
 
-- Any real camera, any NDI receive, any VISCA send. No capture, no packet, no video.
+- Any real camera, any NDI receive, any VISCA send. No capture, no packet, no video, no NDI frame.
 - Counts/degree, travel counts, HFOV at any zoom, speed codes in °/s, SpeedByZoom behaviour,
-  command-to-motion latency, position read-back accuracy. All are placeholders or the research
-  figure; ticket #7 owns the measurements, and the shared `calibration/cameras.json` is still
-  all-null because no powered run has completed.
+  command-to-motion latency, mount orientation, position read-back accuracy. All are placeholders
+  or research figures; ticket #7 owns the measurements, and the shared `calibration/cameras.json`
+  is still all-null because no powered run has completed.
 - Whether the move *feels* smooth, whether a walking speaker is followed without visible
   correction, and whether a hand-steered zoom holds shot size. These are judgements, not tests.
 - Real pose jitter and real detection dropouts: `SyntheticPictureSource.Observe()` is ground
   truth with optional ±2 px noise; perception is ticket #3's stack, not wired here.
-- Drive mode: no socket, no position read-back loop, no safety stop. The trace shows the bytes
-  that would be sent.
-- The NDI picture source. `Picture/IPictureSource.cs` documents the seam and exactly what an
-  `NdiPictureSource` must do (640×360, BGRA, copy out of the buffer before
-  `NDIlib_recv_free_video_v2`, arrival time from the local `Stopwatch`); none of that has been
-  run against a camera.
+- Drive mode against hardware: no socket has been opened and no stop has ever been observed on a
+  camera. The safety model (stop on quit, stop when Next changes, stop when the hand leaves the
+  control) is not implemented here.
 - The synthetic lens uses the same HFOV table and geometry as the controller, so it proves the
   loop is self-consistent, not that the numbers match a BirdDog.
-
-## The picture seam
-
-`Picture/IPictureSource.cs` is the only dependency Follow has on a picture:
-
-```csharp
-public interface IPictureSource
-{
-    string Name { get; }
-    int Width { get; }
-    int Height { get; }
-    PreviewFrame? TryGetLatestFrame();   // 640x360 BGRA + local arrival time
-}
-```
-
-`SyntheticPictureSource` implements it and is labelled "no camera, no NDI" in the header and
-inside the frame. It also exposes the ground-truth box and the camera pose, because it is both
-the scene and the stand-in detector. A production `NdiPictureSource` would use the P/Invoke
-façade from `spike/NdiProbe`, ask for `bandwidth=lowest` and `BGRX_BGRA`, copy pixels out of the
-capture buffer, and stamp the local arrival time; the controller needs nothing else.
 
 ## Test seams
 
@@ -261,10 +341,11 @@ Each test is written at a public boundary and named for the behaviour, not the i
 
 | Seam | Tests catch | Tests miss |
 | --- | --- | --- |
-| `PreviewGeometry` | px↔angle scale at wide and tele | lens distortion, real HFOV curve |
-| `CalibrationSet` / `ZoomCalibration` | file contract, null fallback, discovery, interpolation | that any number matches a camera |
-| `FramingController.Step` | dead zone, ramp, lead sign, prediction, limits, lost | how it feels, real latency |
-| `ViscaVelocityCommand` | byte encoding and stop | whether the camera accepts/obeys it |
+| `PreviewGeometry` | rectilinear px↔angle at wide and tele, the departure from the linear factor | lens distortion, real HFOV curve |
+| `CalibrationSet` / `ZoomCalibration` | file contract, null fallback, discovery, interpolation, drive readiness | that any number matches a camera |
+| `FramingController.Step` | dead zone, ramp, lead sign, prediction, limits, lost, explicit stops, mount inversion | how it feels, real latency |
+| `ViscaVelocityCommand` / `ViscaZoomCommand` | byte encoding and the stop forms | whether the camera accepts/obeys them |
+| `ViscaDrive` | every refusal, and the datagrams handed to a recording sink | anything on a wire |
 
 The controller tests drive it in closed loop (the picture position depends on the camera pose),
 so a controller that "follows" by jumping to the target cannot pass the rate-continuity checks.

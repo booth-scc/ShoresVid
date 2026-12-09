@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ShoresVid.FramingController;
 using ShoresVid.FramingController.Calibration;
+using ShoresVid.FramingController.Drive;
 using ShoresVid.FramingController.Overlay.Picture;
 
 namespace ShoresVid.FramingController.Overlay;
@@ -27,11 +28,14 @@ public sealed class MainWindow : Window
     private readonly CameraSetup _setup;
     private readonly SyntheticPictureSource _source;
     private readonly FramingController _controller;
+    private readonly ViscaDrive? _drive;
+    private readonly string _driveStatus;
     private readonly PreviewSurface _preview = new();
     private readonly TextBlock _traceText = new();
     private readonly TextBlock _statusText = new();
     private readonly TextBlock _shotText = new();
     private readonly TextBlock _phaseText = new();
+    private readonly TextBlock _horizonText = new();
     private readonly Button _pauseButton = new() { Content = "Pause" };
     private readonly Queue<string> _trace = new();
     private readonly DispatcherTimer _timer;
@@ -59,6 +63,14 @@ public sealed class MainWindow : Window
         _controller = new FramingController(_rule, _setup, SyntheticPictureSource.SettledPose(_setup, _rule), _options);
         _source = new SyntheticPictureSource(_setup) { Camera = _controller.Pose };
 
+        var driveRequested = args.Contains("--drive", StringComparer.OrdinalIgnoreCase);
+        IViscaSink sink = driveRequested && !string.IsNullOrWhiteSpace(camera.Ip)
+            ? new UdpViscaSink(camera.Ip)
+            : new RecordingViscaSink();
+        var (drive, driveReason) = ViscaDrive.TryCreate(calibration, camera.Id, sink, driveRequested);
+        _drive = drive;
+        _driveStatus = driveReason;
+
         Content = BuildLayout(calibration, camera);
 
         _clock.Start();
@@ -66,7 +78,11 @@ public sealed class MainWindow : Window
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
 
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            (sink as IDisposable)?.Dispose();
+        };
     }
 
     private TimeSpan Now => (_pausedAt ?? _clock.Elapsed) - _pausedAccumulated;
@@ -77,7 +93,7 @@ public sealed class MainWindow : Window
 
         if (_paused)
         {
-            _preview.SetFraming(_rule, _lastCommand, _lastObservation);
+            _preview.SetFraming(_rule, _lastCommand, _lastObservation, _controller.PredictionHorizon);
             return;
         }
 
@@ -97,7 +113,9 @@ public sealed class MainWindow : Window
         _lastCommand = command;
         _lastObservation = observation;
 
-        _preview.SetFraming(_rule, command, observation);
+        _drive?.Send(command);
+
+        _preview.SetFraming(_rule, command, observation, _controller.PredictionHorizon);
         Record(command, now);
         UpdateReadouts(command);
     }
@@ -108,7 +126,7 @@ public sealed class MainWindow : Window
     private void Record(FramingCommand command, TimeSpan now)
     {
         var status = command.Lost ? "LOST hold" : command.InDeadZone ? "dead-zone" : "follow  ";
-        var visca = command.Visca?.ToHex() ?? "81 01 06 01 00 00 03 03 FF";
+        var visca = command.Visca.ToHex() + "  zoom " + command.ViscaZoom.ToHex();
 
         var line = string.Create(CultureInfo.InvariantCulture,
             $"{now.Minutes:00}:{now.Seconds:00}.{now.Milliseconds / 10:00}  " +
@@ -145,6 +163,9 @@ public sealed class MainWindow : Window
             ? $"speaker out of frame ({_source.Phase})"
             : $"speaker {_source.Phase} · true azimuth {_source.TrueAzimuthDegrees:+0.0;-0.0;0.0}° · " +
               $"predicted {command.PredictedCentreX:0} px, wanted {command.DesiredCentreX:0} px";
+
+        _horizonText.Text = string.Create(CultureInfo.InvariantCulture,
+            $"horizon {_controller.PredictionHorizon.TotalMilliseconds:0} ms — {_controller.PredictionHorizonBasis}");
     }
 
     private Control BuildLayout(CalibrationSet calibration, CameraCalibration camera)
@@ -191,9 +212,11 @@ public sealed class MainWindow : Window
 
         var subtitle = new TextBlock
         {
-            Text = "Synthetic picture, simulated lens. No camera is connected and nothing is sent over VISCA.",
+            Text = "Synthetic picture, simulated lens. " + _driveStatus,
             FontSize = 12,
             Foreground = Dim,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 720,
         };
 
         var titleStack = new StackPanel { Spacing = 2 };
@@ -316,10 +339,26 @@ public sealed class MainWindow : Window
             v => _rule = _rule with { EasingRatePerSecond = v });
 
         stack.Children.Add(SectionHeading("Controller"));
-        AddSlider(stack, "Prediction horizon", 0.0, 300, _options.PredictionHorizon.TotalMilliseconds,
+        _horizonText.FontSize = 11;
+        _horizonText.Foreground = Dim;
+        _horizonText.TextWrapping = TextWrapping.Wrap;
+
+        AddSlider(stack, "Prediction horizon", 0.0, 300,
+            _options.PredictionHorizon?.TotalMilliseconds ?? _controller.PredictionHorizon.TotalMilliseconds,
             v => $"{v:0} ms",
             v => _options = _options with { PredictionHorizon = TimeSpan.FromMilliseconds(v) },
             applyOnChange: false);
+
+        stack.Children.Add(_horizonText);
+        stack.Children.Add(new TextBlock
+        {
+            Text = "110 ms is the budget estimate from follow-perception.md, not a measurement. " +
+                   "Drag it and the label says so; with no slider change the camera's measured " +
+                   "command-to-motion is used when the calibration file has one.",
+            FontSize = 11,
+            Foreground = Dim,
+            TextWrapping = TextWrapping.Wrap,
+        });
 
         stack.Children.Add(SectionHeading("Scenario"));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -440,7 +479,7 @@ public sealed class MainWindow : Window
         _lastObservation = null;
         _trace.Clear();
         _traceText.Text = string.Empty;
-        _preview.SetFraming(_rule, null, null);
+        _preview.SetFraming(_rule, null, null, _controller.PredictionHorizon);
     }
 
     private static CalibrationSet LoadCalibration(string[] args)

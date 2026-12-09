@@ -37,9 +37,11 @@ dotnet run --project tools/ShoresVid.Calibration -- --dry-run
 dotnet run --project tools/ShoresVid.Calibration -- --camera cam-1 --dry-run
 ```
 
-Check the dry run against `docs/research/birddog-x4-visca.md` §1–2: 8-byte header, `01 10` for
-inquiries, `81 01 06 02 …` pan/tilt, `81 01 04 47 …` zoom, nibble-encoded positions, sequence
-numbers starting at 1.
+The dry run prints the plan a live run executes, built by the same code with the assumed read-backs
+shown at the top. Check it against `docs/research/birddog-x4-visca.md` §1–2: 8-byte header, `01 10`
+for inquiries, `81 01 06 02 …` pan/tilt, `81 01 04 47 …` zoom, nibble-encoded positions, sequence
+numbers starting at 1. The speed, latency and accuracy moves are listed separately because their
+targets depend on the counts-per-degree fit.
 
 ## 3. Stage the physical measurements
 
@@ -50,7 +52,8 @@ Per camera you will need:
 - A **flat wall** at least 5 m from the lens, with a tape measure along it.
 - A **framing target** of known width (a printed bar or two tape marks), or a tape measure across
   the visible width at the wall.
-- A phone on a tripod is optional, for the optical command-to-motion check.
+- A phone on a tripod at 240 fps, for the optical command-to-motion check. That check is optional
+  for the tool's run but it is the only way `latencyMs.commandToMotion` ever gets a value.
 
 Record the distance `D` from the lens to the wall once, and the visible width `W` at each zoom
 point. The tool turns them into HFOV; do not compute the angle by hand.
@@ -72,10 +75,11 @@ The interactive run does, in order:
    `mount.homePanCounts`, `mount.homeTiltCounts` and `zoom.homePosition`.
 3. **Mount.** Asks for the mount position and whether the head is inverted. Answer in the camera's
    own terms, from the booth's point of view.
-4. **Position space.** Commands `0x0000/0x0000`, asks whether the head went to the **mechanical
-   centre** (not an end stop), then commands `0x8000/0x8000` and shows both read-backs. Answer
-   honestly: this decides whether counts are signed (zero = centre) or unsigned (`0x8000` =
-   centre). If you are unsure, watch the head, not the numbers.
+4. **Position space.** Commands `0x0000/0x0000` then `0x8000/0x8000` and shows both read-backs, then
+   asks whether the **`0x0000` move** put the head at the mechanical centre (not an end stop). Answer
+   honestly: this decides whether counts are signed (zero = centre) or unsigned (`0x8000` = centre).
+   If you are unsure, watch the head, not the numbers — the question names the first move for a
+   reason.
 5. **End stops.** Drives to the mechanical limits in the settled space and reads the clamped span.
    These become `pan.minCounts`/`maxCounts` and `tilt.minCounts`/`maxCounts`.
 6. **Pan sweep.** Nine points across the travel. At each, put the pointer on the protractor and
@@ -85,14 +89,19 @@ The interactive run does, in order:
 8. **Zoom sweep.** Nine zoom positions from `0x0000` to `0x4000`. At the first, answer whether
    `0x0000` is the wide end. At each, type the visible target width and the distance in metres.
    Blank skips that point; at least two points are needed for a usable table.
-9. **Speed.** Times a ~60° absolute move at speed code 10 at wide and tele, for pan and for tilt.
-   This is labelled as send-to-completion, so it includes acceleration and command latency.
-10. **Latency and accuracy.** Polls position every 10 ms after a small move for command-to-motion
-    (a lower bound), then commands five positions around home and records the worst count error.
+9. **Speed.** Times an absolute move of at least 20° at speed code 10 at wide and tele, for pan and
+   for tilt, reading the position before and after. It is labelled as send-to-completion, so it
+   includes acceleration and command latency. A move shorter than 20° or 300 ms is discarded rather
+   than reported: over a few dozen counts the command delay, not the servo, sets the number.
+10. **Latency and accuracy.** Polls position every 10 ms after a small move and records a
+    command-to-motion **lower bound** in `positionPollLowerBoundMs` (never in `commandToMotion`),
+    then commands five positions around home and records the worst count error.
 
 The tool writes `calibration/cameras.json` after each successful camera and leaves every other
 entry untouched. `measuredAt` is refreshed. `status` becomes `calibrated` only when pan, tilt, zoom,
-speed and latency blocks are all populated; otherwise it is `partial`, which is honest.
+speed and accuracy blocks are all populated **and** an optical command-to-motion figure has been
+recorded; otherwise it is `partial`, which is honest. The tool cannot measure that delay — see step 10
+and §5.
 
 ### Range fallback (no protractor)
 
@@ -109,8 +118,13 @@ For each camera, keep the tool's console output alongside the JSON diff:
 - home pan/tilt/zoom counts;
 - the nine pan angles, nine tilt angles, and the residuals;
 - the nine zoom widths/distances and the resulting HFOV points;
-- wide/tele speed and the command-to-motion latency;
+- wide/tele speed and the position-poll lower bound, clearly not the optical latency;
 - firmware version and any command the camera rejected (`90 60 02` / `90 60 03` etc.).
+
+Then run the optical command-to-motion check from `docs/research/birddog-x4-visca.md` §7.1B (laser
+pointer, LED, phone at 240 fps) and type that one number into `latencyMs.commandToMotion` by hand,
+with `latencyMs.commandToMotionMethod` saying it was the optical method. That is the only way the
+field is ever filled; the tool leaves it null.
 
 If a camera fails, copy the whole `FAILED …` block, including the ICMP/TCP/VISCA evidence, into the
 ticket. That is the finding.
@@ -136,7 +150,9 @@ At startup the app reads `calibration/cameras.json` and, for each camera:
 
 - **Uncalibrated** (`countsPerDegree` null, or `hfovDegrees` empty): Follow is unavailable and the UI
   says the camera needs calibration. Never substitute `referenceDefaults`; they are vendor
-  reference numbers, not this camera's geometry.
+  reference numbers, not this camera's geometry. **Placeholders are for layout only**: an overlay or
+  mock may draw with them to look right, but any path that drives a camera refuses while a measured
+  field is null and says which field is missing.
 - **Angle to counts:** `counts = angleDegrees × pan.countsPerDegree` (same for tilt), added to the
   current position in the camera's `mount.positionSpace`. The sign of tilt comes from
   `mount.inverted`.
@@ -144,8 +160,10 @@ At startup the app reads `calibration/cameras.json` and, for each camera:
   `f_px = (previewWidthPx / 2) / tan(hfov / 2)` and
   `angle = atan((x − width/2) / f_px)`. Use the full `atan`, not a linear pixel factor: the gain
   changes by about 19× across the zoom range.
-- **Speed and latency:** use the measured wide/tele speed to cap angular velocity, and
-  `latencyMs.commandToMotion` plus the preview latency when predicting the person's position.
+- **Speed and latency:** use the measured wide/tele speed to cap angular velocity, and predict with
+  the preview latency plus `latencyMs.commandToMotion` when an optical figure exists.
+  `positionPollLowerBoundMs` is **not** that figure: it is a poll-resolution lower bound and must not
+  be added to the prediction as if it were the camera's delay.
 - **Maki:** `fixed: true`; it has no Follow and is used as the fixed wide reference.
 
 Do not copy the reference app's PTZOptics constants (14.4 counts/degree, 58° wide, 20×). This
@@ -156,6 +174,8 @@ camera is not that camera.
 - [ ] `dotnet test` still passes.
 - [ ] `git diff calibration/cameras.json` shows measured numbers only for cameras that answered,
       and `referenceDefaults` is unchanged.
+- [ ] `commandToMotion` is either the optically measured figure you typed in, or null — never the
+      position-poll lower bound.
 - [ ] Every unmeasured camera still has `null` fields and `status: "uncalibrated"`.
 - [ ] Commit the calibration with the firmware versions and any failed-camera finding noted in the
       commit body.

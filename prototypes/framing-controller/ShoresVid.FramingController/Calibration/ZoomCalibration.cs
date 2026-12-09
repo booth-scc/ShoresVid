@@ -11,6 +11,12 @@ public sealed record HfovSample(double Position, double Hfov);
 /// </summary>
 public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSample> HfovDegrees)
 {
+    /// <summary>Resting zoom position at the start of the calibration run; null when not recorded.</summary>
+    public int? HomePosition { get; init; }
+
+    /// <summary>"low" or "high": which end of 0..max is wide, once observed.</summary>
+    public string? WideEnd { get; init; }
+
     public double HfovAt(double position)
     {
         if (HfovDegrees.Count == 0)

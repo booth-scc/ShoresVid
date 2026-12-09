@@ -23,9 +23,28 @@ public class FramingControllerLostTests
             Assert.Equal(0, command.PanRateDegreesPerSecond);
             Assert.Equal(0, command.TiltRateDegreesPerSecond);
             Assert.Equal(0, command.ZoomPositionsPerSecond);
-            Assert.Null(command.Visca);
             Assert.Equal(held, controller.Pose);
         }
+    }
+
+    [Fact]
+    public void A_lost_target_stops_the_camera_instead_of_leaving_the_last_velocity_running()
+    {
+        var controller = new FramingController(TestCamera.Rule(), TestCamera.Setup(), CameraPose.Origin);
+
+        // Get the camera genuinely moving first, so the stop is observable.
+        FramingCommand? moving = null;
+        for (var i = 0; i < 10; i++)
+            moving = controller.Step(TestCamera.Standing(320 + 6.0 * i), TimeSpan.FromSeconds(i * 0.1));
+
+        Assert.NotNull(moving);
+        Assert.False(moving!.Visca.IsStop);
+
+        var lost = controller.Step(null, TimeSpan.FromSeconds(1.0));
+
+        Assert.True(lost.Lost);
+        Assert.Equal("81 01 06 01 03 03 03 03 FF", lost.Visca.ToHex());
+        Assert.Equal("81 01 04 07 03 FF", lost.ViscaZoom.ToHex());
     }
 
     [Fact]

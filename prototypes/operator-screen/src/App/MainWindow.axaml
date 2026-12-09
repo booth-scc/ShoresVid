@@ -144,7 +144,7 @@
                             <TextBlock Text="LIVE" FontSize="46" FontWeight="Black" Foreground="#FFFFFF"
                                        VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="ON AIR — the congregation and the stream see this"
+                                <TextBlock Text="LIVE — the congregation and the stream see this"
                                            FontSize="15" FontWeight="Bold" Foreground="#FFEBEE" />
                                 <TextBlock Text="{Binding Screen.Live.Name}" FontSize="24" FontWeight="Bold" />
                             </StackPanel>
@@ -158,7 +158,7 @@
                             <TextBlock Text="Picture unavailable — camera offline"
                                        FontSize="22" FontWeight="Bold" Foreground="#EF9A9A"
                                        HorizontalAlignment="Center" />
-                            <TextBlock Text="This bright red frame is LIVE. Nothing else on screen is on air."
+                            <TextBlock Text="This bright red frame is LIVE. Nothing else on screen is Live."
                                        FontSize="13" Foreground="#BCAAA4" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
@@ -174,7 +174,7 @@
                             <TextBlock Text="NEXT" FontSize="30" FontWeight="Bold" Foreground="#FFFFFF"
                                        VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="NOT ON AIR — goes Live only when you press CUT"
+                                <TextBlock Text="NOT LIVE — goes Live only when you press CUT"
                                            FontSize="13" FontWeight="Bold" Foreground="#E3F2FD"
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding Screen.Next.Name}" FontSize="20" FontWeight="Bold" />
@@ -197,7 +197,7 @@
         </Grid>
 
         <!-- Camera tiles -->
-        <ItemsControl Grid.Row="2" ItemsSource="{Binding Screen.Cameras}" Height="206">
+        <ItemsControl Grid.Row="2" ItemsSource="{Binding Screen.Sources}" Height="206">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <UniformGrid Columns="4" />
@@ -229,7 +229,7 @@
                                     BorderThickness="1" CornerRadius="6">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                             Spacing="2">
-                                    <TextBlock Text="◉ CAMERA OFFLINE" FontSize="13" FontWeight="Bold"
+                                    <TextBlock Text="◉ PICTURE UNAVAILABLE" FontSize="13" FontWeight="Bold"
                                                Foreground="#FF8A80" HorizontalAlignment="Center" />
                                     <TextBlock Text="No NDI preview available today" FontSize="10"
                                                Foreground="#77828F" HorizontalAlignment="Center" />
@@ -269,7 +269,7 @@
                             Background="#4A1010" BorderBrush="#FF1744" BorderThickness="2"
                             CornerRadius="6" Padding="10">
                         <TextBlock FontWeight="Bold" Foreground="#FF8A80" TextWrapping="Wrap"
-                                   Text="⚠ ON AIR — you are moving the camera on Live. The congregation sees every press." />
+                                   Text="⚠ LIVE — you are moving the camera on Live. The congregation sees every press." />
                     </Border>
 
                     <Grid Grid.Row="2" ColumnDefinitions="Auto,240,*" ColumnSpacing="24">
@@ -309,7 +309,7 @@
                         <StackPanel Grid.Column="2" Spacing="8" IsVisible="{Binding Screen.ControlledCanMove}">
                             <TextBlock Text="SHOTS — press to recall on this camera" FontSize="12"
                                        FontWeight="Bold" Foreground="#B0BEC5" />
-                            <ItemsControl ItemsSource="{Binding Screen.Controlled.Shots}">
+                            <ItemsControl ItemsSource="{Binding Screen.ControlledShots}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel />
@@ -330,10 +330,10 @@
                                 Background="#101820" BorderBrush="#37474F" BorderThickness="1"
                                 CornerRadius="8" Padding="18">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="FIXED CAMERA — no movement controls" FontSize="20"
+                                <TextBlock Text="FIXED SOURCE — no movement controls" FontSize="20"
                                            FontWeight="Bold" Foreground="#B0BEC5" />
                                 <TextBlock FontSize="14" Foreground="#90A4AE" TextWrapping="Wrap"
-                                           Text="The Maki is a box camera on the back wall. It has no pan, tilt or zoom, so there are no arrows and no shots. It can still be staged on Next and cut to Live." />
+                                           Text="The Maki is a box camera on the back wall. It is not a Camera: it has no pan, tilt or zoom, so there are no arrows and no shots. It can still be staged on Next and cut to Live." />
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -346,7 +346,7 @@
                     <TextBlock Grid.Row="1" FontSize="11" Foreground="#8A94A3" TextWrapping="Wrap"
                                Text="Follow belongs to its camera: it runs only while that camera is Next or Live, and carries on when that camera goes Live. A Follow that is left behind stops by itself. The Maki never follows." />
 
-                    <ItemsControl Grid.Row="2" ItemsSource="{Binding Screen.Cameras}" Margin="0,4,0,0">
+                    <ItemsControl Grid.Row="2" ItemsSource="{Binding Screen.Sources}" Margin="0,4,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid ColumnDefinitions="140,*,Auto" Margin="0,5">
@@ -359,7 +359,7 @@
                                         </Border>
                                         <TextBlock Text="fixed — never follows" FontSize="11"
                                                    Foreground="#78838F" VerticalAlignment="Center"
-                                                   IsVisible="{Binding IsFixedCamera}" />
+                                                   IsVisible="{Binding IsFixedSource}" />
                                         <TextBlock Text="not following" FontSize="11"
                                                    Foreground="#5A6572" VerticalAlignment="Center"
                                                    IsVisible="{Binding ShowsNotFollowing}" />
@@ -406,7 +406,7 @@
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                 Click="OnConfirmClick" />
                     </Grid>
-                    <TextBlock Text="Cancel leaves the camera and the picture on air exactly as they are."
+                    <TextBlock Text="Cancel leaves the camera and the Live picture exactly as they are."
                                FontSize="12" Foreground="#8A94A3" HorizontalAlignment="Center" />
                 </StackPanel>
             </Border>

@@ -20,7 +20,8 @@ public class FramingControllerLimitsTests
 
         Assert.Equal(10, command!.PanDegrees, 9);
         Assert.Equal(0, command.PanRateDegreesPerSecond);
-        Assert.Null(command.Visca);
+        Assert.True(command.Visca.IsStop);
+        Assert.Equal("81 01 06 01 03 03 03 03 FF", command.Visca.ToHex());
     }
 
     [Fact]

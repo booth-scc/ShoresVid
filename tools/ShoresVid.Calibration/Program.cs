@@ -13,7 +13,7 @@ internal static class Cli
           ShoresVid.Calibration [options]
 
         Options:
-          --dry-run                  Print the exact packets the run would send. Sends nothing.
+          --dry-run                  Print the packet plan a live run would send. Sends nothing.
           --init                     Write the skeleton calibration file and exit.
           --camera <id[,id]>         Cameras to run (cam-1, cam-2s, cam-3, cam-4). Default: all X4s.
           --out <path>               Output file. Default: calibration/cameras.json at the repo root.
@@ -71,10 +71,11 @@ internal static class Cli
         {
             Console.WriteLine($"Dry run: no packets are sent. Output would be {outputPath}.");
             Console.WriteLine();
+            var assumptions = CalibrationPlan.DefaultAssumptions with { Space = options.Space };
             foreach (var camera in selected)
             {
-                var plan = CalibrationPlan.Build(camera, options.Space);
-                Console.WriteLine(DryRunWriter.Render(camera, plan, options.Space));
+                var plan = CalibrationPlan.BuildFull(camera, assumptions);
+                Console.WriteLine(DryRunWriter.Render(camera, plan, assumptions));
             }
 
             return 0;

@@ -10,6 +10,11 @@ treat an uncalibrated camera as unusable for Follow and say so, rather than sile
 reference defaults. Vendor/documented numbers live under `referenceDefaults` and are labelled as
 defaults.
 
+**Two hand-maintained copies.** `tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs` and
+`prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` each
+deserialize this file; that duplication is deliberate for throwaway prototypes, and both must be
+changed together — a test in each direction parses the committed file.
+
 ## Units
 
 | Unit | Meaning |
@@ -52,7 +57,7 @@ measurement, not an assumption: the research note records that both hypotheses f
 | `model` | string | — | `BirdDog X4 Ultra` or `Maki Ultra`. |
 | `ip` | string | — | Static address on `192.168.10.0/24`. |
 | `fixed` | boolean | — | True only for the Maki. A fixed camera has no pan/tilt/zoom to calibrate and is never a follower. |
-| `status` | string | — | `uncalibrated`, `partial`, `calibrated`, or `fixed`. |
+| `status` | string | — | `uncalibrated`, `partial`, `calibrated`, or `fixed`. `calibrated` requires every block populated **and** an optical `latencyMs.commandToMotion`, which the tool cannot produce, so a tool-only run leaves `partial`. |
 | `notes` | string \| null | — | Human context (mount location, findings). |
 | `mount.position` | string \| null | — | Where the camera sits, e.g. "back left". Recorded by the operator. |
 | `mount.inverted` | boolean \| null | — | True if the head is mounted upside down (Auto Inversion / tilt sign). |
@@ -68,11 +73,12 @@ measurement, not an assumption: the research note records that both hypotheses f
 | `zoom.hfovDegrees` | array of `{ position, hfov }` | counts, ° | The measured 9-point (or partial) zoom → horizontal angle-of-view table. Empty until measured. |
 | `zoom.homePosition` | integer \| null | counts | Resting zoom position at the start of the run. |
 | `zoom.wideEnd` | string \| null | — | `"low"` or `"high"`: which end of 0..max is wide. The vendor docs do not say, so it is observed. |
-| `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end. |
+| `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end, measured over at least 20° of travel. |
 | `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
 | `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
 | `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |
-| `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. |
+| `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. **Null unless an optical measurement exists** (LED + 240 fps phone, research §7.1B). The tool never fills it; position polling cannot see the servo. |
+| `latencyMs.positionPollLowerBoundMs` | number \| null | ms | A *lower bound* on command-to-motion from polling the position inquiry. Separate on purpose: it is not the latency, and Follow must not treat it as one. |
 | `latencyMs.absolutePositionAccuracyCounts` | number \| null | counts | Worst absolute error after a commanded position. |
 
 ### Provenance fields (extra, not the contract)
@@ -84,10 +90,10 @@ These describe how a number was obtained and are safe for the app to ignore:
 | `pan.derivation` / `tilt.derivation` | `operator-protractor least-squares fit` or `mechanical-range: … linearity assumed`. |
 | `pan.maxResidualDegrees` / `tilt.maxResidualDegrees` | Worst residual of the operator fit (null in range mode). |
 | `pan.samples` / `tilt.samples` | Number of usable sweep points. |
-| `speed.method` | How °/s was measured. The tool times a ~60° absolute move at speed code 10 from send to completion; that includes acceleration and command latency. |
+| `speed.method` | How °/s was measured. The tool times an absolute move of at least 20° at speed code 10 from send to completion, reads the position either side, and that includes acceleration and command latency. |
 | `speed.speedCode` | Speed code used for the measurement (10). |
-| `latencyMs.commandToMotionMethod` | `position polling: …` — the figure is a lower bound with resolution = poll interval + inquiry round trip. |
-| `latencyMs.positionPollIntervalMs` | Poll interval used (10 ms). |
+| `latencyMs.commandToMotionMethod` | Why `commandToMotion` is null and what the poll figure is, e.g. `NOT a command-to-motion measurement. …`. |
+| `latencyMs.positionPollIntervalMs` | Poll interval used for the lower bound (10 ms). |
 | `latencyMs.commandToAck` | Reserved; null today. |
 | `latencyMs.absolutePositionAccuracyMeanCounts` | Mean absolute error across the accuracy moves. |
 | `latencyMs.absolutePositionAccuracySamples` | Number of accuracy moves (5). |
@@ -105,12 +111,17 @@ These describe how a number was obtained and are safe for the app to ignore:
 - **HFOV:** tape a target of measured width `W` at measured distance `D`; the tool computes
   `2·atan(W / (2D))`. Store the read-back zoom position with each point. Interpolate the table and
   `f_px = (W_px/2) / tan(hfov/2)` in the app; do not assume 60° or 3.5°.
-- **Speed:** `Δangle / elapsed`, with `Δangle = Δcounts / countsPerDegree`. The elapsed interval is
-  send-to-completion, so it includes acceleration and command latency; that is stated in
-  `speed.method`.
-- **Command-to-motion:** send a small absolute move without waiting for completion, then poll
-  pan/tilt every 10 ms until the read-back changes. This is an honest lower bound, not an optical
-  measurement; the optical method (LED + 240 fps phone) remains in the research runbook.
+- **Speed:** `Δangle / elapsed`, with `Δangle = Δcounts / countsPerDegree`. The move must be at least
+  20° of travel and at least 300 ms: a ~30-count move is dominated by the command delay and the
+  acceleration ramp, so it measures latency rather than speed. Shorter moves are discarded and the
+  field stays null. The elapsed interval is send-to-completion, so it still includes acceleration
+  and command latency; that is stated in `speed.method`.
+- **Command-to-motion:** the tool cannot measure this. It polls pan/tilt every 10 ms after a small
+  absolute move and records the first read-back difference in `latencyMs.positionPollLowerBoundMs`,
+  with the resolution (poll interval + inquiry round trip) written into
+  `latencyMs.commandToMotionMethod`. `latencyMs.commandToMotion` stays **null** until someone runs
+  the optical method (LED in frame + 240 fps phone, research §7.1B) and types the result in. That
+  is also why a tool-only run leaves `status: "partial"`: `calibrated` requires the optical figure.
 - **Absolute-position accuracy:** command five positions around home, read back each, and record the
   worst absolute difference in counts.
 

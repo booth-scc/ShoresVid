@@ -13,7 +13,9 @@ internal static class TestCamera
         double panMinDegrees = -170,
         double panMaxDegrees = 170,
         double tiltMinDegrees = -30,
-        double tiltMaxDegrees = 90)
+        double tiltMaxDegrees = 90,
+        bool inverted = false,
+        TimeSpan? commandToMotion = null)
     {
         var reference = CalibrationSet.ReferenceCamera;
         var pan = reference.Pan with
@@ -26,7 +28,13 @@ internal static class TestCamera
             MinCounts = tiltMinDegrees * reference.Tilt.CountsPerDegree,
             MaxCounts = tiltMaxDegrees * reference.Tilt.CountsPerDegree,
         };
-        return CameraSetup.FromCalibration(reference with { Pan = pan, Tilt = tilt });
+        return CameraSetup.FromCalibration(reference with
+        {
+            Pan = pan,
+            Tilt = tilt,
+            Mount = reference.Mount with { Inverted = inverted },
+            Latency = new LatencyCalibration(commandToMotion, 0),
+        });
     }
 
     /// <summary>
@@ -44,7 +52,7 @@ internal static class TestCamera
 
     public static ControllerOptions Options(TimeSpan? predictionHorizon = null) => new()
     {
-        PredictionHorizon = predictionHorizon ?? TimeSpan.FromMilliseconds(110),
+        PredictionHorizon = predictionHorizon,
     };
 
     /// <summary>A standing adult at 10 m: ~100 px tall and ~35 px wide on the 640x360 proxy.</summary>
@@ -70,7 +78,11 @@ public class FramingControllerDeadZoneTests
             Assert.False(command.Lost);
             Assert.Equal(0, command.PanRateDegreesPerSecond);
             Assert.Equal(0, command.TiltRateDegreesPerSecond);
-            Assert.Null(command.Visca);
+
+            // No motion still means sending the stop: silence leaves the camera moving.
+            Assert.True(command.Visca.IsStop);
+            Assert.Equal("81 01 06 01 03 03 03 03 FF", command.Visca.ToHex());
+            Assert.True(command.ViscaZoom.IsStop);
         }
 
         Assert.Equal(initialPan, controller.Pose.PanDegrees);

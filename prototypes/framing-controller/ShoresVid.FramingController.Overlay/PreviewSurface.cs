@@ -37,6 +37,7 @@ public sealed class PreviewSurface : Control
     private FramingCommand? _command;
     private TargetObservation? _observation;
     private FramingRule _rule = FramingRule.Default;
+    private TimeSpan _predictionHorizon = ControllerOptions.DefaultPredictionHorizon;
 
     public void SetFrame(PreviewFrame frame)
     {
@@ -70,11 +71,16 @@ public sealed class PreviewSurface : Control
         InvalidateVisual();
     }
 
-    public void SetFraming(FramingRule rule, FramingCommand? command, TargetObservation? observation)
+    public void SetFraming(
+        FramingRule rule,
+        FramingCommand? command,
+        TargetObservation? observation,
+        TimeSpan predictionHorizon)
     {
         _rule = rule;
         _command = command;
         _observation = observation;
+        _predictionHorizon = predictionHorizon;
         InvalidateVisual();
     }
 
@@ -151,13 +157,17 @@ public sealed class PreviewSurface : Control
                 R(_observation.CentreX - boxWidth / 2, _observation.TopY, boxWidth, _observation.Height));
         }
 
-        // Predicted point: where the latency compensation says the person will be.
+        // Predicted point: where the latency compensation says the person will be. The label prints
+        // the horizon actually in use, which may be the camera's measured figure or the labelled
+        // budget estimate — never a hard-coded "+110 ms".
         if (_command is not null && !_command.Lost)
         {
             var predicted = P(_command.PredictedCentreX, _command.PredictedEyeLineY);
             context.DrawLine(PredictedPen, predicted + new Vector(-6, -6), predicted + new Vector(6, 6));
             context.DrawLine(PredictedPen, predicted + new Vector(-6, 6), predicted + new Vector(6, -6));
-            DrawText(context, predicted + new Vector(9, -14), "+110 ms", PredictedPen.Brush!);
+            DrawText(context, predicted + new Vector(9, -14),
+                string.Create(CultureInfo.InvariantCulture, $"+{_predictionHorizon.TotalMilliseconds:0} ms"),
+                PredictedPen.Brush!);
         }
 
         if (_command?.Lost == true)

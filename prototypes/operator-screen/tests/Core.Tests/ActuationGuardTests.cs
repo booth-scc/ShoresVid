@@ -66,4 +66,30 @@ public class ActuationGuardTests
         Assert.Null(screen.PendingPrompt);
         Assert.Equal(before.PanDegrees + 2.0, onNext.Position.PanDegrees);
     }
+
+    [Fact]
+    public void Clicking_the_Live_tile_promises_only_the_controls_and_says_nothing_moves_yet()
+    {
+        var screen = OperatorScreen.CreateDefault();
+        var onLive = screen.Camera("Cam-1");
+
+        var outcome = screen.Stage(onLive);
+
+        Assert.Equal(CommandOutcome.NeedsConfirmation, outcome);
+        var prompt = Assert.IsType<ActuationPrompt>(screen.PendingPrompt);
+
+        // The tile click arms the controls; it does not move anything by itself.
+        Assert.Contains("take the controls", prompt.ActionText);
+        Assert.Contains("Cam-1", prompt.Detail);
+        Assert.Contains("Nothing moves until", prompt.Detail);
+        Assert.Contains("Live picture will move", prompt.Detail);
+        Assert.DoesNotContain("on air", prompt.Detail, StringComparison.OrdinalIgnoreCase);
+
+        var before = onLive.Position;
+        screen.Confirm();
+
+        Assert.Same(onLive, screen.Controlled);
+        Assert.True(screen.ControlsMoveLiveCamera);
+        Assert.Equal(before, onLive.Position);
+    }
 }

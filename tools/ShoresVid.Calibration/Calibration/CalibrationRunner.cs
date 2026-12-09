@@ -29,6 +29,12 @@ public sealed record RunOptions(
     public TimeSpan MoveTimeout { get; init; } = TimeSpan.FromSeconds(12);
 
     public bool ProbeNetwork { get; init; } = true;
+
+    /// <summary>
+    /// Overrides the UDP transport. Tests pass an in-process simulated camera so no socket is opened;
+    /// production leaves it null and gets <see cref="UdpViscaTransport"/>.
+    /// </summary>
+    public Func<string, IViscaTransport>? TransportFactory { get; init; }
 }
 
 public sealed record RunSummary(
@@ -40,12 +46,20 @@ public sealed record RunSummary(
 /// <summary>
 /// Runs the measurement session against powered cameras. Every failure is reported with the
 /// evidence behind it (ICMP, TCP 8080, VISCA) and nothing is written for that camera.
+///
+/// The pan/tilt/zoom datagrams come from <see cref="CalibrationPlan"/> — the same list
+/// <c>--dry-run</c> prints — so the reviewed packets and the sent packets cannot diverge. Only the
+/// speed, latency and accuracy moves are derived after the fit, because their targets depend on
+/// counts/degree.
 /// </summary>
 public sealed class CalibrationRunner
 {
     private const double PanMechanicalSpanDegrees = 340;
     private const double TiltMechanicalSpanDegrees = 120;
     private const int SpeedCode = 10;
+
+    /// <summary>Poll interval for the command-to-motion lower bound. Not an optical measurement.</summary>
+    private const int PollIntervalMs = 10;
 
     private readonly TextWriter _out;
     private readonly TextWriter _error;
@@ -120,7 +134,8 @@ public sealed class CalibrationRunner
             _out.WriteLine($"   firmware: {probe.FirmwareVersion}");
         }
 
-        using var transport = new UdpViscaTransport(spec.Ip);
+        using var transport = options.TransportFactory?.Invoke(spec.Ip)
+                              ?? new UdpViscaTransport(spec.Ip);
         using var session = new ViscaSession(
             spec.Ip,
             transport,
@@ -144,9 +159,16 @@ public sealed class CalibrationRunner
         RunOptions options,
         CancellationToken cancellationToken)
     {
+        var space = options.Space;
+        var preludeResults = await RunPlanAsync(
+                session, CalibrationPlan.Prelude(spec, space), options, cancellationToken)
+            .ConfigureAwait(false);
+
         _out.WriteLine("   reading the resting position");
-        var home = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-        var homeZoom = await session.ReadZoomAsync(cancellationToken).ConfigureAwait(false);
+        var homePan = preludeResults[0].Pan ?? 0;
+        var homeTilt = preludeResults[0].Tilt ?? 0;
+        var homeZoom = preludeResults[1].Zoom ?? 0;
+        _out.WriteLine($"   home pan/tilt 0x{homePan:X4}/0x{homeTilt:X4}, zoom 0x{homeZoom:X4}");
 
         var camera = new CameraCalibration
         {
@@ -159,8 +181,9 @@ public sealed class CalibrationRunner
                 .FirstOrDefault(c => c.Id == spec.Id)?.Notes,
             Mount = new MountCalibration
             {
-                HomePanCounts = home.PanCounts,
-                HomeTiltCounts = home.TiltCounts,
+                HomePanCounts = ToCounts(homePan, space),
+                HomeTiltCounts = ToCounts(homeTilt, space),
+                PositionSpace = space.ToString().ToLowerInvariant(),
             },
             Zoom = new ZoomCalibration
             {
@@ -168,52 +191,52 @@ public sealed class CalibrationRunner
                 MaxPosition = null,
                 HfovDegrees = [],
             },
+            Pan = new AxisCalibration(),
+            Tilt = new AxisCalibration(),
+            Speed = new SpeedCalibration
+            {
+                Method =
+                    $"absolute move of at least {CalibrationMath.MinimumSpeedTravelDegrees:0} deg at " +
+                    $"speed code {SpeedCode}, timed send-to-completion with the position read back " +
+                    "before and after; includes acceleration and command latency",
+                SpeedCode = SpeedCode,
+            },
             ReferenceDefaults = new ReferenceDefaults(),
         };
 
-        _out.WriteLine(
-            $"   home pan/tilt 0x{home.PanCounts:X4}/0x{home.TiltCounts:X4}, zoom 0x{homeZoom:X4}");
-
         ReadMount(camera, options);
 
-        var space = await DeterminePositionSpaceAsync(session, options, cancellationToken).ConfigureAwait(false);
-        camera.Mount.PositionSpace = space.ToString().ToLowerInvariant();
+        space = SettlePositionSpace(options, preludeResults);
         _out.WriteLine($"   position space: {space.ToString().ToLowerInvariant()}");
+        camera.Mount.HomePanCounts = ToCounts(homePan, space);
+        camera.Mount.HomeTiltCounts = ToCounts(homeTilt, space);
+        camera.Mount.PositionSpace = space.ToString().ToLowerInvariant();
 
-        var extremes = await ProbeExtremesAsync(session, space, options, cancellationToken).ConfigureAwait(false);
+        var endStopResults = await RunPlanAsync(
+                session, CalibrationPlan.EndStopProbe(spec, space), options, cancellationToken)
+            .ConfigureAwait(false);
+
+        var panRange = RangeFrom(endStopResults, "pan", space);
+        var tiltRange = RangeFrom(endStopResults, "tilt", space);
         _out.WriteLine(
-            $"   visited pan {extremes.Pan.Min}-{extremes.Pan.Max}, tilt {extremes.Tilt.Min}-{extremes.Tilt.Max}");
+            $"   visited pan {panRange.Min}-{panRange.Max}, tilt {tiltRange.Min}-{tiltRange.Max}");
 
-        camera.Pan = await MeasureAxisAsync(
-            session,
-            "pan",
-            space,
-            extremes.Pan,
-            PanMechanicalSpanDegrees,
-            options,
-            cancellationToken).ConfigureAwait(false);
-        camera.Tilt = await MeasureAxisAsync(
-            session,
-            "tilt",
-            space,
-            extremes.Tilt,
-            TiltMechanicalSpanDegrees,
-            options,
-            cancellationToken).ConfigureAwait(false);
+        var assumptions = new SweepAssumptions(space, panRange, tiltRange);
+        var plan = CalibrationPlan.Build(spec, assumptions);
+        await RunSweepsAsync(session, camera, plan, panRange, tiltRange, space, options, cancellationToken)
+            .ConfigureAwait(false);
 
         _out.WriteLine(
             $"   pan {camera.Pan.CountsPerDegree:0.###} counts/deg (linear {camera.Pan.LinearAtExtremes}); " +
             $"tilt {camera.Tilt.CountsPerDegree:0.###} counts/deg (linear {camera.Tilt.LinearAtExtremes})");
 
-        await MeasureZoomAsync(session, camera, options, cancellationToken).ConfigureAwait(false);
-
         if (camera.Pan.CountsPerDegree is > 0 && camera.Tilt.CountsPerDegree is > 0)
         {
-            await MeasureSpeedAsync(session, camera, space, extremes, options, cancellationToken)
+            await MeasureSpeedAsync(session, camera, space, panRange, tiltRange, options, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        await MeasureLatencyAndAccuracyAsync(session, camera, space, extremes, options, cancellationToken)
+        await MeasureLatencyAndAccuracyAsync(session, camera, space, panRange, options, cancellationToken)
             .ConfigureAwait(false);
 
         camera.Status = IsComplete(camera) ? "calibrated" : "partial";
@@ -221,150 +244,237 @@ public sealed class CalibrationRunner
         return camera;
     }
 
-    private void ReadMount(CameraCalibration camera, RunOptions options)
-    {
-        if (!options.Interactive)
-        {
-            return;
-        }
-
-        camera.Mount.Position = Ask("Mount position (free text, e.g. back left):");
-        camera.Mount.Inverted = AskBool("Is the camera mounted upside down? (y/n):");
-    }
-
-    private async Task<PositionSpace> DeterminePositionSpaceAsync(
+    /// <summary>Executes exactly the datagrams the plan names, one per step, collecting read-backs.</summary>
+    private async Task<List<StepResult>> RunPlanAsync(
         ViscaSession session,
+        IReadOnlyList<PlanStep> plan,
         RunOptions options,
         CancellationToken cancellationToken)
     {
-        await MoveRawAsync(session, 0x0000, 0x0000, options, cancellationToken).ConfigureAwait(false);
-        var atZero = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<StepResult>(plan.Count);
+        foreach (var step in plan)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results.Add(await ExecuteStepAsync(session, step, options, cancellationToken).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    private async Task<StepResult> ExecuteStepAsync(
+        ViscaSession session,
+        PlanStep step,
+        RunOptions options,
+        CancellationToken cancellationToken)
+    {
+        switch (step)
+        {
+            case PlanStep.Inquiry { Kind: PlanInquiry.PanTiltPosition }:
+                var panTilt = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
+                return new StepResult(step, panTilt.PanCounts, panTilt.TiltCounts, null);
+
+            case PlanStep.Inquiry { Kind: PlanInquiry.ZoomPosition }:
+                var zoom = await session.ReadZoomAsync(cancellationToken).ConfigureAwait(false);
+                return new StepResult(step, null, null, zoom);
+
+            case PlanStep.Move move:
+                await MoveAsync(session, move, options, cancellationToken).ConfigureAwait(false);
+                return new StepResult(step, null, null, null);
+
+            case PlanStep.Zoom zoomMove:
+                await MoveZoomAsync(session, zoomMove.Position, options, cancellationToken)
+                    .ConfigureAwait(false);
+                return new StepResult(step, null, null, null);
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(step), step, "Unknown plan step.");
+        }
+    }
+
+    private PositionSpace SettlePositionSpace(RunOptions options, IReadOnlyList<StepResult> prelude)
+    {
+        var atZero = prelude[3];
+        var atHalf = prelude[5];
         _out.WriteLine(
-            $"   after 0x0000/0x0000: pan 0x{atZero.PanCounts:X4}, tilt 0x{atZero.TiltCounts:X4}");
+            $"   after 0x0000/0x0000: pan 0x{(atZero.Pan ?? 0):X4}, tilt 0x{(atZero.Tilt ?? 0):X4}");
+        _out.WriteLine(
+            $"   after 0x8000/0x8000: pan 0x{(atHalf.Pan ?? 0):X4}, tilt 0x{(atHalf.Tilt ?? 0):X4}");
 
         if (!options.Interactive)
         {
             return options.Space;
         }
 
-        var centre = AskBool(
-            "Is the head now at the mechanical centre (not an end stop)? (y/n):");
-        var space = centre is true ? PositionSpace.Signed : options.Space;
-        if (centre is null)
+        var atCentre = AskBool(
+            "Did the 0x0000/0x0000 move put the head at the mechanical centre (not an end stop)? (y/n):");
+        if (atCentre is null)
         {
             _out.WriteLine($"   no answer; keeping the configured {options.Space} space.");
-            space = options.Space;
+            return options.Space;
         }
 
-        await MoveRawAsync(session, 0x8000, 0x8000, options, cancellationToken).ConfigureAwait(false);
-        var atHalf = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-        _out.WriteLine(
-            $"   after 0x8000/0x8000: pan 0x{atHalf.PanCounts:X4}, tilt 0x{atHalf.TiltCounts:X4}");
-        return space;
+        // "Yes, zero is the centre" means signed counts; "no" means 0x8000 is the centre.
+        return atCentre.Value ? PositionSpace.Signed : PositionSpace.Unsigned;
     }
 
-    private async Task<Extremes> ProbeExtremesAsync(
+    private async Task RunSweepsAsync(
         ViscaSession session,
+        CameraCalibration camera,
+        IReadOnlyList<PlanStep> plan,
+        AxisRange panRange,
+        AxisRange tiltRange,
         PositionSpace space,
         RunOptions options,
         CancellationToken cancellationToken)
     {
-        var low = space == PositionSpace.Signed ? 0x8001 : 0x0000;
-        var high = space == PositionSpace.Signed ? 0x7FFF : 0xFFFF;
-
-        await MoveRawAsync(session, low, low, options, cancellationToken).ConfigureAwait(false);
-        var atLow = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-
-        await MoveRawAsync(session, high, high, options, cancellationToken).ConfigureAwait(false);
-        var atHigh = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-
-        var mid = space == PositionSpace.Signed ? 0x0000 : 0x8000;
-        await MoveRawAsync(session, mid, mid, options, cancellationToken).ConfigureAwait(false);
-        var atMid = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-
-        return new Extremes(
-            AxisExtremes.From(atLow.PanCounts, atHigh.PanCounts, atMid.PanCounts, space),
-            AxisExtremes.From(atLow.TiltCounts, atHigh.TiltCounts, atMid.TiltCounts, space));
-    }
-
-    private async Task<AxisCalibration> MeasureAxisAsync(
-        ViscaSession session,
-        string axis,
-        PositionSpace space,
-        AxisExtremes extremes,
-        double mechanicalSpanDegrees,
-        RunOptions options,
-        CancellationToken cancellationToken)
-    {
-        var halfSpan = Math.Min(
-            Math.Abs(extremes.Mid - extremes.Min),
-            Math.Abs(extremes.Max - extremes.Mid)) * 0.8;
-        if (halfSpan < 100)
+        foreach (var (axis, range) in new[] { ("pan", panRange), ("tilt", tiltRange) })
         {
-            throw new ViscaFailure(
-                ViscaFailureKind.Measurement,
-                "camera",
-                $"The {axis} read-back span is too small to calibrate " +
-                $"({extremes.Min} to {extremes.Max} counts).");
-        }
-
-        var operatorSamples = new List<CountAngleSample>();
-        var readBacks = new List<int>();
-
-        for (var i = 0; i < CalibrationPlan.SweepPoints; i++)
-        {
-            var fraction = (i - (CalibrationPlan.SweepPoints - 1) / 2.0) /
-                           ((CalibrationPlan.SweepPoints - 1) / 2.0);
-            var target = extremes.Mid + (int)Math.Round(fraction * halfSpan);
-            var pan = axis == "pan" ? target : extremes.Mid;
-            var tilt = axis == "tilt" ? target : extremes.Mid;
-
-            await MoveRawAsync(
-                session,
-                unchecked((ushort)pan),
-                unchecked((ushort)tilt),
-                options,
-                cancellationToken).ConfigureAwait(false);
-            var read = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-            var counts = space == PositionSpace.Signed
-                ? (int)(axis == "pan" ? unchecked((short)read.PanCounts) : unchecked((short)read.TiltCounts))
-                : (int)(axis == "pan" ? read.PanCounts : read.TiltCounts);
-            readBacks.Add(counts);
-
-            _out.WriteLine(
-                $"   {axis} point {i + 1}/{CalibrationPlan.SweepPoints}: commanded {target}, " +
-                $"read back {counts}");
-
-            if (!options.Interactive)
+            if (range.SweepHalfSpan < 100)
             {
-                operatorSamples.Add(new CountAngleSample(fraction * mechanicalSpanDegrees / 2, counts));
+                throw new ViscaFailure(
+                    ViscaFailureKind.Measurement,
+                    "camera",
+                    $"The {axis} read-back span is too small to calibrate " +
+                    $"({range.Min} to {range.Max} counts).");
+            }
+        }
+
+        var panSamples = new List<CountAngleSample>();
+        var tiltSamples = new List<CountAngleSample>();
+        var panReadBacks = new List<int>();
+        var tiltReadBacks = new List<int>();
+        var hfovSamples = new List<HfovSample>();
+        var maxZoom = 0;
+        bool? lowIsWide = null;
+        var zoomPoint = 0;
+
+        foreach (var step in plan)
+        {
+            var result = await ExecuteStepAsync(session, step, options, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (step is PlanStep.Inquiry { Kind: PlanInquiry.ZoomPosition })
+            {
+                zoomPoint++;
+                var zoomRead = result.Zoom ?? 0;
+                maxZoom = Math.Max(maxZoom, zoomRead);
+                _out.WriteLine(
+                    $"   zoom point {zoomPoint}/{CalibrationPlan.SweepPoints}: read back 0x{zoomRead:X4}");
+
+                if (options.Interactive && lowIsWide is null)
+                {
+                    lowIsWide = AskBool("Is 0x0000 the wide end of the zoom? (y/n):");
+                }
+
+                if (options.Interactive)
+                {
+                    var width = AskDouble("Visible target width at this zoom, metres (blank to skip):");
+                    var distance = AskDouble("Distance from camera to the target, metres (blank to skip):");
+                    if (width is > 0 && distance is > 0)
+                    {
+                        hfovSamples.Add(new HfovSample
+                        {
+                            Position = zoomRead,
+                            Hfov = CalibrationMath.HorizontalFieldOfViewDegrees(width.Value, distance.Value),
+                        });
+                    }
+                }
+
                 continue;
             }
 
-            var angle = AskDouble(
-                $"Measured {axis} angle at this point in degrees (relative to home, blank to skip):");
-            if (angle is not null)
+            if (step is not PlanStep.Inquiry { Kind: PlanInquiry.PanTiltPosition })
             {
-                operatorSamples.Add(new CountAngleSample(angle.Value, counts));
+                continue;
+            }
+
+            if (step.Label.Contains("pan sweep point", StringComparison.Ordinal))
+            {
+                var counts = ToCounts(result.Pan ?? 0, space);
+                panReadBacks.Add(counts);
+                RecordAxisPoint("pan", panReadBacks.Count, counts, panSamples, PanMechanicalSpanDegrees, options);
+            }
+            else if (step.Label.Contains("tilt sweep point", StringComparison.Ordinal))
+            {
+                var counts = ToCounts(result.Tilt ?? 0, space);
+                tiltReadBacks.Add(counts);
+                RecordAxisPoint("tilt", tiltReadBacks.Count, counts, tiltSamples, TiltMechanicalSpanDegrees, options);
             }
         }
 
+        camera.Pan = BuildAxisCalibration(
+            "pan", panRange, panReadBacks, panSamples, PanMechanicalSpanDegrees, options);
+        camera.Tilt = BuildAxisCalibration(
+            "tilt", tiltRange, tiltReadBacks, tiltSamples, TiltMechanicalSpanDegrees, options);
+
+        camera.Zoom.HfovDegrees = hfovSamples.OrderBy(s => s.Position).ToList();
+        camera.Zoom.MaxPosition = maxZoom;
+
+        if (hfovSamples.Count >= 2)
+        {
+            var low = hfovSamples.MinBy(s => s.Position)!;
+            var high = hfovSamples.MaxBy(s => s.Position)!;
+            camera.Zoom.WideEnd = low.Hfov >= high.Hfov ? "low" : "high";
+            _out.WriteLine(
+                $"   HFOV: {low.Position} -> {low.Hfov:0.##} deg, " +
+                $"{high.Position} -> {high.Hfov:0.##} deg ({hfovSamples.Count} points)");
+        }
+        else if (lowIsWide is not null)
+        {
+            camera.Zoom.WideEnd = lowIsWide.Value ? "low" : "high";
+        }
+    }
+
+    private void RecordAxisPoint(
+        string axis,
+        int point,
+        int counts,
+        List<CountAngleSample> samples,
+        double mechanicalSpanDegrees,
+        RunOptions options)
+    {
+        var fraction = (point - 1 - (CalibrationPlan.SweepPoints - 1) / 2.0) /
+                       ((CalibrationPlan.SweepPoints - 1) / 2.0);
+        _out.WriteLine($"   {axis} point {point}/{CalibrationPlan.SweepPoints}: read back {counts}");
+
+        if (!options.Interactive)
+        {
+            samples.Add(new CountAngleSample(fraction * mechanicalSpanDegrees / 2, counts));
+            return;
+        }
+
+        var angle = AskDouble(
+            $"Measured {axis} angle at this point in degrees (relative to home, blank to skip):");
+        if (angle is not null)
+        {
+            samples.Add(new CountAngleSample(angle.Value, counts));
+        }
+    }
+
+    private AxisCalibration BuildAxisCalibration(
+        string axis,
+        AxisRange range,
+        List<int> readBacks,
+        List<CountAngleSample> samples,
+        double mechanicalSpanDegrees,
+        RunOptions options)
+    {
         var calibration = new AxisCalibration
         {
-            MinCounts = Math.Min(extremes.Min, readBacks.Min()),
-            MaxCounts = Math.Max(extremes.Max, readBacks.Max()),
-            Samples = operatorSamples.Count,
+            MinCounts = readBacks.Count == 0 ? range.Min : Math.Min(range.Min, readBacks.Min()),
+            MaxCounts = readBacks.Count == 0 ? range.Max : Math.Max(range.Max, readBacks.Max()),
+            Samples = samples.Count,
         };
 
         if (options.Angles == AngleSource.Operator)
         {
-            var fit = CalibrationMath.FitAxis(operatorSamples);
+            var fit = CalibrationMath.FitAxis(samples);
             if (fit is null)
             {
                 throw new ViscaFailure(
                     ViscaFailureKind.Measurement,
                     "camera",
-                    $"The {axis} sweep produced {operatorSamples.Count} usable angle samples; " +
+                    $"The {axis} sweep produced {samples.Count} usable angle samples; " +
                     "at least two distinct angles are required. Re-run and enter the protractor readings.");
             }
 
@@ -387,7 +497,7 @@ public sealed class CalibrationRunner
         var span = calibration.MaxCounts.Value - calibration.MinCounts.Value;
         var midpointTolerance = Math.Max(50, span * 0.02);
         calibration.LinearAtExtremes =
-            Math.Abs(extremes.Mid - (calibration.MinCounts.Value + calibration.MaxCounts.Value) / 2.0)
+            Math.Abs(range.Mid - (calibration.MinCounts.Value + calibration.MaxCounts.Value) / 2.0)
             <= midpointTolerance;
         _out.WriteLine(
             $"   {axis} range: {calibration.CountsPerDegree:0.###} counts/deg from " +
@@ -395,72 +505,12 @@ public sealed class CalibrationRunner
         return calibration;
     }
 
-    private async Task MeasureZoomAsync(
-        ViscaSession session,
-        CameraCalibration camera,
-        RunOptions options,
-        CancellationToken cancellationToken)
-    {
-        var samples = new List<HfovSample>();
-        var maxSeen = 0;
-        bool? lowIsWide = null;
-
-        for (var i = 0; i < CalibrationPlan.SweepPoints; i++)
-        {
-            var position = i * 0x0800;
-            await MoveZoomAsync(session, position, options, cancellationToken).ConfigureAwait(false);
-            var read = await session.ReadZoomAsync(cancellationToken).ConfigureAwait(false);
-            maxSeen = Math.Max(maxSeen, read);
-            _out.WriteLine($"   zoom point {i + 1}/{CalibrationPlan.SweepPoints}: 0x{position:X4} " +
-                           $"read back 0x{read:X4}");
-
-            if (!options.Interactive)
-            {
-                continue;
-            }
-
-            if (i == 0 && lowIsWide is null)
-            {
-                lowIsWide = AskBool("Is 0x0000 the wide end of the zoom? (y/n):");
-            }
-
-            var width = AskDouble("Visible target width at this zoom, metres (blank to skip):");
-            var distance = AskDouble("Distance from camera to the target, metres (blank to skip):");
-            if (width is > 0 && distance is > 0)
-            {
-                samples.Add(new HfovSample
-                {
-                    Position = read,
-                    Hfov = CalibrationMath.HorizontalFieldOfViewDegrees(width.Value, distance.Value),
-                });
-            }
-        }
-
-        camera.Zoom.HfovDegrees = samples
-            .OrderBy(s => s.Position)
-            .ToList();
-        camera.Zoom.MaxPosition = maxSeen;
-
-        if (samples.Count >= 2)
-        {
-            var low = samples.MinBy(s => s.Position)!;
-            var high = samples.MaxBy(s => s.Position)!;
-            camera.Zoom.WideEnd = low.Hfov >= high.Hfov ? "low" : "high";
-            _out.WriteLine(
-                $"   HFOV: {low.Position} -> {low.Hfov:0.##} deg, " +
-                $"{high.Position} -> {high.Hfov:0.##} deg ({samples.Count} points)");
-        }
-        else if (lowIsWide is not null)
-        {
-            camera.Zoom.WideEnd = lowIsWide.Value ? "low" : "high";
-        }
-    }
-
     private async Task MeasureSpeedAsync(
         ViscaSession session,
         CameraCalibration camera,
         PositionSpace space,
-        Extremes extremes,
+        AxisRange panRange,
+        AxisRange tiltRange,
         RunOptions options,
         CancellationToken cancellationToken)
     {
@@ -478,37 +528,36 @@ public sealed class CalibrationRunner
 
         var tele = wide == 0x0000 ? camera.Zoom.MaxPosition ?? 0x4000 : 0x0000;
 
-        camera.Speed = new SpeedCalibration
-        {
-            Method = "absolute move of ~60 deg at speed code 10, timed send-to-completion " +
-                     "(includes acceleration and command latency)",
-            SpeedCode = SpeedCode,
-            PanDegPerSecondWide = await MeasureOneSpeedAsync(
-                session, pan: true, wide.Value, camera.Pan.CountsPerDegree!.Value, space, extremes,
-                options, cancellationToken).ConfigureAwait(false),
-            PanDegPerSecondTele = await MeasureOneSpeedAsync(
-                session, pan: true, tele, camera.Pan.CountsPerDegree!.Value, space, extremes,
-                options, cancellationToken).ConfigureAwait(false),
-            TiltDegPerSecondWide = await MeasureOneSpeedAsync(
-                session, pan: false, wide.Value, camera.Tilt.CountsPerDegree!.Value, space, extremes,
-                options, cancellationToken).ConfigureAwait(false),
-            TiltDegPerSecondTele = await MeasureOneSpeedAsync(
-                session, pan: false, tele, camera.Tilt.CountsPerDegree!.Value, space, extremes,
-                options, cancellationToken).ConfigureAwait(false),
-        };
+        camera.Speed.PanDegPerSecondWide = await MeasureOneSpeedAsync(
+            session, pan: true, wide.Value, camera.Pan.CountsPerDegree!.Value, space, panRange,
+            options, cancellationToken).ConfigureAwait(false);
+        camera.Speed.PanDegPerSecondTele = await MeasureOneSpeedAsync(
+            session, pan: true, tele, camera.Pan.CountsPerDegree!.Value, space, panRange,
+            options, cancellationToken).ConfigureAwait(false);
+        camera.Speed.TiltDegPerSecondWide = await MeasureOneSpeedAsync(
+            session, pan: false, wide.Value, camera.Tilt.CountsPerDegree!.Value, space, tiltRange,
+            options, cancellationToken).ConfigureAwait(false);
+        camera.Speed.TiltDegPerSecondTele = await MeasureOneSpeedAsync(
+            session, pan: false, tele, camera.Tilt.CountsPerDegree!.Value, space, tiltRange,
+            options, cancellationToken).ConfigureAwait(false);
 
         _out.WriteLine(
             $"   speed: pan {camera.Speed.PanDegPerSecondWide:0.#}/{camera.Speed.PanDegPerSecondTele:0.#} deg/s " +
             $"(wide/tele), tilt {camera.Speed.TiltDegPerSecondWide:0.#}/{camera.Speed.TiltDegPerSecondTele:0.#}");
     }
 
+    /// <summary>
+    /// One timed absolute move. The move must be long enough that the fixed command delay and the
+    /// acceleration ramp do not dominate the average: a ~30-count move measures latency, not speed.
+    /// The rate comes from the read-backs either side of the move.
+    /// </summary>
     private async Task<double?> MeasureOneSpeedAsync(
         ViscaSession session,
         bool pan,
         int zoomPosition,
         double countsPerDegree,
         PositionSpace space,
-        Extremes extremes,
+        AxisRange axis,
         RunOptions options,
         CancellationToken cancellationToken)
     {
@@ -516,17 +565,19 @@ public sealed class CalibrationRunner
         var home = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
         var panCounts = ToCounts(home.PanCounts, space);
         var tiltCounts = ToCounts(home.TiltCounts, space);
-        var axis = pan ? extremes.Pan : extremes.Tilt;
         var current = pan ? panCounts : tiltCounts;
 
-        var wanted = (int)Math.Round(60 * countsPerDegree);
+        var wanted = (int)Math.Round(CalibrationMath.MinimumSpeedTravelDegrees * countsPerDegree);
         var positiveRoom = axis.Max - current;
         var negativeRoom = current - axis.Min;
         var direction = positiveRoom >= negativeRoom ? 1 : -1;
         var room = direction > 0 ? positiveRoom : negativeRoom;
         var delta = Math.Min(wanted, room);
-        if (delta < 30)
+        if (delta < wanted)
         {
+            _out.WriteLine(
+                $"   speed ({(pan ? "pan" : "tilt")}): skipped, only {delta} counts of travel available " +
+                $"and {wanted} are needed for a {CalibrationMath.MinimumSpeedTravelDegrees:0} deg move.");
             return null;
         }
 
@@ -544,15 +595,30 @@ public sealed class CalibrationRunner
         stopwatch.Stop();
         EnsureCompletion(reply, "speed move");
 
-        var degrees = delta / countsPerDegree;
-        return degrees / stopwatch.Elapsed.TotalSeconds;
+        await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+        var end = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
+        var endCounts = ToCounts(pan ? end.PanCounts : end.TiltCounts, space);
+
+        var speed = CalibrationMath.SpeedFromReadBacks(
+            current, endCounts, countsPerDegree, stopwatch.Elapsed);
+        if (speed is null)
+        {
+            _out.WriteLine(
+                $"   speed ({(pan ? "pan" : "tilt")}): discarded, the move took " +
+                $"{stopwatch.Elapsed.TotalMilliseconds:0} ms over " +
+                $"{Math.Abs(endCounts - current) / countsPerDegree:0.#} deg, which is too short to " +
+                "separate from command latency.");
+            return null;
+        }
+
+        return speed.DegreesPerSecond;
     }
 
     private async Task MeasureLatencyAndAccuracyAsync(
         ViscaSession session,
         CameraCalibration camera,
         PositionSpace space,
-        Extremes extremes,
+        AxisRange panRange,
         RunOptions options,
         CancellationToken cancellationToken)
     {
@@ -567,15 +633,10 @@ public sealed class CalibrationRunner
         var homeTilt = ToCounts(home.TiltCounts, space);
 
         var step = Math.Max(16, (int)Math.Round(2 * countsPerDegree));
-        var direction = homePan + step <= extremes.Pan.Max ? 1 : -1;
-        if (direction < 0)
-        {
-            step = Math.Min(step, homePan - extremes.Pan.Min);
-        }
-        else
-        {
-            step = Math.Min(step, extremes.Pan.Max - homePan);
-        }
+        var direction = homePan + step <= panRange.Max ? 1 : -1;
+        step = direction < 0
+            ? Math.Min(step, homePan - panRange.Min)
+            : Math.Min(step, panRange.Max - homePan);
 
         if (step >= 16)
         {
@@ -593,17 +654,20 @@ public sealed class CalibrationRunner
 
             while (stopwatch.Elapsed < TimeSpan.FromSeconds(5))
             {
-                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(PollIntervalMs, cancellationToken).ConfigureAwait(false);
                 var position = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
                 if (ToCounts(position.PanCounts, space) != homePan)
                 {
-                    camera.LatencyMs.CommandToMotion = stopwatch.Elapsed.TotalMilliseconds;
+                    camera.LatencyMs.PositionPollLowerBoundMs = stopwatch.Elapsed.TotalMilliseconds;
+                    camera.LatencyMs.PositionPollIntervalMs = PollIntervalMs;
                     camera.LatencyMs.CommandToMotionMethod =
-                        "position polling: first read-back difference from the start position " +
-                        "(resolution = poll interval + inquiry round trip)";
-                    camera.LatencyMs.PositionPollIntervalMs = 10;
+                        "NOT a command-to-motion measurement. Position polled every " +
+                        $"{PollIntervalMs} ms; the figure is a lower bound with resolution = poll " +
+                        "interval + inquiry round trip. Only the optical method (LED + 240 fps " +
+                        "phone, research §7.1B) can fill commandToMotion.";
                     _out.WriteLine(
-                        $"   command-to-motion: {camera.LatencyMs.CommandToMotion:0.#} ms (position poll)");
+                        "   command-to-motion: not measured. Position-poll lower bound " +
+                        $"{camera.LatencyMs.PositionPollLowerBoundMs:0.#} ms.");
                     break;
                 }
             }
@@ -614,11 +678,14 @@ public sealed class CalibrationRunner
         foreach (var degrees in offsets)
         {
             var commanded = homePan + (int)Math.Round(degrees * countsPerDegree);
-            commanded = Math.Clamp(commanded, extremes.Pan.Min, extremes.Pan.Max);
+            commanded = Math.Clamp(commanded, panRange.Min, panRange.Max);
             await MoveRawAsync(
                 session,
-                unchecked((ushort)commanded),
-                unchecked((ushort)homeTilt),
+                ViscaCommands.PanTiltAbsolute(
+                    unchecked((short)commanded),
+                    unchecked((short)homeTilt),
+                    SpeedCode,
+                    SpeedCode),
                 options,
                 cancellationToken).ConfigureAwait(false);
             var read = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
@@ -634,6 +701,10 @@ public sealed class CalibrationRunner
             $"mean {accuracy.MeanAbsoluteCounts:0.##} over {accuracy.Samples} moves");
     }
 
+    /// <summary>
+    /// The status is "calibrated" only when an optical command-to-motion figure has also been
+    /// recorded, so a tool-only run leaves it "partial" — the tool cannot measure that delay.
+    /// </summary>
     private static bool IsComplete(CameraCalibration camera) =>
         camera.Pan.CountsPerDegree is > 0 &&
         camera.Tilt.CountsPerDegree is > 0 &&
@@ -647,24 +718,42 @@ public sealed class CalibrationRunner
         camera.LatencyMs.CommandToMotion is not null &&
         camera.LatencyMs.AbsolutePositionAccuracyCounts is not null;
 
+    private void ReadMount(CameraCalibration camera, RunOptions options)
+    {
+        if (!options.Interactive)
+        {
+            return;
+        }
+
+        camera.Mount.Position = Ask("Mount position (free text, e.g. back left):");
+        camera.Mount.Inverted = AskBool("Is the camera mounted upside down? (y/n):");
+    }
+
+    private async Task MoveAsync(
+        ViscaSession session,
+        PlanStep.Move move,
+        RunOptions options,
+        CancellationToken cancellationToken) =>
+        await MoveRawAsync(
+            session,
+            ViscaCommands.PanTiltAbsolute(
+                unchecked((short)move.PanRaw),
+                unchecked((short)move.TiltRaw),
+                move.PanSpeed,
+                move.TiltSpeed),
+            options,
+            cancellationToken).ConfigureAwait(false);
+
     private async Task MoveRawAsync(
         ViscaSession session,
-        int panRaw,
-        int tiltRaw,
+        byte[] payload,
         RunOptions options,
         CancellationToken cancellationToken)
     {
         var reply = await session
-            .SendCommandAsync(
-                ViscaCommands.PanTiltAbsolute(
-                    unchecked((short)panRaw),
-                    unchecked((short)tiltRaw),
-                    10,
-                    10),
-                options.MoveTimeout,
-                cancellationToken)
+            .SendCommandAsync(payload, options.MoveTimeout, cancellationToken)
             .ConfigureAwait(false);
-        EnsureCompletion(reply, $"pan/tilt move to 0x{panRaw & 0xFFFF:X4}/0x{tiltRaw & 0xFFFF:X4}");
+        EnsureCompletion(reply, "pan/tilt move");
         await Task.Delay(150, cancellationToken).ConfigureAwait(false);
     }
 
@@ -698,6 +787,24 @@ public sealed class CalibrationRunner
                     "camera",
                     $"The {what} did not complete (got {reply.GetType().Name}).");
         }
+    }
+
+    private static AxisRange RangeFrom(IReadOnlyList<StepResult> endStops, string axis, PositionSpace space)
+    {
+        // 1, 3 and 5 are the read-backs after the low end stop, the high end stop and the midpoint;
+        // 0, 2 and 4 are the moves that produced them.
+        var low = endStops[1];
+        var high = endStops[3];
+        var mid = endStops[5];
+        return axis == "pan"
+            ? new AxisRange(
+                ToCounts(low.Pan ?? 0, space),
+                ToCounts(mid.Pan ?? 0, space),
+                ToCounts(high.Pan ?? 0, space))
+            : new AxisRange(
+                ToCounts(low.Tilt ?? 0, space),
+                ToCounts(mid.Tilt ?? 0, space),
+                ToCounts(high.Tilt ?? 0, space));
     }
 
     private static int ToCounts(ushort raw, PositionSpace space) =>
@@ -850,6 +957,8 @@ public sealed class CalibrationRunner
             firmware);
     }
 
+    private sealed record StepResult(PlanStep Step, ushort? Pan, ushort? Tilt, ushort? Zoom);
+
     private sealed record NetworkProbe(
         bool Icmp,
         string IcmpDescription,
@@ -860,16 +969,4 @@ public sealed class CalibrationRunner
         public static NetworkProbe Unknown { get; } =
             new(false, "not probed", false, "not probed", null);
     }
-
-    private sealed record AxisExtremes(int Min, int Max, int Mid)
-    {
-        public static AxisExtremes From(ushort lowRead, ushort highRead, ushort midRead, PositionSpace space)
-        {
-            var a = ToCounts(lowRead, space);
-            var b = ToCounts(highRead, space);
-            return new AxisExtremes(Math.Min(a, b), Math.Max(a, b), ToCounts(midRead, space));
-        }
-    }
-
-    private sealed record Extremes(AxisExtremes Pan, AxisExtremes Tilt);
 }
