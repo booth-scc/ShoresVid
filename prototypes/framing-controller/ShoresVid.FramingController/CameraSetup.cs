@@ -14,9 +14,9 @@ namespace ShoresVid.FramingController;
 /// as if zero were the centre would make a whole half of the travel unreachable, which is exactly the
 /// mistake this conversion exists to prevent.
 ///
-/// A placeholder setup (<see cref="IsPlaceholder"/>) is for layout and tuning only. A drive path must
-/// refuse it — see <see cref="Drive.ViscaDrive"/> — because placeholders are not this camera's
-/// geometry.
+/// A placeholder setup (<see cref="IsPlaceholder"/>) is for layout and tuning only. The drive gate is
+/// <see cref="CameraCalibration.CanDrive"/>, not this type: see
+/// <see cref="Drive.ViscaDrive"/>.
 /// </summary>
 public sealed record CameraSetup
 {
@@ -50,34 +50,32 @@ public sealed record CameraSetup
     /// <summary>True when any drive-relevant number here came from the reference placeholders.</summary>
     public bool IsPlaceholder { get; init; }
 
-    /// <summary>The measured fields this camera still lacks, empty when it can be driven.</summary>
-    public IReadOnlyList<string> MissingMeasuredFields { get; init; } = [];
-
     public static CameraSetup FromCalibration(CameraCalibration camera)
     {
         var space = camera.Mount.PositionSpace;
+        var spaceCentre = space == "unsigned" ? 0x8000 : 0;
 
-        // Home is a measured count in the file's space; absent, it is the space's zero.
-        var homePan = camera.Mount.HomePanCounts;
-        var homeTilt = camera.Mount.HomeTiltCounts;
-        if (space is not "signed" and not "unsigned")
-        {
-            // Unknown space: centre the range on the declared zero so the overlay can draw, and let
-            // CanDrive/the drive path refuse it.
-            homePan = 0;
-            homeTilt = 0;
-        }
+        // Home is a measured count in the file's space; absent, the space's zero is used so the
+        // overlay can still draw. CanDrive refuses the camera when the home is missing.
+        var homePan = camera.Mount.HomePanCounts ?? spaceCentre;
+        var homeTilt = camera.Mount.HomeTiltCounts ?? spaceCentre;
+
+        // A camera with no end stops is not drivable; draw a flat range rather than crash the overlay.
+        var panMin = camera.Pan.MinCounts ?? homePan;
+        var panMax = camera.Pan.MaxCounts ?? homePan;
+        var tiltMin = camera.Tilt.MinCounts ?? homeTilt;
+        var tiltMax = camera.Tilt.MaxCounts ?? homeTilt;
 
         double PanDegrees(double counts) => (counts - homePan) / camera.Pan.CountsPerDegree;
         double TiltDegrees(double counts) => (counts - homeTilt) / camera.Tilt.CountsPerDegree;
 
-        var tiltLow = TiltDegrees(camera.Tilt.MinCounts);
-        var tiltHigh = TiltDegrees(camera.Tilt.MaxCounts);
+        var tiltLow = TiltDegrees(tiltMin);
+        var tiltHigh = TiltDegrees(tiltMax);
 
         return new CameraSetup
         {
-            PanMinDegrees = PanDegrees(camera.Pan.MinCounts),
-            PanMaxDegrees = PanDegrees(camera.Pan.MaxCounts),
+            PanMinDegrees = PanDegrees(panMin),
+            PanMaxDegrees = PanDegrees(panMax),
             TiltMinDegrees = camera.Mount.Inverted ? -tiltHigh : tiltLow,
             TiltMaxDegrees = camera.Mount.Inverted ? -tiltLow : tiltHigh,
             Lens = camera.Zoom,
@@ -91,7 +89,6 @@ public sealed record CameraSetup
             HomePanCounts = homePan,
             HomeTiltCounts = homeTilt,
             IsPlaceholder = camera.UsesReferenceDefaults,
-            MissingMeasuredFields = camera.MissingMeasuredFields,
         };
     }
 
@@ -105,12 +102,26 @@ public sealed record CameraSetup
     public double ToCameraTiltRate(double tiltRateDegreesPerSecond) =>
         tiltRateDegreesPerSecond * TiltSign;
 
-    // SpeedByZoom is on by default on the X4 and there is no VISCA control for it, so the
-    // wide-to-tele speed curve is a linear placeholder; the calibration ticket measures it.
+    /// <summary>
+    /// Linear wide→tele interpolation by zoom position. The wide end is not assumed to be position 0:
+    /// research §4.2 leaves that OUTSTANDING, and an unobserved direction keeps the old 0..max
+    /// assumption for layout only (such a camera is not drivable).
+    /// </summary>
     private double LerpByZoom(double wide, double tele, double zoomPosition)
     {
-        var max = Lens.MaxPosition;
-        var t = max <= 0 ? 0 : Math.Clamp(zoomPosition / max, 0, 1);
+        double t;
+        if (Lens.IsDirectionKnown)
+        {
+            var span = Lens.TelePosition - Lens.WidePosition;
+            t = span == 0 ? 0 : (zoomPosition - Lens.WidePosition) / span;
+        }
+        else
+        {
+            var max = Lens.MaxPosition;
+            t = max <= 0 ? 0 : zoomPosition / max;
+        }
+
+        t = Math.Clamp(t, 0, 1);
         return wide + (tele - wide) * t;
     }
 }

@@ -1,28 +1,30 @@
 namespace ShoresVid.FramingController.Calibration;
 
-/// <summary>Where the camera hangs and how it was homed; recorded by the calibration run.</summary>
+/// <summary>
+/// Where the camera hangs and how it was homed; recorded by the calibration run.
+///
+/// The home counts are nullable on purpose: a camera with no recorded resting position cannot be
+/// turned into angles, and a hand-built calibration with the default zero must fail the drive gate
+/// rather than pretend the home is the space's zero.
+/// </summary>
 public sealed record CameraMount(
     string? Position,
     bool Inverted,
-    int HomePanCounts,
-    int HomeTiltCounts)
+    int? HomePanCounts,
+    int? HomeTiltCounts)
 {
     /// <summary>"signed" or "unsigned": how the counts in this file are to be read.</summary>
     public string? PositionSpace { get; init; }
 }
 
 /// <summary>
-/// One axis in VISCA counts. Position is signed, zero at the calibrated home.
-/// Degrees are <c>counts / CountsPerDegree</c>.
+/// One axis in VISCA counts, in the space the file declares. The end stops are nullable for the same
+/// reason as the home: absence must be detectable, not defaulted to 0/0.
 /// </summary>
 public sealed record AxisCalibration(
     double CountsPerDegree,
-    double MinCounts,
-    double MaxCounts)
-{
-    public double CountsToDegrees(double counts) => counts / CountsPerDegree;
-    public double DegreesToCounts(double degrees) => degrees * CountsPerDegree;
-}
+    double? MinCounts,
+    double? MaxCounts);
 
 public sealed record SpeedCalibration(
     double PanDegPerSecondWide,
@@ -48,8 +50,10 @@ public sealed record LatencyCalibration(
 /// drive-relevant value came from the fallback, so the UI can say so rather than hiding it.
 ///
 /// Placeholders are for layout and offline tuning only. <see cref="MissingMeasuredFields"/> is
-/// computed from the values and from the fields the loader had to substitute — never from a list a
-/// caller can leave empty — and <see cref="CanDrive"/> is the gate a drive path must check.
+/// computed from the values themselves — including whether home and end stops are present and
+/// ordered, and whether the zoom maximum is within the vendor's mechanical range — plus the fields
+/// the loader had to substitute. It never trusts a caller-supplied list, so a hand-built calibration
+/// with default zeros fails closed. <see cref="CanDrive"/> is the gate a drive path must check.
 /// </summary>
 public sealed record CameraCalibration(
     string Id,
@@ -75,7 +79,7 @@ public sealed record CameraCalibration(
     /// </summary>
     public IReadOnlyList<string> FallbackFields { get; init; } = [];
 
-    /// <summary>Every driver-relevant field that is absent, substituted or unusable.</summary>
+    /// <summary>Every drive-relevant field that is absent, substituted, out of range or unusable.</summary>
     public IReadOnlyList<string> MissingMeasuredFields
     {
         get
@@ -89,7 +93,21 @@ public sealed record CameraCalibration(
 
             Need(Pan.CountsPerDegree > 0, "pan.countsPerDegree");
             Need(Tilt.CountsPerDegree > 0, "tilt.countsPerDegree");
-            Need(Zoom.MaxPosition > 0, "zoom.maxPosition");
+            Need(Mount.HomePanCounts is not null, "mount.homePanCounts");
+            Need(Mount.HomeTiltCounts is not null, "mount.homeTiltCounts");
+            Need(Pan.MinCounts is not null, "pan.minCounts");
+            Need(Pan.MaxCounts is not null, "pan.maxCounts");
+            Need(
+                Pan.MinCounts is not null && Pan.MaxCounts is not null && Pan.MinCounts < Pan.MaxCounts,
+                "pan.travel");
+            Need(Tilt.MinCounts is not null, "tilt.minCounts");
+            Need(Tilt.MaxCounts is not null, "tilt.maxCounts");
+            Need(
+                Tilt.MinCounts is not null && Tilt.MaxCounts is not null && Tilt.MinCounts < Tilt.MaxCounts,
+                "tilt.travel");
+            Need(
+                Zoom.MaxPosition > 0 && Zoom.MaxPosition <= ZoomCalibration.MechanicalMaxPosition,
+                "zoom.maxPosition");
             Need(Zoom.HfovDegrees.Count >= 2, "zoom.hfovDegrees");
             Need(Zoom.IsDirectionKnown, "zoom.wideEnd");
             Need(Speed.PanDegPerSecondWide > 0, "speed.panDegPerSecondWide");

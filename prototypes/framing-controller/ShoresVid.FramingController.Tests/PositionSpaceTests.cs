@@ -92,13 +92,38 @@ public class PositionSpaceTests
     }
 
     [Fact]
+    public void Speed_interpolation_follows_the_observed_zoom_direction()
+    {
+        var wideAtLow = CameraSetup.FromCalibration(Camera("signed", 0, -32767, 32767));
+        var wideAtHigh = CameraSetup.FromCalibration(
+            Camera("signed", 0, -32767, 32767) with
+            {
+                Zoom = new ZoomCalibration(16384,
+                [
+                    new HfovSample(0, 3.5),
+                    new HfovSample(16384, 60),
+                ])
+                { WideEnd = "high" },
+            });
+
+        // wide=80 deg/s, tele=1.7 deg/s in the fixture.
+        Assert.Equal(80, wideAtLow.MaxPanRateDegPerSecond(0), 6);
+        Assert.Equal(1.7, wideAtLow.MaxPanRateDegPerSecond(16384), 6);
+
+        // With the wide end at the high position the curve runs the other way.
+        Assert.Equal(80, wideAtHigh.MaxPanRateDegPerSecond(16384), 6);
+        Assert.Equal(1.7, wideAtHigh.MaxPanRateDegPerSecond(0), 6);
+    }
+
+    [Fact]
     public void An_unknown_position_space_is_not_drivable_and_says_so()
     {
-        var setup = CameraSetup.FromCalibration(
-            Camera(space: null, homePan: 0, minPan: -32767, maxPan: 32767));
+        var camera = Camera(space: null, homePan: 0, minPan: -32767, maxPan: 32767);
 
-        Assert.Contains("mount.positionSpace", setup.MissingMeasuredFields);
-        Assert.False(Camera(null, 0, -32767, 32767).CanDrive);
+        // The setup still draws (centred on zero) so the overlay works, but the camera is refused.
+        _ = CameraSetup.FromCalibration(camera);
+        Assert.Contains("mount.positionSpace", camera.MissingMeasuredFields);
+        Assert.False(camera.CanDrive);
     }
 
     [Fact]
@@ -106,6 +131,32 @@ public class PositionSpaceTests
     {
         // Complete values, never touched by the loader: drivable.
         Assert.True(Camera("unsigned", 0x8000, 0x1000, 0xF000).CanDrive);
+
+        // Missing home: the defaulted zero must not pass as a measured home.
+        var noHome = Camera("unsigned", 0, 0x1000, 0xF000) with
+        {
+            Mount = new CameraMount("back left", Inverted: false, null, null) { PositionSpace = "unsigned" },
+        };
+        Assert.Contains("mount.homePanCounts", noHome.MissingMeasuredFields);
+        Assert.Contains("mount.homeTiltCounts", noHome.MissingMeasuredFields);
+        Assert.False(noHome.CanDrive);
+
+        // End stops collapsed or inverted: half the travel would be unusable, so refuse.
+        var collapsed = Camera("signed", 0, 0x1000, 0x1000);
+        Assert.Contains("pan.travel", collapsed.MissingMeasuredFields);
+        Assert.False(collapsed.CanDrive);
+
+        var invertedLimits = Camera("signed", 0, 0x1000, -0x1000);
+        Assert.Contains("pan.travel", invertedLimits.MissingMeasuredFields);
+        Assert.False(invertedLimits.CanDrive);
+
+        // A zoom maximum outside the vendor's mechanical range is refused too.
+        var tooWide = Camera("signed", 0, -32767, 32767) with
+        {
+            Zoom = Camera("signed", 0, -32767, 32767).Zoom with { MaxPosition = 0xFFFF },
+        };
+        Assert.Contains("zoom.maxPosition", tooWide.MissingMeasuredFields);
+        Assert.False(tooWide.CanDrive);
 
         // Same hand-built camera, an unobserved zoom direction: not drivable, and the reason names it.
         var unknownDirection = Camera("unsigned", 0x8000, 0x1000, 0xF000) with

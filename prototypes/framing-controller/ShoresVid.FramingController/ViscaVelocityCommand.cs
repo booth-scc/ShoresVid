@@ -123,16 +123,14 @@ public sealed record ViscaVelocityCommand(
 /// prototype sends are the four-nibble absolute position above. Nothing is sent to stop a zoom
 /// because an absolute move ends where it was told to.
 ///
-/// The position comes from the calibration's HFOV table, so it is only as trustworthy as the table
-/// and its observed `wideEnd` (research §4.2).
+/// The command is clamped to the camera's **calibrated** <c>zoom.maxPosition</c>, not to the 16-bit
+/// field: the vendor's mechanical range is 0–0x4000 (research §1.2/§4.2), and a position above it is
+/// not a command the camera has.
 /// </summary>
 public sealed record ViscaZoomCommand(int Position)
 {
-    public const int MinPosition = 0x0000;
-    public const int MaxPosition = 0xFFFF;
-
-    public static ViscaZoomCommand FromPosition(double position) =>
-        new(Math.Clamp((int)Math.Round(position), MinPosition, MaxPosition));
+    public static ViscaZoomCommand FromPosition(double position, double maxPosition) =>
+        new(Math.Clamp((int)Math.Round(position), 0, Math.Max(0, (int)Math.Round(maxPosition))));
 
     public byte[] ToBytes() =>
     [

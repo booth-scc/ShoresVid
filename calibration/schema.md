@@ -54,9 +54,10 @@ values are all measured — `CameraCalibration.CanDrive` in the prototype is tha
 layout only. `zoom.wideEnd` is required because research §4.2 leaves the direction of the zoom axis
 OUTSTANDING; without it, computing a position for a field of view would be a guess.
 
-The prototype's example file carries a non-contract `_latencyBudget` block (100 ms preview, 110 ms
-command-to-motion) purely as documentation of the budget estimates; the tool never writes it and no
-loader reads it.
+The prototype's example file is deliberately not drivable: every contract field is null, the address
+is blank, and the illustrative numbers live in a non-contract `_exampleValues` block. Its non-contract
+`_previewLatencyBudget` records the 100 ms estimate; the tool never writes either block and no loader
+reads them.
 
 ## Top level
 

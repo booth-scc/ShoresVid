@@ -113,13 +113,13 @@ public sealed record CalibrationSet(
 
         var pan = new AxisCalibration(
             Use(dto.Pan?.CountsPerDegree, fallback.Pan.CountsPerDegree, "pan.countsPerDegree"),
-            Use(dto.Pan?.MinCounts, fallback.Pan.MinCounts, "pan.minCounts"),
-            Use(dto.Pan?.MaxCounts, fallback.Pan.MaxCounts, "pan.maxCounts"));
+            dto.Pan?.MinCounts ?? Fallback(fallback.Pan.MinCounts!.Value, "pan.minCounts"),
+            dto.Pan?.MaxCounts ?? Fallback(fallback.Pan.MaxCounts!.Value, "pan.maxCounts"));
 
         var tilt = new AxisCalibration(
             Use(dto.Tilt?.CountsPerDegree, fallback.Tilt.CountsPerDegree, "tilt.countsPerDegree"),
-            Use(dto.Tilt?.MinCounts, fallback.Tilt.MinCounts, "tilt.minCounts"),
-            Use(dto.Tilt?.MaxCounts, fallback.Tilt.MaxCounts, "tilt.maxCounts"));
+            dto.Tilt?.MinCounts ?? Fallback(fallback.Tilt.MinCounts!.Value, "tilt.minCounts"),
+            dto.Tilt?.MaxCounts ?? Fallback(fallback.Tilt.MaxCounts!.Value, "tilt.maxCounts"));
 
         var maxZoom = Use(dto.Zoom?.MaxPosition, fallback.Zoom.MaxPosition, "zoom.maxPosition");
 

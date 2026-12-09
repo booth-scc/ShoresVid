@@ -174,7 +174,7 @@ public sealed class FramingController
         var visca = ViscaVelocityCommand.Create(
             _panRate, _setup.ToCameraTiltRate(_tiltRate), maxPanRate, maxTiltRate,
             _options.StopThresholdDegreesPerSecond);
-        var viscaZoom = ViscaZoomCommand.FromPosition(Pose.ZoomPosition);
+        var viscaZoom = ViscaZoomCommand.FromPosition(Pose.ZoomPosition, _setup.Lens.MaxPosition);
 
         return new FramingCommand(
             PanDegrees: Pose.PanDegrees,
@@ -220,7 +220,7 @@ public sealed class FramingController
             DesiredCentreX: geometry.Width / 2.0,
             DesiredEyeLineY: _rule.EyeLineFraction * geometry.Height,
             Visca: ViscaVelocityCommand.Stop,
-            ViscaZoom: ViscaZoomCommand.FromPosition(Pose.ZoomPosition));
+            ViscaZoom: ViscaZoomCommand.FromPosition(Pose.ZoomPosition, _setup.Lens.MaxPosition));
     }
 
     private double AdvanceClock(TimeSpan timestamp)

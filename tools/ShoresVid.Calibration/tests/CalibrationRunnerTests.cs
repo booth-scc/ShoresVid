@@ -44,9 +44,33 @@ public class CalibrationRunnerTests : IDisposable
         var assumptions = CalibrationPlan.DefaultAssumptions;
         var plan = CalibrationPlan.BuildFull(Camera, assumptions);
         var rendered = DryRunWriter.Render(Camera, plan, assumptions);
-        var printed = HexDatagrams(rendered).Take(plan.Count).ToArray();
+        var printedPlan = HexDatagrams(rendered).Take(plan.Count).ToArray();
 
-        Assert.Equal(plan.Count, printed.Length);
+        Assert.Equal(plan.Count, printedPlan.Length);
+
+        // The whole live run, not just a prefix: the plan, then the derived moves the runner computes
+        // from the fit. Their inputs are deterministic from the plan's assumptions, so the expected
+        // tail can be built here with the same public builders the runner uses.
+        var expected = new List<string>(printedPlan);
+        var sequence = (uint)plan.Count;
+
+        // The runner reads the resting position before it builds the derived moves.
+        expected.Add(ViscaPacket.Hex(
+            ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), ++sequence)));
+
+        var coldFit = (assumptions.Pan.Max - assumptions.Pan.Min) / 340.0; // PanMechanicalSpanDegrees
+        var homePan = assumptions.Pan.Mid;
+        var homeTilt = CalibrationPlan.AxisSweepTargets(assumptions.Tilt)[^1];
+        var derived = CalibrationPlan.DerivedMoves(homePan, homeTilt, coldFit, assumptions.Pan);
+
+        foreach (var move in derived)
+        {
+            expected.Add(ViscaPacket.Hex(ViscaPacket.Command(move.Payload, ++sequence)));
+
+            // The runner polls the position after the latency move and after each accuracy move.
+            expected.Add(ViscaPacket.Hex(
+                ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), ++sequence)));
+        }
 
         var camera = new SimulatedCamera();
         var outputPath = Path.Combine(_dir, "cameras.json");
@@ -58,8 +82,10 @@ public class CalibrationRunnerTests : IDisposable
             CancellationToken.None);
 
         Assert.Equal(1, summary.Measured);
-        var sent = camera.Sent.Take(printed.Length).Select(bytes => ViscaPacket.Hex(bytes)).ToArray();
-        Assert.Equal(printed, sent);
+
+        var sent = camera.Sent.Select(bytes => ViscaPacket.Hex(bytes)).ToArray();
+        Assert.Equal(expected.Count, sent.Length);
+        Assert.Equal(expected, sent);
     }
 
     /// <summary>The datagram lines of a dry-run report, in the order they were printed.</summary>

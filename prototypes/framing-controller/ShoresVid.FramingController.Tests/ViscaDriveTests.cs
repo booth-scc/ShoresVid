@@ -183,8 +183,11 @@ public class ViscaDriveTests
         Assert.Equal(
             "81 01 06 01 03 03 03 03 FF",
             RecordingViscaSink.Hex(sink.Sent[0].AsSpan(8)));
+
+        // The lens sits at the shot the controller started from (position 0), not at 0xFFFF; assert
+        // the literal the calibrated clamp produces for that position.
         Assert.Equal(
-            ViscaZoomCommand.FromPosition(hold.ZoomPosition).ToHex(),
+            "81 01 04 47 00 00 00 00 FF",
             RecordingViscaSink.Hex(sink.Sent[1].AsSpan(8)));
     }
 
@@ -201,6 +204,48 @@ public class ViscaDriveTests
         Assert.Equal(
             "81 01 06 01 03 03 03 03 FF",
             RecordingViscaSink.Hex(sink.Sent[0].AsSpan(8)));
+    }
+
+    [Fact]
+    public void The_shipped_example_calibration_is_never_drivable()
+    {
+        // The example documents the shape with every contract field null; it carries no camera IP and
+        // must never pass the drive gate, even though the loader draws with placeholders.
+        var path = ExampleFile();
+        var set = CalibrationSet.Load(path);
+
+        var camera = Assert.Single(set.Cameras);
+        Assert.False(camera.CanDrive);
+        Assert.NotEmpty(camera.FallbackFields);
+        Assert.True(string.IsNullOrEmpty(camera.Ip));
+
+        var (drive, reason) = ViscaDrive.TryCreate(
+            set,
+            camera.Id,
+            driveRequested: true,
+            udpSinkFactory: _ => throw new InvalidOperationException(
+                "the example must not construct a socket"));
+
+        Assert.Null(drive);
+        Assert.Contains("not measured", reason);
+    }
+
+    private static string ExampleFile()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(
+                directory.FullName, "prototypes", "framing-controller", "calibration", "cameras.example.json");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException("cameras.example.json not found above the test output.");
     }
 
     private static uint Sequence(byte[] datagram) =>

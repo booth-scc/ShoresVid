@@ -128,7 +128,7 @@ when `calibration/cameras.json` is absent or a value is null.
 
 **Placeholders are for layout and offline tuning only.** The overlay may draw with them so the
 screen looks right; **any path that drives a camera refuses while a drive-relevant field is null**,
-names the field, and sends nothing. `CameraSetup.MissingMeasuredFields` is what that gate reads
+names the field, and sends nothing. `CameraCalibration.MissingMeasuredFields` is what that gate reads
 (computed from the values *and* from what the loader had to substitute), and `ViscaDrive.TryCreate`
 enforces it. This is stated the same way in
 [`calibration/schema.md`](../../calibration/schema.md) and
@@ -152,10 +152,11 @@ enforces it. This is stated the same way in
 | Acceleration limit | 12 °/s² | Controller mechanic, not a framing rule |
 | Prediction horizon | 100 ms + measured command delay | Preview budget **estimate**; slider 0–300 ms overrides |
 
-The example JSON under the prototype carries the same numbers as documentation of the shape, with
-`commandToMotion` null and a clearly named `_latencyBudget` block for the 100 ms/110 ms estimates.
-The shared repo file carries nulls and the vendor's `referenceDefaults`; loading it makes the
-header say the camera is uncalibrated and that placeholders are in use.
+The example JSON under the prototype documents the shape with every contract field null — it is not
+drivable and carries no camera address — with illustrative numbers in a non-contract `_exampleValues`
+block and the 100 ms preview budget in `_previewLatencyBudget`. The shared repo file carries nulls and
+the vendor's `referenceDefaults`; loading it makes the header say the camera is uncalibrated and that
+placeholders are in use.
 
 ## The calibration contract (shared with the calibration ticket)
 

@@ -44,9 +44,10 @@ public class FramingControllerLostTests
 
         Assert.True(lost.Lost);
         Assert.Equal("81 01 06 01 03 03 03 03 FF", lost.Visca.ToHex());
-        Assert.Equal(
-            ViscaZoomCommand.FromPosition(lost.ZoomPosition).ToHex(),
-            lost.ViscaZoom.ToHex());
+
+        // Zoom is absolute: a hold re-sends the current lens position. The controller starts at
+        // position 0, so the datagram is the literal 81 01 04 47 00 00 00 00 FF.
+        Assert.Equal("81 01 04 47 00 00 00 00 FF", lost.ViscaZoom.ToHex());
     }
 
     [Fact]

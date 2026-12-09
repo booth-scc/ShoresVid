@@ -16,6 +16,13 @@ public sealed record HfovSample(double Position, double Hfov);
 /// </summary>
 public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSample> HfovDegrees)
 {
+    /// <summary>
+    /// The vendor's mechanical zoom maximum (research §1.2/§4.2, and the calibration tool's
+    /// <c>ViscaCommands.ZoomPositionMax</c>). A calibration whose <see cref="MaxPosition"/> is outside
+    /// <c>(0, this]</c> cannot be driven.
+    /// </summary>
+    public const double MechanicalMaxPosition = 0x4000;
+
     /// <summary>Resting zoom position at the start of the calibration run; null when not recorded.</summary>
     public int? HomePosition { get; init; }
 

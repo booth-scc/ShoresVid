@@ -56,18 +56,24 @@ public class ViscaVelocityCommandTests
     public void Zoom_is_the_documented_absolute_command_with_four_nibbles()
     {
         // Zoom position 0x4000: four nibbles 04 00 00 00, exactly the shape in research §1.1.
-        var zoom = ViscaZoomCommand.FromPosition(0x4000);
+        var zoom = ViscaZoomCommand.FromPosition(0x4000, maxPosition: 0x4000);
 
         Assert.Equal("81 01 04 47 04 00 00 00 FF", zoom.ToHex());
         Assert.Equal(new byte[] { 0x81, 0x01, 0x04, 0x47, 0x04, 0x00, 0x00, 0x00, 0xFF }, zoom.ToBytes());
     }
 
     [Fact]
-    public void Zoom_rounds_and_clamps_into_the_16_bit_field()
+    public void Zoom_clamps_to_the_calibrated_mechanical_maximum_not_the_16_bit_field()
     {
-        Assert.Equal(0, ViscaZoomCommand.FromPosition(-50).Position);
-        Assert.Equal(0xFFFF, ViscaZoomCommand.FromPosition(99999).Position);
-        Assert.Equal("81 01 04 47 00 03 0E 08 FF", ViscaZoomCommand.FromPosition(0x03E8).ToHex());
+        // 0x4000 is the vendor's zoom maximum; asking beyond it must not produce 0xFFFF.
+        Assert.Equal(0x4000, ViscaZoomCommand.FromPosition(99999, maxPosition: 0x4000).Position);
+        Assert.Equal("81 01 04 47 04 00 00 00 FF", ViscaZoomCommand.FromPosition(99999, 0x4000).ToHex());
+
+        // A camera calibrated to a smaller maximum clamps there.
+        Assert.Equal(0x0800, ViscaZoomCommand.FromPosition(4000, maxPosition: 0x0800).Position);
+
+        Assert.Equal(0, ViscaZoomCommand.FromPosition(-50, maxPosition: 0x4000).Position);
+        Assert.Equal("81 01 04 47 00 03 0E 08 FF", ViscaZoomCommand.FromPosition(0x03E8, 0x4000).ToHex());
     }
 
     [Fact]
@@ -75,7 +81,7 @@ public class ViscaVelocityCommandTests
     {
         // BirdDog documents no velocity zoom, so the only zoom payload this project can emit is the
         // absolute one. Guard against a future "convenience" stop or 2p/3p byte creeping back in.
-        var zoomBytes = ViscaZoomCommand.FromPosition(1234).ToBytes();
+        var zoomBytes = ViscaZoomCommand.FromPosition(1234, maxPosition: 0x4000).ToBytes();
 
         Assert.Equal(0x47, zoomBytes[3]);
         Assert.Equal(9, zoomBytes.Length);

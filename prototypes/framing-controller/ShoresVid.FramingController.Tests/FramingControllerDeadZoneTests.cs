@@ -83,10 +83,9 @@ public class FramingControllerDeadZoneTests
             Assert.True(command.Visca.IsStop);
             Assert.Equal("81 01 06 01 03 03 03 03 FF", command.Visca.ToHex());
 
-            // Zoom is absolute, so "no zoom motion" is the current lens position, not a stop command.
-            Assert.Equal(
-                ViscaZoomCommand.FromPosition(command.ZoomPosition).ToHex(),
-                command.ViscaZoom.ToHex());
+            // Zoom is absolute, so "no zoom motion" is the current lens position. These fixtures start
+            // at zoom 0, so the datagram is the literal 81 01 04 47 00 00 00 00 FF.
+            Assert.Equal("81 01 04 47 00 00 00 00 FF", command.ViscaZoom.ToHex());
         }
 
         Assert.Equal(initialPan, controller.Pose.PanDegrees);

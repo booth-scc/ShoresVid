@@ -74,8 +74,10 @@ internal sealed class SimulatedCamera : IViscaTransport
     {
         if (payload is [0x81, 0x01, 0x06, 0x02, _, _, ..])
         {
-            Pan = Math.Clamp(Decode(payload[6..10]), PanMin, PanMax);
-            Tilt = Math.Clamp(Decode(payload[10..14]), TiltMin, TiltMax);
+            // The calibration tool writes and reads positions as signed counts, so the simulator
+            // decodes the 16-bit field the same way (unchecked (short)).
+            Pan = Math.Clamp((int)unchecked((short)Decode(payload[6..10])), PanMin, PanMax);
+            Tilt = Math.Clamp((int)unchecked((short)Decode(payload[10..14])), TiltMin, TiltMax);
             return;
         }
 
