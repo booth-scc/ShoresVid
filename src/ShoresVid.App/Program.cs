@@ -11,7 +11,9 @@ internal static class Program
     public static int Main(string[] args)
     {
         var paths = AppPaths.ForCurrentMachine();
-        var startup = AppBootstrap.Load(args, paths);
+        var kioskArguments = KioskCommandLine.Parse(args);
+        var startup = AppBootstrap.Load(kioskArguments.Remaining, paths);
+        var kiosk = kioskArguments.Requested || (startup.Config?.Config?.Ui.Kiosk ?? false);
         var appVersion = GetAppVersion();
         var (log, warning) = CreateLog(startup, paths);
 
@@ -35,9 +37,17 @@ internal static class Program
                     ("kiosk", config.Ui.Kiosk));
             }
 
+            if (kiosk)
+            {
+                log.Information(
+                    "kiosk.enabled",
+                    "Kiosk mode: full screen with no window chrome",
+                    ("exit-gesture", KioskExit.GestureText));
+            }
+
             var shell = new ShellModel(appVersion, startup, warning is null ? [] : [warning]);
 
-            BuildAvaloniaApp(shell).StartWithClassicDesktopLifetime(args);
+            BuildAvaloniaApp(shell, kiosk, log).StartWithClassicDesktopLifetime([.. kioskArguments.Remaining]);
 
             log.Information("shutdown", "ShoresVid closed");
             return 0;
@@ -60,8 +70,8 @@ internal static class Program
             .WithInterFont()
             .LogToTrace();
 
-    public static AppBuilder BuildAvaloniaApp(ShellModel shell)
-        => AppBuilder.Configure<App>(() => new App(shell))
+    public static AppBuilder BuildAvaloniaApp(ShellModel shell, bool kiosk, IAppLog? log)
+        => AppBuilder.Configure<App>(() => new App(shell, kiosk, log))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
