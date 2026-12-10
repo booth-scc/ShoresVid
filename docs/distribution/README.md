@@ -100,7 +100,7 @@ and exit code 2. The window starts full screen with no window chrome and logs:
 kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+Shift+Q" monitor=<n>
 ```
 
-`monitor` is the requested 1-based number, or empty when `--monitor` was not given. The number counts
+`monitor` is the requested 1-based number, or `null` when `--monitor` was not given. The number counts
 Avalonia's screens; that order has not been confirmed against Windows Display settings on the booth PC.
 
 **Exit key: `Ctrl+Shift+Q`.** It closes ShoresVid through the same shutdown path as the close button
