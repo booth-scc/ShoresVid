@@ -69,9 +69,13 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
                 _holds[cameraId] = hold;
             }
 
+            if (!hold.Active)
+            {
+                hold.Generation++;
+                hold.LastCause = null;
+            }
+
             hold.Active = true;
-            hold.Generation++;
-            hold.LastCause = null;
             hold.Deadline = _time.GetUtcNow() + _options.LeaseLifetime;
             hold.Timer ??= _time.CreateTimer(
                 OnLeaseExpired,
@@ -106,6 +110,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
+        KnownCamera(cameraId);
 
         if (!RentStop(cameraId, SafetyStopCause.Released, requireHeld: true))
         {
@@ -244,6 +249,8 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             {
                 hold.Active = false;
                 hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                hold.Timer?.Dispose();
+                hold.Timer = null;
             }
         }
 
@@ -450,7 +457,21 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
                 ["detail"] = detail,
             });
 
-        Stopped?.Invoke(this, outcome);
+        try
+        {
+            Stopped?.Invoke(this, outcome);
+        }
+        catch (Exception exception)
+        {
+            _log.Error(
+                "safety.stop.handler-failed",
+                $"A safety stop observer threw for {name} ({cause}): {exception.Message}",
+                ("camera", cameraId),
+                ("cause", cause.ToString()),
+                ("outcome", delivery.ToString()),
+                ("detail", exception.Message));
+        }
+
         return outcome;
     }
 
