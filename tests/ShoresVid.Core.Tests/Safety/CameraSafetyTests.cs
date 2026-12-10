@@ -1,4 +1,5 @@
 using ShoresVid.Core.Actuation;
+using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Safety;
 
 namespace ShoresVid.Core.Tests.Safety;
@@ -140,5 +141,44 @@ public class CameraSafetyTests
         Assert.Equal(0, fixture.Guard.Cam3Transport.StopCalls);
         Assert.IsType<CommandOutcome.Applied>(
             await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+    }
+
+    [Fact]
+    public async Task Quit_stops_every_camera_within_the_budget_and_drops_the_queue()
+    {
+        var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        fixture.Guard.Cam1Transport.QueuedMoves = 1;
+        fixture.Guard.Cam3Transport.QueuedMoves = 2;
+
+        var never = new TaskCompletionSource<CameraMoveResult>();
+        fixture.Guard.Cam3Transport.StopWaitsFor = never.Task;
+
+        var dispose = fixture.Supervisor.DisposeAsync().AsTask();
+
+        Assert.False(dispose.IsCompleted);
+        Assert.Equal(0, fixture.Guard.Cam1Transport.QueuedMoves);
+        Assert.Equal(0, fixture.Guard.Cam3Transport.QueuedMoves);
+
+        fixture.Guard.Clock.Advance(TimeSpan.FromMilliseconds(1999));
+        Assert.False(dispose.IsCompleted);
+
+        fixture.Guard.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        await dispose;
+
+        Assert.Equal(2, stops.Count);
+
+        var cam1 = Assert.Single(stops, stop => stop.CameraId == SafetyFixture.Cam1);
+        Assert.Equal(SafetyStopCause.Quit, cam1.Cause);
+        Assert.Equal(SafetyStopDelivery.Delivered, cam1.Delivery);
+
+        var cam3 = Assert.Single(stops, stop => stop.CameraId == SafetyFixture.Cam3);
+        Assert.Equal(SafetyStopCause.Quit, cam3.Cause);
+        Assert.Equal(SafetyStopDelivery.Undelivered, cam3.Delivery);
+
+        Assert.Equal(1, fixture.Guard.Cam1Transport.StopCalls);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
     }
 }

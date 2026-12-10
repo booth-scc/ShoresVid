@@ -68,6 +68,8 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             }
 
             hold.Active = true;
+            hold.Generation++;
+            hold.LastCause = null;
             hold.Deadline = _time.GetUtcNow() + _options.LeaseLifetime;
             hold.Timer ??= _time.CreateTimer(
                 OnLeaseExpired,
@@ -103,13 +105,14 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
 
-        if (!TakeHold(cameraId))
+        if (!RentStop(cameraId, SafetyStopCause.Released, requireHeld: true))
         {
             return Skipped(cameraId, SafetyStopCause.Released, "no manual move was in flight");
         }
 
-        return await StopAsync(cameraId, SafetyStopCause.Released, cancellationToken)
+        var (delivery, detail) = await AskCameraToStopAsync(cameraId, cancellationToken)
             .ConfigureAwait(false);
+        return Report(cameraId, SafetyStopCause.Released, delivery, detail);
     }
 
     /// <summary>Stops one Camera with an explicit cause and reports the delivery outcome.</summary>
@@ -126,14 +129,18 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             return Skipped(cameraId, cause, "the supervisor is disposed");
         }
 
-        _ = TakeHold(cameraId);
+        if (!RentStop(cameraId, cause, requireHeld: false))
+        {
+            return Skipped(cameraId, cause, "this cause already stopped the current motion");
+        }
 
-        return await StopCoreAsync(cameraId, cause, cancellationToken).ConfigureAwait(false);
+        var (delivery, detail) = await AskCameraToStopAsync(cameraId, cancellationToken)
+            .ConfigureAwait(false);
+        return Report(cameraId, cause, delivery, detail);
     }
 
-    private async Task<SafetyStopOutcome> StopCoreAsync(
+    private async Task<(SafetyStopDelivery Delivery, string Detail)> AskCameraToStopAsync(
         string cameraId,
-        SafetyStopCause cause,
         CancellationToken cancellationToken)
     {
         CommandOutcome outcome;
@@ -143,37 +150,83 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            return Report(
-                cameraId,
-                cause,
-                SafetyStopDelivery.Undelivered,
-                "the stop was cancelled before it was sent");
+            return (SafetyStopDelivery.Undelivered, "the stop was cancelled before it was sent");
+        }
+        catch (Exception exception)
+        {
+            return (SafetyStopDelivery.Undelivered, $"the stop threw: {exception.Message}");
         }
 
         return outcome switch
         {
             CommandOutcome.Applied applied when applied.TransportResults.All(result => result.Succeeded) =>
-                Report(cameraId, cause, SafetyStopDelivery.Delivered, "the camera acknowledged the stop"),
+                (SafetyStopDelivery.Delivered, "the camera acknowledged the stop"),
             CommandOutcome.Applied applied =>
-                Report(
-                    cameraId,
-                    cause,
-                    SafetyStopDelivery.Undelivered,
+                (SafetyStopDelivery.Undelivered,
                     applied.TransportResults.FirstOrDefault(result => !result.Succeeded) is { } failed
                         ? $"the camera did not confirm the stop: {failed.Outcome} — {failed.Detail}"
                         : "the camera did not confirm the stop"),
             CommandOutcome.Refused refused =>
-                Report(cameraId, cause, SafetyStopDelivery.Undelivered, refused.Reason),
+                (SafetyStopDelivery.Undelivered, refused.Reason),
             _ =>
-                Report(cameraId, cause, SafetyStopDelivery.Undelivered, "the stop was not sent"),
+                (SafetyStopDelivery.Undelivered, "the stop was not sent"),
         };
     }
 
-    public ValueTask DisposeAsync()
+    /// <summary>
+    /// Stops every Camera once with one cause, inside a single budget for the whole pass. A stop
+    /// that ignores cancellation still cannot hold shutdown past the budget.
+    /// </summary>
+    public async Task<IReadOnlyList<SafetyStopOutcome>> StopAllAsync(
+        SafetyStopCause cause,
+        CancellationToken cancellationToken = default)
+    {
+        var cameraIds = _commands.Transports.Keys.ToArray();
+        using var budget = new CancellationTokenSource(_options.ShutdownBudget, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+
+        var stops = cameraIds
+            .Select(cameraId => StopWithinAsync(cameraId, cause, linked.Token, budget.Token))
+            .ToArray();
+
+        return await Task.WhenAll(stops).ConfigureAwait(false);
+    }
+
+    private async Task<SafetyStopOutcome> StopWithinAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        CancellationToken stopToken,
+        CancellationToken budgetToken)
+    {
+        if (!RentStop(cameraId, cause, requireHeld: false))
+        {
+            return Skipped(cameraId, cause, "this cause already stopped the current motion");
+        }
+
+        SafetyStopDelivery delivery;
+        string detail;
+
+        try
+        {
+            (delivery, detail) = await AskCameraToStopAsync(cameraId, stopToken)
+                .WaitAsync(budgetToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            delivery = SafetyStopDelivery.Undelivered;
+            detail =
+                $"the stop was not confirmed within the {_options.ShutdownBudget.TotalMilliseconds:0} ms safety budget";
+        }
+
+        return Report(cameraId, cause, delivery, detail);
+    }
+
+    public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         _switcher.Changed -= OnSwitcherChanged;
@@ -187,7 +240,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             }
         }
 
-        return ValueTask.CompletedTask;
+        await StopAllAsync(SafetyStopCause.Quit).ConfigureAwait(false);
     }
 
     private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot)
@@ -237,7 +290,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     private void StopHeldInBackground(string cameraId, SafetyStopCause cause)
     {
-        if (TakeHold(cameraId))
+        if (RentStop(cameraId, cause, requireHeld: true))
         {
             _ = StopInBackgroundAsync(cameraId, cause);
         }
@@ -258,9 +311,9 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             expired = _time.GetUtcNow() >= hold.Deadline;
         }
 
-        if (expired && TakeHold(cameraId))
+        if (expired)
         {
-            _ = StopInBackgroundAsync(cameraId, SafetyStopCause.LeaseLost);
+            StopHeldInBackground(cameraId, SafetyStopCause.LeaseLost);
         }
     }
 
@@ -268,7 +321,9 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
     {
         try
         {
-            await StopAsync(cameraId, cause).ConfigureAwait(false);
+            var (delivery, detail) = await AskCameraToStopAsync(cameraId, CancellationToken.None)
+                .ConfigureAwait(false);
+            Report(cameraId, cause, delivery, detail);
         }
         catch (Exception exception)
         {
@@ -282,17 +337,30 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
     }
 
-    private bool TakeHold(string cameraId)
+    private bool RentStop(string cameraId, SafetyStopCause cause, bool requireHeld)
     {
         lock (_gate)
         {
-            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            if (!_holds.TryGetValue(cameraId, out var hold))
+            {
+                hold = new HoldState();
+                _holds[cameraId] = hold;
+            }
+
+            if (requireHeld && !hold.Active)
+            {
+                return false;
+            }
+
+            if (hold.LastCause == cause && hold.LastStoppedGeneration == hold.Generation)
             {
                 return false;
             }
 
             hold.Active = false;
             hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            hold.LastCause = cause;
+            hold.LastStoppedGeneration = hold.Generation;
             return true;
         }
     }
@@ -347,5 +415,11 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         public DateTimeOffset Deadline { get; set; }
 
         public ITimer? Timer { get; set; }
+
+        public long Generation { get; set; }
+
+        public SafetyStopCause? LastCause { get; set; }
+
+        public long LastStoppedGeneration { get; set; } = -1;
     }
 }
