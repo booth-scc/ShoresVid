@@ -53,13 +53,110 @@ internal static class SwitcherSnapshots
         Age: null);
 }
 
+/// <summary>
+/// A clock the test moves by hand, including the timers the code under test creates with it.
+/// No test waits on the wall clock: <see cref="Advance"/> fires every timer that became due.
+/// </summary>
 internal sealed class ManualClock : TimeProvider
 {
+    private readonly Lock _gate = new();
+    private readonly List<ManualTimer> _timers = [];
+
     public DateTimeOffset Now { get; private set; } = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow() => Now;
 
-    public void Advance(TimeSpan by) => Now += by;
+    public override ITimer CreateTimer(
+        TimerCallback callback,
+        object? state,
+        TimeSpan dueTime,
+        TimeSpan period)
+    {
+        var timer = new ManualTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    public void Advance(TimeSpan by)
+    {
+        var target = Now + by;
+
+        while (true)
+        {
+            ManualTimer? due;
+            lock (_gate)
+            {
+                due = _timers
+                    .Where(timer => timer.DueAt is { } at && at <= target)
+                    .OrderBy(timer => timer.DueAt)
+                    .FirstOrDefault();
+
+                if (due is null)
+                {
+                    Now = target;
+                    return;
+                }
+
+                Now = due.DueAt!.Value;
+                if (due.Period is { } period && period > TimeSpan.Zero)
+                {
+                    due.DueAt = Now + period;
+                }
+                else
+                {
+                    due.DueAt = null;
+                    _timers.Remove(due);
+                }
+            }
+
+            due.Fire();
+        }
+    }
+
+    private sealed class ManualTimer(ManualClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        public DateTimeOffset? DueAt { get; set; }
+
+        public TimeSpan? Period { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            lock (clock._gate)
+            {
+                clock._timers.Remove(this);
+                Period = period == Timeout.InfiniteTimeSpan ? null : period;
+
+                if (dueTime == Timeout.InfiniteTimeSpan)
+                {
+                    DueAt = null;
+                }
+                else
+                {
+                    DueAt = clock.Now + dueTime;
+                    clock._timers.Add(this);
+                }
+            }
+
+            return true;
+        }
+
+        public void Dispose()
+        {
+            lock (clock._gate)
+            {
+                DueAt = null;
+                clock._timers.Remove(this);
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+
+        public void Fire() => callback(state);
+    }
 }
 
 internal sealed record PanTiltCall(ushort PanCounts, ushort TiltCounts, byte PanSpeed, byte TiltSpeed);
@@ -75,16 +172,30 @@ internal sealed class FakeCameraTransport : ICameraTransport
     public CameraMoveResult MoveResult { get; set; } =
         new(CameraMoveOutcome.Completed, "the fake camera completed the move");
 
+    public CameraMoveResult StopResult { get; set; } =
+        new(CameraMoveOutcome.Completed, "the fake camera completed the stop");
+
+    /// <summary>Moves this fake pretends are queued; a stop drops them, as the real transport does.</summary>
+    public int QueuedMoves { get; set; }
+
+    public int DroppedMoves { get; private set; }
+
+    /// <summary>When set, a stop waits on this task and ignores the token, like a wedged transport.</summary>
+    public Task<CameraMoveResult>? StopWaitsFor { get; set; }
+
     public List<PanTiltCall> Moves { get; } = [];
 
     public List<ushort> Zooms { get; } = [];
 
     public int StopCalls { get; private set; }
 
-    public event EventHandler<CameraStateChangedEventArgs>? StateChanged
+    public event EventHandler<CameraStateChangedEventArgs>? StateChanged;
+
+    public void SetState(CameraConnectionState next)
     {
-        add { }
-        remove { }
+        var previous = State;
+        State = next;
+        StateChanged?.Invoke(this, new CameraStateChangedEventArgs(previous, next));
     }
 
     public Task<CameraMoveResult> MoveToAsync(
@@ -106,10 +217,12 @@ internal sealed class FakeCameraTransport : ICameraTransport
         return Task.FromResult(MoveResult);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken = default)
+    public Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
     {
         StopCalls++;
-        return Task.CompletedTask;
+        DroppedMoves += QueuedMoves;
+        QueuedMoves = 0;
+        return StopWaitsFor ?? Task.FromResult(StopResult);
     }
 
     public Task<CameraPosition?> PollPositionAsync(CancellationToken cancellationToken = default) =>

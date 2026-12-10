@@ -35,9 +35,11 @@ internal interface ICameraTransport : IAsyncDisposable
 
     /// <summary>
     /// Sends the explicit stop now, drops every queued move, and abandons the move in flight.
-    /// Repeated calls are safe; each one still sends the stop.
+    /// Repeated calls are safe; each one still sends the stop. The result says whether the camera
+    /// acknowledged it, so a safety stop that could not be delivered can be reported rather than
+    /// assumed.
     /// </summary>
-    Task StopAsync(CancellationToken cancellationToken = default);
+    Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Polls pan/tilt and zoom, at most once per configured poll interval across all callers.
