@@ -33,7 +33,6 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private readonly TimeProvider _clock;
     private readonly bool _configValid;
 
-    private readonly Dictionary<string, ShotConfig> _shotsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PreviewFrame?> _heldFrames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastFrameAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _connectingSince = new(StringComparer.Ordinal);
@@ -76,11 +75,6 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
         if (config is not null)
         {
-            foreach (var shot in config.Shots)
-            {
-                _shotsById[shot.Id] = shot;
-            }
-
             Sources = config.Cameras.Select(camera => new SourceTileViewModel(camera)).ToArray();
         }
         else
@@ -755,7 +749,6 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             IReadOnlyList<ConfigError> errors = _configErrors.Count > 0
                 ? _configErrors
                 : [new ConfigError("config.unavailable", "the config could not be loaded")];
-
 
             return new FailureBanner(
                 FailureKind.ConfigError,
