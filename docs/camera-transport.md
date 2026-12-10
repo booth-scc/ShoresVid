@@ -58,10 +58,11 @@ public interface ICameraTransport : IAsyncDisposable
 | Poll reply validated before use | both replies must parse; position only then published | `A_poll_returns_the_cameras_position_and_publishes_it` |
 | Offline from silence; queue cleared | N consecutive failed conversations; backoff probes | `Silence_makes_the_camera_offline...`, `Going_offline_clears_the_queue_and_reconnecting_does_not_resume_it` |
 | Never throws on a network error | outcomes + log lines; open failure is a retried state | `An_unreachable_socket_is_a_state_and_a_log_line_not_an_exception` |
+| A poisoned UDP socket is reopened | receive error closes the link, then open with backoff | `A_receive_error_reopens_the_link_and_the_heartbeat_recovers` |
 | Real socket path | `UdpViscaDatagramLink` against 127.0.0.1 | `A_real_udp_loopback_camera_answers_a_move_and_a_poll` |
 
 Defaults are constructor parameters in `ViscaCameraOptions`, deliberately **not** config keys
-(`docs/config/schema.md` is unchanged and the example stays as it was): ACK 100 ms, completion
+(this ticket touched neither `docs/config/schema.md` nor `example.json`): ACK 100 ms, completion
 500 ms, pacing 200 ms, poll interval 100 ms, offline after 3 failures, reconnect backoff
 250 ms → 2 s, dispose stop budget 500 ms, two outstanding moves. The completion timeout and the
 dispose budget are additions to the ticket's 100 ms figure, because a full-travel absolute move
@@ -124,5 +125,6 @@ All of these are research §10 steps; this module only needs the first three to 
 - **No App wiring.** `ShoresVid.App` does not construct a transport; the module is a library seam
   for the Follow and operator-screen tickets. Nothing in `tools/ShoresVid.Calibration` is used by
   production code.
-- **No config change.** Every timing is a `ViscaCameraOptions` constructor parameter with a safe
-  default; nothing was added to `docs/config/schema.md` or `example.json`.
+- **No config change from this ticket.** Every timing is a `ViscaCameraOptions` constructor
+  parameter with a safe default; nothing was added to `docs/config/schema.md` or `example.json`.
+  (The integration merge brought an unrelated `example.json` change from the previews ticket.)
