@@ -46,7 +46,7 @@ One window, 1440 × 940 by default:
 - **Four source tiles** — `Cam-1`, `Cam-2S Maki`, `Cam-3`, `Cam-4`, each with its mount, a labelled
   `◉ PICTURE UNAVAILABLE` panel, `LIVE`/`NEXT` badges, and an amber marker on the source the control
   panel is bound to: `◀ THESE CONTROLS MOVE THIS CAMERA` for a PTZ head, and
-  `◀ THIS SOURCE IS SELECTED — FIXED PICTURE` for the box.
+  `◀ NO CONTROLS — FIXED PICTURE` for the box.
 - **Controls panel** — the heading names the camera the controls move (`· NEXT` or `· LIVE`), a
   pan/tilt pad, zoom −/+, and a shot grid with in-memory shots (`Wide`, `Waist – centre`,
   `Close – lectern`) and recall. For the Maki the panel is replaced by an explanation: fixed source,

@@ -87,7 +87,9 @@ asks on every pan, tilt, zoom, Shot recall and Follow start on a Live camera, wh
 reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the exact
 command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
 screen can promise *nothing moved*. During a transition, both on-air sources are treated as Live,
-so a command on either raises the confirmation.
+so a command on either raises the confirmation. While a confirmation is open, pressing any control
+(including a hold or `Save shot`) does not act and says *Finish or cancel the Live confirmation
+first.*; it never silently does nothing.
 
 **Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
 Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
@@ -179,6 +181,14 @@ flush.
   the named command, expiry, Shot recall through the port, and a disabled panel never reaching it.
 - a safety stop reported with the supervisor's cause and delivery, an undelivered stop carrying the
   transport reason, and a skipped stop staying silent.
+- a held move: one immediate absolute nudge, a repeat on the 200 ms interval, a 10 Hz lease renewal,
+  release on pointer-up, and no repeat after `LeaseLost`, `NextChanged` or `WentLive`; a Live press
+  raising one confirmation and no repeat.
+- a Shot save using the reported position, the grid and the guard's shot list reloading in place, a
+  writer refusal shown rather than swallowed, and no save when the position is unavailable or the
+  panel is disabled.
+- a control pressed while a confirmation is open showing the "finish or cancel" notice.
+- every control label being a signed raw count and never a direction.
 - recovery clearing each banner when its port reports healthy, and a stale picture being removed.
 - the window building headlessly with an unavailable config and with four tiles.
 

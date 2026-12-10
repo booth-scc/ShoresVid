@@ -10,10 +10,11 @@ no volunteer has used the production app, and no number below was measured at a 
 thresholds are drawn from the research budgets and from the map's destination; the first real
 rehearsal should revise them rather than defend them.
 
-Two things do not exist in this repository today, and the plan says so wherever it matters:
+Two things are still unproven or missing, and the plan says so wherever it matters:
 
-- **There is no production app.** The repository holds prototypes (`prototypes/`) and the calibration
-  tool (`tools/ShoresVid.Calibration`), not the Windows app the volunteer would run.
+- **The production app exists but has never run at the booth.** `src/ShoresVid.App` is the Windows
+  app the volunteer would run; nothing in it has been tried against the real ATEM, Cameras, NDI
+  sources or a volunteer. It is not the same as a tested pilot build.
 - **There is no Follow runtime.** Follow is specified in
   [ADR 0004](../adr/0004-follow-belongs-to-the-camera.md) and prototyped offline in
   [`docs/prototypes/framing-controller.md`](../prototypes/framing-controller.md), but nothing in this
@@ -86,8 +87,8 @@ sheet; "checked" without a value is not evidence.
 | 12 | **Shots can be saved before the rehearsal.** In the app's Shot grid, name the Camera on Next's current framing and press `Save shot`; the name appears in `config.json`'s `shots[]` and can be recalled. This is a prerequisite for task 4, which needs saved shots on the real Cameras. | The shot name, Camera, counts and the config line |
 
 Lines 1, 2 and 7 are **not met today**: every calibration field is null, the Companion lock is
-documented but unapplied, ADR 0001 is not in force, and there is no production app in this
-repository. Those are statements about the repository, not about the Pilot.
+documented but unapplied, ADR 0001 is not in force, and the production app has never run at the
+booth. Those are statements about the repository and the build, not about the Pilot.
 
 ## 3. Roles
 
@@ -378,9 +379,9 @@ on the kiosk display.
 - **Fail:** a Camera still moving after 10 s; the app returns in a window on the wrong display; a
   second instance; or a person has to click something.
 
-**Not run:** if the build has no autostart or kiosk mechanism (the map still lists autostart and kiosk
-behaviour as unspecified), task 9 is **not run**, the Pilot is **partial**, and that is a finding
-against the build handoff.
+**Not run:** the build has a kiosk flag and an opt-in autostart script, but neither has been run on
+the booth PC. If the kiosk display or autostart cannot be made to work during setup, task 9 is
+**not run**, the Pilot is **partial**, and that is a finding against the build handoff.
 
 ## 6. Abort criteria
 
