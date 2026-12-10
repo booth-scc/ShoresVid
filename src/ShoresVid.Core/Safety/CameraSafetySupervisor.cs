@@ -1,4 +1,5 @@
 using ShoresVid.Core.Actuation;
+using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Switcher;
 
@@ -41,9 +42,10 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         _options.Validate();
         _lastSwitcher = switcher.Current;
 
-        foreach (var cameraId in commands.Transports.Keys)
+        foreach (var (cameraId, transport) in commands.Transports)
         {
             _switcherInputs[cameraId] = commands.Camera(cameraId).SwitcherInput;
+            transport.StateChanged += OnCameraStateChanged;
         }
 
         _switcher.Changed += OnSwitcherChanged;
@@ -231,6 +233,11 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
         _switcher.Changed -= OnSwitcherChanged;
 
+        foreach (var transport in _commands.Transports.Values)
+        {
+            transport.StateChanged -= OnCameraStateChanged;
+        }
+
         lock (_gate)
         {
             foreach (var hold in _holds.Values)
@@ -285,6 +292,48 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             {
                 StopHeldInBackground(cameraId, SafetyStopCause.NextChanged);
             }
+        }
+    }
+
+    private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change)
+    {
+        if (sender is not ICameraTransport transport)
+        {
+            return;
+        }
+
+        var cameraId = transport.CameraId;
+        var name = _commands.Camera(cameraId).Name;
+
+        if (change.Current == CameraConnectionState.Offline)
+        {
+            _log.Warning(
+                "safety.offline",
+                $"{name} went offline. Its queued motion was dropped and will not resume on reconnect.",
+                ("camera", cameraId),
+                ("previous", change.Previous.ToString()),
+                ("current", change.Current.ToString()),
+                ("outcome", "Reported"));
+        }
+        else if (change.Previous == CameraConnectionState.Offline)
+        {
+            _log.Information(
+                "safety.online",
+                $"{name} is online again. No queued motion resumes.",
+                ("camera", cameraId),
+                ("previous", change.Previous.ToString()),
+                ("current", change.Current.ToString()),
+                ("outcome", "Reported"));
+        }
+
+        if (change.Current != CameraConnectionState.Offline)
+        {
+            return;
+        }
+
+        if (RentStop(cameraId, SafetyStopCause.Offline, requireHeld: false))
+        {
+            _ = StopInBackgroundAsync(cameraId, SafetyStopCause.Offline);
         }
     }
 

@@ -181,4 +181,52 @@ public class CameraSafetyTests
         Assert.Equal(1, fixture.Guard.Cam1Transport.StopCalls);
         Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
     }
+
+    [Fact]
+    public async Task An_offline_transport_is_reported_and_stops_once_with_cause_Offline()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        fixture.Guard.Cam3Transport.StopResult =
+            new CameraMoveResult(CameraMoveOutcome.Offline, "the camera is offline");
+        fixture.Guard.Cam3Transport.SetState(CameraConnectionState.Offline);
+
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyFixture.Cam3, stop.CameraId);
+        Assert.Equal(SafetyStopCause.Offline, stop.Cause);
+        Assert.Equal(SafetyStopDelivery.Undelivered, stop.Delivery);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+        Assert.True(fixture.Guard.Log.Contains("safety.offline"));
+
+        fixture.Guard.Cam3Transport.SetState(CameraConnectionState.Online);
+        fixture.Guard.Clock.Advance(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(fixture.Guard.Cam3Transport.Moves);
+        Assert.Empty(fixture.Guard.Cam3Transport.Zooms);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task A_stop_that_cannot_be_delivered_is_reported_and_never_retried()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        fixture.Guard.Cam3Transport.StopResult =
+            new CameraMoveResult(CameraMoveOutcome.TimedOut, "the stop was not acknowledged");
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        await fixture.Supervisor.ReleaseAsync(SafetyFixture.Cam3);
+
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyStopDelivery.Undelivered, stop.Delivery);
+        Assert.Contains("did not confirm", stop.Detail);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+
+        fixture.Guard.Clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
 }
