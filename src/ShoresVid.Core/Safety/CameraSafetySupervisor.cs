@@ -17,7 +17,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly SafetyOptions _options;
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _held = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HoldState> _holds = new(StringComparer.Ordinal);
     private int _disposed;
 
     public CameraSafetySupervisor(
@@ -51,7 +51,20 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
         lock (_gate)
         {
-            _held.Add(cameraId);
+            if (!_holds.TryGetValue(cameraId, out var hold))
+            {
+                hold = new HoldState();
+                _holds[cameraId] = hold;
+            }
+
+            hold.Active = true;
+            hold.Deadline = _time.GetUtcNow() + _options.LeaseLifetime;
+            hold.Timer ??= _time.CreateTimer(
+                OnLeaseExpired,
+                cameraId,
+                Timeout.InfiniteTimeSpan,
+                Timeout.InfiniteTimeSpan);
+            hold.Timer.Change(_options.LeaseLifetime, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -62,7 +75,14 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
         lock (_gate)
         {
-            return _held.Contains(cameraId);
+            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            {
+                return false;
+            }
+
+            hold.Deadline = _time.GetUtcNow() + _options.LeaseLifetime;
+            hold.Timer?.Change(_options.LeaseLifetime, Timeout.InfiniteTimeSpan);
+            return true;
         }
     }
 
@@ -89,12 +109,14 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
-        var camera = KnownCamera(cameraId);
+        KnownCamera(cameraId);
 
         if (Volatile.Read(ref _disposed) != 0 && cause != SafetyStopCause.Quit)
         {
             return Skipped(cameraId, cause, "the supervisor is disposed");
         }
+
+        _ = TakeHold(cameraId);
 
         CommandOutcome outcome;
         try
@@ -131,15 +153,74 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        Interlocked.Exchange(ref _disposed, 1);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        lock (_gate)
+        {
+            foreach (var hold in _holds.Values)
+            {
+                hold.Active = false;
+                hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            }
+        }
+
         return ValueTask.CompletedTask;
+    }
+
+    private void OnLeaseExpired(object? state)
+    {
+        var cameraId = (string)state!;
+        bool expired;
+
+        lock (_gate)
+        {
+            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            {
+                return;
+            }
+
+            expired = _time.GetUtcNow() >= hold.Deadline;
+        }
+
+        if (expired && TakeHold(cameraId))
+        {
+            _ = StopInBackgroundAsync(cameraId, SafetyStopCause.LeaseLost);
+        }
+    }
+
+    private async Task StopInBackgroundAsync(string cameraId, SafetyStopCause cause)
+    {
+        try
+        {
+            await StopAsync(cameraId, cause).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _log.Error(
+                "safety.stop.failed",
+                $"{cameraId} stop ({cause}) threw instead of reporting: {exception.Message}",
+                ("camera", cameraId),
+                ("cause", cause.ToString()),
+                ("outcome", "Undelivered"),
+                ("detail", exception.Message));
+        }
     }
 
     private bool TakeHold(string cameraId)
     {
         lock (_gate)
         {
-            return _held.Remove(cameraId);
+            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            {
+                return false;
+            }
+
+            hold.Active = false;
+            hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return true;
         }
     }
 
@@ -185,4 +266,13 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     private static SafetyStopOutcome Skipped(string cameraId, SafetyStopCause cause, string detail) =>
         new(cameraId, cause, SafetyStopDelivery.Skipped, detail);
+
+    private sealed class HoldState
+    {
+        public bool Active { get; set; }
+
+        public DateTimeOffset Deadline { get; set; }
+
+        public ITimer? Timer { get; set; }
+    }
 }
