@@ -265,6 +265,36 @@ public class CameraSafetyTests
     }
 
     [Fact]
+    public async Task The_stop_sequence_names_each_cause_in_the_order_it_happened()
+    {
+        var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<string>();
+        fixture.Supervisor.Stopped += (_, outcome) =>
+            stops.Add($"{outcome.CameraId}:{outcome.Cause}:{outcome.Delivery}");
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        await fixture.Supervisor.ReleaseAsync(SafetyFixture.Cam3);
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        fixture.Guard.Switcher.InTransition(live: 1, next: 3);
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        fixture.Guard.Switcher.Stable(live: 3, next: 1);
+
+        await fixture.Supervisor.DisposeAsync();
+
+        Assert.Equal(
+            new[]
+            {
+                "cam-3:Released:Delivered",
+                "cam-3:WentLive:Delivered",
+                "cam-3:NextChanged:Delivered",
+            },
+            stops.Take(3));
+        Assert.Equal(2, stops.Count(stop => stop.EndsWith(":Quit:Delivered", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task A_manual_pan_tilt_or_recall_ends_Follow_while_zoom_does_not()
     {
         await using var fixture = new SafetyFixture(live: 1, next: 3);
