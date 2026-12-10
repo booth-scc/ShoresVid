@@ -215,6 +215,19 @@ public sealed class CameraCommandService : IAsyncDisposable
             ("outcome", "Applied"));
     }
 
+    /// <summary>
+    /// What the screen may say about one source's control link, without exposing a transport. A
+    /// fixed source, or an id that has no transport, comes back with no state and no position.
+    /// </summary>
+    public CameraStatus Status(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
+
+        return _transports.TryGetValue(cameraId, out var transport)
+            ? new CameraStatus(cameraId, transport.State, transport.LastPosition)
+            : new CameraStatus(cameraId, State: null, LastPosition: null);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
