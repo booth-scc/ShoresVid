@@ -259,7 +259,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot)
     {
-        if (!snapshot.IsUsable)
+        if (Volatile.Read(ref _disposed) != 0 || !snapshot.IsUsable)
         {
             return;
         }
@@ -304,7 +304,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change)
     {
-        if (sender is not ICameraTransport transport)
+        if (Volatile.Read(ref _disposed) != 0 || sender is not ICameraTransport transport)
         {
             return;
         }
@@ -354,6 +354,11 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
     private void OnLeaseExpired(object? state)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
         var cameraId = (string)state!;
         bool expired;
 
