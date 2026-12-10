@@ -25,6 +25,7 @@ internal static class Program
         var appVersion = GetAppVersion();
         var (log, warning) = CreateLog(startup, paths);
         OperatorSession? session = null;
+        var exitCode = 0;
 
         try
         {
@@ -61,16 +62,17 @@ internal static class Program
                 log.Warning("startup.warning", warning);
             }
 
-            BuildAvaloniaApp(session.Screen, kiosk, displayArguments.Monitor, log)
+            // The lifetime's code is the app's result: an invalid --monitor requests shutdown with
+            // 2 from the window, and that must reach the process exit rather than be replaced by 0.
+            exitCode = BuildAvaloniaApp(session.Screen, kiosk, displayArguments.Monitor, log)
                 .StartWithClassicDesktopLifetime([.. displayArguments.Remaining]);
 
-            log.Information("shutdown", "ShoresVid closed");
-            return 0;
+            log.Information("shutdown", "ShoresVid closed", ("exit-code", exitCode));
         }
         catch (Exception exception)
         {
             log.Error("app.crashed", "Unhandled exception", ("exception", exception.ToString()));
-            return 1;
+            exitCode = 1;
         }
         finally
         {
@@ -84,10 +86,31 @@ internal static class Program
                     "shutdown.failed",
                     "Shutting down the operator session failed",
                     ("exception", exception.ToString()));
+                exitCode = 1;
+            }
+
+            // An NDI runtime session is known to leave this process unable to exit once it has
+            // been opened, even when NDIlib_destroy returned (research §1). Say so while the log
+            // still exists, flush it, and only then leave; safety stops and the session shutdown
+            // above have already run.
+            var report = session?.PreviewShutdownReport;
+            if (report?.HardExitRequired == true)
+            {
+                log.Information(
+                    "ndi.shutdown.hard-exit",
+                    "Exiting the process after NDI teardown, safety stops and the log flush",
+                    ("timed-out", report.TimedOut));
             }
 
             (log as IDisposable)?.Dispose();
         }
+
+        if (session?.PreviewShutdownReport?.HardExitRequired == true)
+        {
+            Environment.Exit(exitCode);
+        }
+
+        return exitCode;
     }
 
     // Also used by the Avalonia visual designer when no screen is supplied.

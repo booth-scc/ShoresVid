@@ -27,6 +27,11 @@ geometry is measured, but it is **not yet a measurement of the BirdDog install**
 Each Camera's source is the exact `cameras[].ndiName`. There is one receiver per Camera, opened
 when its Preview starts and destroyed when it stops.
 
+When a session that opened the runtime shuts down, the receivers and discovery are destroyed on a
+bounded-wait thread and the app then exits the process after its safety stops and log flush. The
+spike saw the process hang *after* `NDIlib_recv_destroy`/`NDIlib_find_destroy` returned, so a clean
+teardown is not treated as proof that the process can exit by itself (research §1).
+
 ## The four-preview budget
 
 At `bandwidth=lowest` the proxy is 640×360 BGRA at 25/30 fps regardless of the Camera's video

@@ -56,7 +56,7 @@ public class NdiRuntimeIntegrationTests
     }
 
     [NdiRuntimeFact]
-    public void A_real_runtime_session_that_tears_down_in_time_needs_no_hard_exit()
+    public void A_real_runtime_session_that_tears_down_in_time_still_requests_the_process_exit()
     {
         var log = new RecordingLog();
         var engine = PreviewEngine.Open([], new PreviewsConfig(0), log);
@@ -67,8 +67,8 @@ public class NdiRuntimeIntegrationTests
 
         Assert.True(report.Graceful, string.Join("; ", report.Steps));
         Assert.False(report.TimedOut);
-        Assert.False(report.HardExitRequired);
-        Assert.DoesNotContain(
+        Assert.True(report.HardExitRequired);
+        Assert.Contains(
             log.Events,
             entry => entry.EventName == "ndi.shutdown.hard-exit-required");
 

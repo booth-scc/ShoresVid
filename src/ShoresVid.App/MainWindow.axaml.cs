@@ -82,11 +82,12 @@ public partial class MainWindow : Window
                     error,
                     ("monitor", requested),
                     ("monitors", screens.Count));
-                Close();
 
+                // Ask the lifetime to stop with the documented code; do not Close() first, because
+                // the desktop lifetime would then take its default 0 and lose the failure.
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
-                    desktop.Shutdown(2);
+                    AppShutdown.RequestInvalidMonitor(desktop.Shutdown);
                 }
 
                 return;
