@@ -297,8 +297,10 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_state.SilenceExceeded())
+            if (_state.Snapshot().Connection != SwitcherConnection.Connected)
             {
+                // A consumer can observe the silence timeout before this loop does; the
+                // snapshot is the single place the timeout is applied.
                 throw new AtemSessionException(
                     $"no valid packet from the switcher for {_options.SilenceTimeout}");
             }

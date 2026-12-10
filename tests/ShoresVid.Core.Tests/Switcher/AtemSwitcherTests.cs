@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Switcher;
@@ -216,12 +218,38 @@ public class AtemSwitcherTests
     }
 
     [Fact]
+    public async Task An_unreachable_switcher_never_reports_live_or_next()
+    {
+        var log = new RecordingLog();
+        var port = FreeLoopbackPort();
+        await using var switcher = new AtemSwitcher(Options(port), log);
+
+        switcher.Start();
+        await Eventually.Until(
+            () => log.Contains("switcher.disconnected", LogLevel.Warning),
+            "the unreachable switcher to be reported");
+
+        var snapshot = switcher.Current;
+        Assert.Equal(SwitcherPhase.Unknown, snapshot.Phase);
+        Assert.False(snapshot.IsUsable);
+        Assert.Null(snapshot.Live);
+        Assert.Null(snapshot.Next);
+        Assert.Empty(snapshot.OnAirInputs);
+    }
+
+    [Fact]
     public void The_switcher_config_supplies_the_host_and_port()
     {
         var options = AtemSwitcherOptions.FromConfig(new SwitcherConfig("192.168.10.159", 9911));
 
         Assert.Equal("192.168.10.159", options.Host);
         Assert.Equal(9911, options.Port);
+    }
+
+    private static int FreeLoopbackPort()
+    {
+        using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
     }
 
     private static AtemSwitcherOptions Options(int port) => new()

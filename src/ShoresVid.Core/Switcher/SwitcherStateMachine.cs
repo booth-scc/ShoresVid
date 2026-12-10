@@ -110,8 +110,7 @@ public sealed class SwitcherStateMachine
     /// again after the transition ends. That keeps both inputs on air for the guard rather than
     /// briefly reporting a program input that may already be off air.
     /// </summary>
-    public void TransitionPosition(bool inTransition)
-    {
+    public void TransitionPosition(bool inTransition)    {
         lock (_gate)
         {
             if (_connection != SwitcherConnection.Connected)
@@ -152,15 +151,11 @@ public sealed class SwitcherStateMachine
         }
     }
 
-    /// <summary>True once no valid packet has arrived within the configured silence timeout.</summary>
-    public bool SilenceExceeded()
-    {
-        lock (_gate)
-        {
-            return SilenceExceededLocked();
-        }
-    }
-
+    /// <summary>
+    /// True once no valid packet has arrived within the configured silence timeout. The
+    /// client polls the snapshot during its session loop, so a timeout observed here also
+    /// ends the session and triggers a reconnect.
+    /// </summary>
     public SwitcherSnapshot Snapshot()
     {
         lock (_gate)
