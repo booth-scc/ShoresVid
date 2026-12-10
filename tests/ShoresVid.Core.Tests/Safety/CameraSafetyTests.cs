@@ -1,5 +1,6 @@
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
+using ShoresVid.Core.Logging;
 using ShoresVid.Core.Safety;
 
 namespace ShoresVid.Core.Tests.Safety;
@@ -228,5 +229,61 @@ public class CameraSafetyTests
 
         fixture.Guard.Clock.Advance(TimeSpan.FromSeconds(30));
         Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task Stopping_an_already_stopped_camera_sends_one_command_per_cause()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+
+        var first = await fixture.Supervisor.StopAsync(SafetyFixture.Cam3, SafetyStopCause.NextChanged);
+        var again = await fixture.Supervisor.StopAsync(SafetyFixture.Cam3, SafetyStopCause.NextChanged);
+        var otherCause = await fixture.Supervisor.StopAsync(SafetyFixture.Cam3, SafetyStopCause.WentLive);
+
+        Assert.Equal(SafetyStopDelivery.Delivered, first.Delivery);
+        Assert.Equal(SafetyStopDelivery.Skipped, again.Delivery);
+        Assert.Equal(SafetyStopDelivery.Delivered, otherCause.Delivery);
+        Assert.Equal(2, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task A_release_says_camera_cause_and_delivery_in_the_log()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        await fixture.Supervisor.ReleaseAsync(SafetyFixture.Cam3);
+
+        var entry = Assert.Single(
+            fixture.Guard.Log.Entries,
+            item => item.EventName == "safety.stop");
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Equal(SafetyFixture.Cam3, entry.Fields!["camera"]);
+        Assert.Equal("Released", entry.Fields["cause"]);
+        Assert.Equal("Delivered", entry.Fields["outcome"]);
+        Assert.Contains("Cam-3", entry.Message);
+    }
+
+    [Fact]
+    public async Task A_manual_pan_tilt_or_recall_ends_Follow_while_zoom_does_not()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.NudgeAsync(SafetyFixture.Cam3, 10, 0));
+        Assert.IsType<CommandOutcome.Refused>(
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.ZoomAsync(SafetyFixture.Cam3, 50));
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.RecallAsync(SafetyFixture.Cam3, "wide-cam-3"));
+        Assert.IsType<CommandOutcome.Refused>(
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
     }
 }
