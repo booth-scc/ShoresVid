@@ -13,6 +13,7 @@ public static class ViscaCommands
     public const byte PanSpeedMax = 24;
     public const byte TiltSpeedMin = 1;
     public const byte TiltSpeedMax = 21;
+    public const ushort ZoomPositionMax = 0x4000;
 
     /// <summary><c>81 01 06 02 vv ww 0p0p0p0p 0t0t0t0t FF</c> — absolute pan/tilt.</summary>
     public static byte[] PanTiltAbsolute(ushort panCounts, ushort tiltCounts, byte panSpeed, byte tiltSpeed)
@@ -33,9 +34,17 @@ public static class ViscaCommands
         return payload;
     }
 
-    /// <summary><c>81 01 04 47 0p0q0r0s FF</c> — absolute zoom.</summary>
+    /// <summary><c>81 01 04 47 0p0q0r0s FF</c> — absolute zoom, 0 to the documented 0x4000.</summary>
     public static byte[] ZoomAbsolute(ushort position)
     {
+        if (position > ZoomPositionMax)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(position),
+                position,
+                $"Zoom position is documented as 0-0x{ZoomPositionMax:X4} (research §4.2); a larger value is refused before it reaches the camera.");
+        }
+
         var payload = new byte[9];
         payload[0] = 0x81;
         payload[1] = 0x01;

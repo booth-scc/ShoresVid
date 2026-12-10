@@ -17,6 +17,13 @@ public interface IViscaDatagramLink : IDisposable
 
     /// <summary>Waits for one datagram; only cancellation ends the wait.</summary>
     Task<byte[]> ReceiveAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Closes the socket without ending the link's life, so a later <see cref="OpenAsync"/> creates
+    /// a fresh one after a receive error. Connected UDP sockets can be poisoned by an ICMP error;
+    /// the transport reopens rather than spinning on a dead socket.
+    /// </summary>
+    void Close();
 }
 
 /// <summary>
@@ -89,5 +96,7 @@ public sealed class UdpViscaDatagramLink : IViscaDatagramLink
         return result.Buffer;
     }
 
-    public void Dispose() => _client?.Dispose();
+    public void Close() => Interlocked.Exchange(ref _client, null)?.Dispose();
+
+    public void Dispose() => Close();
 }

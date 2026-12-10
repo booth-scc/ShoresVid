@@ -236,8 +236,8 @@ public sealed class ViscaCameraTransport : ICameraTransport
 
         StateChanged = null;
         _shutdown.Dispose();
-        _moveSignal.Dispose();
-        _pollGate.Dispose();
+        // The semaphores are deliberately not disposed: a caller may still be inside a poll that
+        // raced disposal, and SemaphoreSlim holds no OS handle unless its WaitHandle is asked for.
     }
 
     private Task<CameraMoveResult> OfferMove(byte[] payload, string what, CancellationToken cancellationToken)
@@ -377,9 +377,10 @@ public sealed class ViscaCameraTransport : ICameraTransport
             {
                 _log.Warning(
                     "camera.transport.receive-error",
-                    $"Camera {_cameraId} could not receive a datagram: {exception.Message}",
+                    $"Camera {_cameraId} could not receive a datagram: {exception.Message}. Reopening the link.",
                     ("camera", _cameraId));
-                await DelayAsync(CurrentBackoff(), cancellationToken).ConfigureAwait(false);
+                _link.Close();
+                await OpenWithRetryAsync(cancellationToken).ConfigureAwait(false);
                 continue;
             }
 

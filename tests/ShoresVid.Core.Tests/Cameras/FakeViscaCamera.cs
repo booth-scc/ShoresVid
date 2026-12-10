@@ -93,6 +93,11 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
 
     public bool AlwaysFailToOpen { get; set; }
 
+    /// <summary>The next N receives throw a socket error, as a poisoned connected UDP socket can.</summary>
+    public int ReceiveFailuresRemaining { get; set; }
+
+    public int OpenCalls { get; private set; }
+
     public IReadOnlyList<SentDatagram> Sent
     {
         get
@@ -120,6 +125,7 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
             throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostUnreachable);
         }
 
+        OpenCalls++;
         return Task.CompletedTask;
     }
 
@@ -173,6 +179,13 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
 
     public async Task<byte[]> ReceiveAsync(CancellationToken cancellationToken)
     {
+        if (ReceiveFailuresRemaining > 0)
+        {
+            ReceiveFailuresRemaining--;
+            throw new System.Net.Sockets.SocketException(
+                (int)System.Net.Sockets.SocketError.ConnectionReset);
+        }
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -207,6 +220,11 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
                 await _signal.WaitAsync(wait.Value, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    public void Close()
+    {
+        // Nothing to close: the fake has no socket.
     }
 
     public void Dispose()

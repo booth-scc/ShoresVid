@@ -50,6 +50,12 @@ public class ViscaWireTests
     }
 
     [Fact]
+    public void Zoom_above_the_documented_mechanical_maximum_never_reaches_the_wire()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ViscaCommands.ZoomAbsolute(0x4001));
+    }
+
+    [Fact]
     public void Stop_is_the_explicit_ptz_direct_stop_not_silence()
     {
         Assert.Equal(

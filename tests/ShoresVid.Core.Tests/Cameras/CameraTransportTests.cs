@@ -506,6 +506,48 @@ public class CameraTransportTests
         }
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task A_receive_error_reopens_the_link_and_the_heartbeat_recovers()
+    {
+        var camera = new FakeViscaCamera { ReceiveFailuresRemaining = 1 };
+        var log = new RecordingLog();
+        await using var transport = Create(camera, log, FastOptions() with
+        {
+            PollInterval = TimeSpan.FromMilliseconds(20),
+        });
+
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Online);
+
+        Assert.NotNull(transport.LastPosition);
+        Assert.True(camera.OpenCalls >= 2, $"the link was opened {camera.OpenCalls} time(s)");
+        Assert.True(log.Contains("camera.transport.receive-error", LogLevel.Warning));
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task A_real_udp_loopback_camera_answers_a_move_and_a_poll()
+    {
+        await using var camera = new LoopbackViscaCamera();
+        await using var transport = new ViscaCameraTransport(
+            cameraId: "cam-loopback",
+            link: new UdpViscaDatagramLink("127.0.0.1", camera.Port),
+            log: new RecordingLog(),
+            options: FastOptions() with
+            {
+                AckTimeout = TimeSpan.FromMilliseconds(500),
+                CompletionTimeout = TimeSpan.FromMilliseconds(1000),
+            });
+
+        var move = await transport.MoveToAsync(panCounts: 0x03E8, tiltCounts: 0x012C);
+
+        Assert.True(move.Succeeded, move.ToString());
+        Assert.Equal(0x03E8, camera.Pan);
+        Assert.Equal(0x012C, camera.Tilt);
+
+        var position = await transport.PollPositionAsync();
+
+        Assert.Equal(new CameraPosition(0x03E8, 0x012C, 0x1000), position);
+    }
+
     private static bool IsStop(SentDatagram command) =>
         command.Payload is [0x81, 0x01, 0x06, 0x01, 0x03, 0x03, 0x03, 0x03, 0xFF];
 
