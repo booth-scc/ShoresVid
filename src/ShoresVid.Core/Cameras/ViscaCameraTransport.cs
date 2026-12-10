@@ -949,6 +949,12 @@ public sealed class ViscaCameraTransport : ICameraTransport
 
         if (next == CameraConnectionState.Offline)
         {
+            // A position read before the camera went silent is not a fact about now.
+            lock (_gate)
+            {
+                _lastPosition = null;
+            }
+
             AbandonQueuedMoves();
         }
 

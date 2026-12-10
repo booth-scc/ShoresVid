@@ -361,6 +361,151 @@ public class CameraTransportTests
         Assert.True(log.Contains("camera.transport.stop.failed", LogLevel.Warning));
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task A_poll_returns_the_cameras_position_and_publishes_it()
+    {
+        var camera = new FakeViscaCamera { Pan = 0x1234, Tilt = 0x2345, Zoom = 0x0ABC };
+        await using var transport = Create(camera);
+
+        var position = await transport.PollPositionAsync();
+
+        Assert.Equal(new CameraPosition(0x1234, 0x2345, 0x0ABC), position);
+        Assert.Equal(position, transport.LastPosition);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task Polling_never_exceeds_the_configured_interval()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            PollInterval = TimeSpan.FromMilliseconds(150),
+        });
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.NotNull(await transport.PollPositionAsync());
+        }
+
+        var polls = camera.Inquiries
+            .Where(inquiry => inquiry.Payload is [0x81, 0x09, 0x06, 0x12, 0xFF])
+            .Select(inquiry => inquiry.At)
+            .ToArray();
+
+        Assert.True(polls.Length >= 3, $"expected at least 3 polls, saw {polls.Length}");
+        for (var i = 1; i < polls.Length; i++)
+        {
+            Assert.True(
+                polls[i] - polls[i - 1] >= TimeSpan.FromMilliseconds(120),
+                $"polls {i - 1} and {i} were {polls[i] - polls[i - 1]} apart, faster than the 150 ms cap");
+        }
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Silence_makes_the_camera_offline_and_drops_the_stale_position()
+    {
+        var camera = new FakeViscaCamera();
+        var states = new List<CameraConnectionState>();
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(40),
+            OfflineAfterConsecutiveFailures = 2,
+        });
+        transport.StateChanged += (_, change) =>
+        {
+            lock (states)
+            {
+                states.Add(change.Current);
+            }
+        };
+
+        await WaitUntilAsync(() => transport.LastPosition is not null);
+        camera.Silent = true;
+
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Offline);
+
+        Assert.Null(transport.LastPosition);
+        lock (states)
+        {
+            // The first Online transition may race the constructor, so only the offline edge is
+            // asserted: that is the one this test forces.
+            Assert.Contains(CameraConnectionState.Offline, states);
+        }
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task Going_offline_clears_the_queue_and_reconnecting_does_not_resume_it()
+    {
+        var camera = new FakeViscaCamera();
+        var log = new RecordingLog();
+        await using var transport = Create(camera, log, FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(60),
+            CompletionTimeout = TimeSpan.FromMilliseconds(120),
+            CommandPacing = TimeSpan.FromMilliseconds(300),
+            PollInterval = TimeSpan.FromMilliseconds(20),
+            OfflineAfterConsecutiveFailures = 3,
+        });
+
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Online);
+
+        camera.Silent = true;
+        var inFlight = transport.MoveToAsync(1, 1);
+        var queued = transport.MoveToAsync(2, 2);
+
+        await WaitUntilAsync(() => PanTiltMoves(camera).Count == 1);
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Offline);
+
+        var queuedResult = await queued;
+        var inFlightResult = await inFlight;
+
+        Assert.Equal(CameraMoveOutcome.Offline, queuedResult.Outcome);
+        Assert.Equal(CameraMoveOutcome.TimedOut, inFlightResult.Outcome);
+        Assert.True(log.Contains("camera.transport.queue.cleared", LogLevel.Warning));
+
+        var commandsBeforeReconnect = PanTiltMoves(camera).Count;
+
+        camera.Silent = false;
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Online);
+
+        Assert.Equal(commandsBeforeReconnect, PanTiltMoves(camera).Count);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task An_unreachable_socket_is_a_state_and_a_log_line_not_an_exception()
+    {
+        var camera = new FakeViscaCamera { AlwaysFailToOpen = true };
+        var log = new RecordingLog();
+        var transport = Create(camera, log, FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(30),
+            PollInterval = TimeSpan.FromMilliseconds(20),
+            ReconnectBackoffInitial = TimeSpan.FromMilliseconds(10),
+            ReconnectBackoffMax = TimeSpan.FromMilliseconds(20),
+            OfflineAfterConsecutiveFailures = 2,
+        });
+
+        try
+        {
+            var move = transport.MoveToAsync(1, 2);
+
+            await WaitUntilAsync(() => transport.State == CameraConnectionState.Offline);
+
+            Assert.Equal(CameraMoveOutcome.Offline, (await move).Outcome);
+            Assert.Null(transport.LastPosition);
+            Assert.True(log.Contains("camera.transport.failure", LogLevel.Warning));
+            Assert.True(log.Contains("camera.transport.state", LogLevel.Information));
+
+            await transport.DisposeAsync();
+
+            Assert.True(log.Contains("camera.transport.stop.failed", LogLevel.Warning));
+        }
+        finally
+        {
+            await transport.DisposeAsync();
+        }
+    }
+
     private static bool IsStop(SentDatagram command) =>
         command.Payload is [0x81, 0x01, 0x06, 0x01, 0x03, 0x03, 0x03, 0x03, 0xFF];
 
