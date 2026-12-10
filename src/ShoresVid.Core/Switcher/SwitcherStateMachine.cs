@@ -152,9 +152,9 @@ public sealed class SwitcherStateMachine
     }
 
     /// <summary>
-    /// True once no valid packet has arrived within the configured silence timeout. The
-    /// client polls the snapshot during its session loop, so a timeout observed here also
-    /// ends the session and triggers a reconnect.
+    /// The current honest snapshot. Silence past the timeout is applied here before the
+    /// snapshot is built, so a reader can never get a stale value presented as current; the
+    /// client's session loop polls this and reconnects when it no longer says Connected.
     /// </summary>
     public SwitcherSnapshot Snapshot()
     {
