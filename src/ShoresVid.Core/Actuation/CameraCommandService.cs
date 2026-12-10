@@ -149,8 +149,8 @@ public sealed class CameraCommandService : IAsyncDisposable
             outcome: "Confirmed");
 
         // A confirmation is a licence for exactly one command. Re-evaluating means a camera that
-        // has gone offline, left Next/Live, or gone Live since a Next-time confirmation is refused
-        // rather than moved; a Live prompt skips the second prompt it already answered.
+        // has gone offline or left Next/Live since the prompt is refused rather than moved; a Live
+        // prompt skips the second prompt it already answered.
         var decision = _guard.Evaluate(cameraId, command, snapshot, liveAlreadyConfirmed: take.ForLive);
         return await ResolveAsync(cameraId, command, decision, snapshot, cancellationToken)
             .ConfigureAwait(false);
@@ -194,7 +194,7 @@ public sealed class CameraCommandService : IAsyncDisposable
             .ConfigureAwait(false);
     }
 
-    /// <summary>Stops Follow without a picture change and without the guard: it only stops motion.</summary>
+    /// <summary>Stops Follow without a picture change and without the guard: it removes the binding and sends no camera command.</summary>
     public void StopFollow(string cameraId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);

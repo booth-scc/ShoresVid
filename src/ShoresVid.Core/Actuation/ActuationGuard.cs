@@ -255,7 +255,8 @@ internal sealed class ActuationGuard
     {
         lock (_gate)
         {
-            _following[cameraId] = null;
+            // Re-starting a running Follow keeps its retargeted shot instead of clearing it.
+            _following.TryAdd(cameraId, null);
         }
     }
 
