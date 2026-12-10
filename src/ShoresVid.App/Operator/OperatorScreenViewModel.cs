@@ -209,17 +209,17 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     public Task RecallAsync(string shotId) =>
         SendAsync((commands, cameraId) => commands.RecallAsync(cameraId, shotId));
 
-    public Task NudgeTiltUpAsync() => NudgeAsync(0, TiltStep);
+    public Task TiltPositiveAsync() => NudgeAsync(0, TiltStep);
 
-    public Task NudgeTiltDownAsync() => NudgeAsync(0, -TiltStep);
+    public Task TiltNegativeAsync() => NudgeAsync(0, -TiltStep);
 
-    public Task NudgePanLeftAsync() => NudgeAsync(-PanStep, 0);
+    public Task PanNegativeAsync() => NudgeAsync(-PanStep, 0);
 
-    public Task NudgePanRightAsync() => NudgeAsync(PanStep, 0);
+    public Task PanPositiveAsync() => NudgeAsync(PanStep, 0);
 
-    public Task ZoomInAsync() => ZoomAsync(ZoomStep);
+    public Task ZoomPositiveAsync() => ZoomAsync(ZoomStep);
 
-    public Task ZoomOutAsync() => ZoomAsync(-ZoomStep);
+    public Task ZoomNegativeAsync() => ZoomAsync(-ZoomStep);
 
     /// <summary>Accepts the waiting confirmation and applies exactly the command it named.</summary>
     public async Task ConfirmAsync()

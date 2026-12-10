@@ -59,51 +59,51 @@ public partial class MainWindow : Window
 
     private OperatorScreenViewModel? Screen => DataContext as OperatorScreenViewModel;
 
-    private async void OnTiltUpClick(object? sender, RoutedEventArgs e)
+    private async void OnTiltPositiveClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.NudgeTiltUpAsync();
+            await screen.TiltPositiveAsync();
         }
     }
 
-    private async void OnTiltDownClick(object? sender, RoutedEventArgs e)
+    private async void OnTiltNegativeClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.NudgeTiltDownAsync();
+            await screen.TiltNegativeAsync();
         }
     }
 
-    private async void OnPanLeftClick(object? sender, RoutedEventArgs e)
+    private async void OnPanNegativeClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.NudgePanLeftAsync();
+            await screen.PanNegativeAsync();
         }
     }
 
-    private async void OnPanRightClick(object? sender, RoutedEventArgs e)
+    private async void OnPanPositiveClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.NudgePanRightAsync();
+            await screen.PanPositiveAsync();
         }
     }
 
-    private async void OnZoomInClick(object? sender, RoutedEventArgs e)
+    private async void OnZoomPositiveClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.ZoomInAsync();
+            await screen.ZoomPositiveAsync();
         }
     }
 
-    private async void OnZoomOutClick(object? sender, RoutedEventArgs e)
+    private async void OnZoomNegativeClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.ZoomOutAsync();
+            await screen.ZoomNegativeAsync();
         }
     }
 

@@ -49,9 +49,14 @@ reference. A Live command is not special-cased in the screen: the guard returns
 `NeedsConfirmation` and the dialog is rendered from the guard's own `ConfirmationRequest` text.
 
 Nudges and zooms are **raw transport counts** — pan ±120, tilt ±80, zoom ±80 — not degrees and not
-directions. The research leaves pan sign, tilt inversion and zoom direction unverified, so the
-buttons say `pan +120`, never *right*, and the confirmation follows the guard's wording. The step
-sizes are provisional; nothing here is calibrated.
+directions. The research leaves pan sign, tilt inversion and zoom direction unverified, so every
+visible label and log says `pan −120 counts`, `pan +120 counts`, `tilt +80 counts`,
+`tilt −80 counts`, `zoom +80 counts` or `zoom −80 counts`, never *left*, *right*, *up*, *down*,
+*in* or *out*. The handlers and identifiers use the same signs (`PanNegative`, `PanPositive`,
+`TiltPositive`, `TiltNegative`, `ZoomPositive`, `ZoomNegative`). The confirmation follows the
+guard's wording. The step sizes are provisional; nothing here is calibrated. Arrow glyphs, if the
+layout ever draws them, are decoration: the docs say the spatial direction is unverified, so the
+words must not claim one.
 
 Shots come from `shots[]` in config, filtered to the Camera on Next. A Shot with a null count is
 shown as `Name — not saved yet` and cannot be pressed. The Maki has no shots because the type is
