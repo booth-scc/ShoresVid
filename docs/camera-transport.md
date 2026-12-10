@@ -13,7 +13,7 @@ hardware.
 ## What exists
 
 ```csharp
-public interface ICameraTransport : IAsyncDisposable
+internal interface ICameraTransport : IAsyncDisposable
 {
     string CameraId { get; }
     CameraConnectionState State { get; }       // Connecting / Online / Offline
@@ -28,6 +28,9 @@ public interface ICameraTransport : IAsyncDisposable
 ```
 
 - One `ViscaCameraTransport` per Camera. The Maki is a `fixed` source and gets none.
+- Both the interface and the transport are **internal** to Core. The app reaches a camera only
+  through `CameraCommandService`, whose Actuation guard decides whether a command may be sent
+  ([`docs/actuation-guard.md`](actuation-guard.md)); the tests are the only friend assembly.
 - Nothing above the port knows a VISCA byte, a sequence number or a socket.
 - Counts are **raw wire counts** (`ushort`). Signed vs unsigned position space and the zoom
   direction are unverified, so the calibration layer, not this module, interprets a count.

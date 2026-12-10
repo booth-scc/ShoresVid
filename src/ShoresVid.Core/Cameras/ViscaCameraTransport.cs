@@ -11,7 +11,7 @@ namespace ShoresVid.Core.Cameras;
 /// relative move (it has no relative move to retry). A network failure is a state transition and
 /// a log line; no method throws for one.
 /// </summary>
-public sealed class ViscaCameraTransport : ICameraTransport
+internal sealed class ViscaCameraTransport : ICameraTransport
 {
     private readonly string _cameraId;
     private readonly IViscaDatagramLink _link;
