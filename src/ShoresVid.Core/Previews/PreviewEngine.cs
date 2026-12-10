@@ -343,9 +343,14 @@ public sealed class PreviewEngine : IDisposable
         // No engine lock here: sources may call Start while Shutdown holds the engine lock and
         // waits for that source's lock. The fields read are immutable or swapped atomically.
         var runtime = _runtime;
-        if (runtime is null || runtime.IsDisposed)
+        if (runtime is null)
         {
             return _availability.Message;
+        }
+
+        if (runtime.IsDisposed)
+        {
+            return "Preview unavailable — the NDI runtime has been shut down.";
         }
 
         var directory = _directory;
