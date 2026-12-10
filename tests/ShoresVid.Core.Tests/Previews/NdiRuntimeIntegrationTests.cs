@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Previews;
 
 namespace ShoresVid.Core.Tests.Previews;
@@ -44,6 +45,26 @@ public class NdiRuntimeIntegrationTests
         }
 
         Assert.Contains(log.Events, entry => entry.EventName == "ndi.runtime.opened");
+    }
+
+    [NdiRuntimeFact]
+    public void After_a_real_runtime_session_shutdown_requires_the_documented_hard_exit()
+    {
+        var log = new RecordingLog();
+        var engine = PreviewEngine.Open([], new PreviewsConfig(0), log);
+
+        Assert.True(engine.Availability.IsAvailable, engine.Availability.Message);
+
+        var report = engine.Shutdown(TimeSpan.FromSeconds(5));
+
+        Assert.True(report.Graceful, string.Join("; ", report.Steps));
+        Assert.False(report.TimedOut);
+        Assert.True(report.HardExitRequired);
+        Assert.Contains(log.Events, entry => entry.EventName == "ndi.shutdown.hard-exit-required");
+
+        // Deliberately not calling HardExit: it would kill the test host. The app's shutdown
+        // ticket wires HardExit after this report.
+        engine.Dispose();
     }
 
     [Fact]

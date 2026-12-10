@@ -76,6 +76,12 @@ public static class PreviewFrameLayout
 {
     public const int MaxDimension = 16384;
 
+    /// <summary>
+    /// A preview is a proxy; even a 4K BGRA full-NDI fallback is 33 MiB. Anything larger is a
+    /// sender bug or a lie, and renting it would risk the process for no picture.
+    /// </summary>
+    public const int MaxFrameBytes = 64 * 1024 * 1024;
+
     public static bool TryValidate(
         int width,
         int height,
@@ -106,9 +112,9 @@ public static class PreviewFrameLayout
             return false;
         }
 
-        if (strideBytes * height > Array.MaxLength)
+        if (strideBytes * height > MaxFrameBytes)
         {
-            error = $"Frame {width}x{height} at stride {stride} is too large to copy.";
+            error = $"Frame {width}x{height} at stride {stride} is larger than the {MaxFrameBytes / (1024 * 1024)} MiB preview limit.";
             return false;
         }
 

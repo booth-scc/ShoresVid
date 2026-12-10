@@ -86,6 +86,14 @@ public class PreviewFrameLayoutTests
         Assert.Contains("FourCC", error);
     }
 
+    [Fact]
+    public void A_frame_larger_than_the_preview_limit_is_rejected_before_a_rent()
+    {
+        // 8192x4320 BGRA is 141 MiB: a plausible 8K full-NDI fallback, larger than any preview.
+        Assert.False(PreviewFrameLayout.TryValidate(8192, 4320, 32768, NdiFourCC.Bgra, out var error));
+        Assert.Contains("64 MiB", error);
+    }
+
     [Theory]
     [InlineData(0, 360)]
     [InlineData(640, 0)]
