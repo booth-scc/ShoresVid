@@ -50,4 +50,11 @@ public sealed record SwitcherSnapshot(
 public interface ISwitcherState
 {
     SwitcherSnapshot Current { get; }
+
+    /// <summary>
+    /// Raised after a valid packet, a session change or a transition may have moved Live, Next or
+    /// the phase. The snapshot is the same one <see cref="Current"/> would return. This is a
+    /// notification seam for observers such as the safety supervisor; it carries no policy.
+    /// </summary>
+    event EventHandler<SwitcherSnapshot>? Changed;
 }

@@ -45,6 +45,8 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
 
     public SwitcherSnapshot Current => _state.Snapshot();
 
+    public event EventHandler<SwitcherSnapshot>? Changed;
+
     /// <summary>Starts the background session loop. Calling it twice has no additional effect.</summary>
     public void Start()
     {
@@ -106,6 +108,7 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
         }
 
         _state.Disconnected();
+        PublishChanged();
 
         if (started)
         {
@@ -147,6 +150,7 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
             }
 
             _state.Disconnected();
+            PublishChanged();
             _log.Warning(
                 "switcher.disconnected",
                 "lost the ATEM session; switcher state is unknown",
@@ -280,6 +284,7 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
             var sessionId = packet!.Header.SessionId;
             Send(socket, AtemCodec.EncodeAck(sessionId, packet.Header.PacketId));
             _state.HandshakeAccepted();
+            PublishChanged();
             _log.Information(
                 "switcher.connected",
                 "ATEM session established",
@@ -426,6 +431,31 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
                     _state.TransitionPosition(inTransition);
                 }
             }
+        }
+
+        PublishChanged();
+    }
+
+    private void PublishChanged()
+    {
+        var handler = Changed;
+        if (handler is null)
+        {
+            return;
+        }
+
+        var snapshot = Current;
+        try
+        {
+            handler(this, snapshot);
+        }
+        catch (Exception exception)
+        {
+            _log.Warning(
+                "switcher.changed-handler-failed",
+                "a switcher state observer threw; the ATEM session continues",
+                ("exception", exception.GetType().FullName),
+                ("reason", exception.Message));
         }
     }
 

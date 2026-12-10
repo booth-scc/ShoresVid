@@ -9,7 +9,19 @@ namespace ShoresVid.Core.Tests.Actuation;
 
 internal sealed class MutableSwitcher : ISwitcherState
 {
-    public SwitcherSnapshot Current { get; set; } = SwitcherSnapshots.Unknown();
+    private SwitcherSnapshot _current = SwitcherSnapshots.Unknown();
+
+    public SwitcherSnapshot Current
+    {
+        get => _current;
+        set
+        {
+            _current = value;
+            Changed?.Invoke(this, value);
+        }
+    }
+
+    public event EventHandler<SwitcherSnapshot>? Changed;
 
     public void Stable(int live, int next) => Current = SwitcherSnapshots.Stable(live, next);
 

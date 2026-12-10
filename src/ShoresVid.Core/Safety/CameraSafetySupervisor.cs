@@ -18,6 +18,8 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
     private readonly SafetyOptions _options;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, HoldState> _holds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _switcherInputs = new(StringComparer.Ordinal);
+    private SwitcherSnapshot _lastSwitcher;
     private int _disposed;
 
     public CameraSafetySupervisor(
@@ -37,6 +39,14 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         _time = timeProvider ?? TimeProvider.System;
         _options = options ?? new SafetyOptions();
         _options.Validate();
+        _lastSwitcher = switcher.Current;
+
+        foreach (var cameraId in commands.Transports.Keys)
+        {
+            _switcherInputs[cameraId] = commands.Camera(cameraId).SwitcherInput;
+        }
+
+        _switcher.Changed += OnSwitcherChanged;
     }
 
     /// <summary>Raised once for every stop the supervisor actually decided to send, whatever its delivery.</summary>
@@ -118,6 +128,14 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
 
         _ = TakeHold(cameraId);
 
+        return await StopCoreAsync(cameraId, cause, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<SafetyStopOutcome> StopCoreAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        CancellationToken cancellationToken)
+    {
         CommandOutcome outcome;
         try
         {
@@ -158,6 +176,8 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
+        _switcher.Changed -= OnSwitcherChanged;
+
         lock (_gate)
         {
             foreach (var hold in _holds.Values)
@@ -168,6 +188,59 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot)
+    {
+        if (!snapshot.IsUsable)
+        {
+            return;
+        }
+
+        SwitcherSnapshot previous;
+        List<string> held;
+
+        lock (_gate)
+        {
+            previous = _lastSwitcher;
+            _lastSwitcher = snapshot;
+            held = [.. _holds.Where(pair => pair.Value.Active).Select(pair => pair.Key)];
+        }
+
+        if (!previous.IsUsable)
+        {
+            return;
+        }
+
+        foreach (var cameraId in held)
+        {
+            if (!_switcherInputs.TryGetValue(cameraId, out var input))
+            {
+                continue;
+            }
+
+            var wasOnAir = previous.Live == input || previous.OnAirInputs.Contains(input);
+            var isOnAir = snapshot.Live == input || snapshot.OnAirInputs.Contains(input);
+
+            // ADR 0004: a Follow that was started deliberately carries on when its Camera goes
+            // Live. It is the operator's manual move that must stop, not the Follow's steering.
+            if (!wasOnAir && isOnAir && !_commands.IsFollowing(cameraId))
+            {
+                StopHeldInBackground(cameraId, SafetyStopCause.WentLive);
+            }
+            else if (previous.Next == input && snapshot.Next != input)
+            {
+                StopHeldInBackground(cameraId, SafetyStopCause.NextChanged);
+            }
+        }
+    }
+
+    private void StopHeldInBackground(string cameraId, SafetyStopCause cause)
+    {
+        if (TakeHold(cameraId))
+        {
+            _ = StopInBackgroundAsync(cameraId, cause);
+        }
     }
 
     private void OnLeaseExpired(object? state)

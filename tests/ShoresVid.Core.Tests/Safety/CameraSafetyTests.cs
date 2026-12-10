@@ -1,3 +1,4 @@
+using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Safety;
 
 namespace ShoresVid.Core.Tests.Safety;
@@ -74,5 +75,70 @@ public class CameraSafetyTests
         fixture.Guard.Clock.Advance(TimeSpan.FromSeconds(2));
 
         Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task A_Next_change_stops_the_old_Next_with_cause_NextChanged()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        fixture.Guard.Switcher.Stable(live: 1, next: 2);
+
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyFixture.Cam3, stop.CameraId);
+        Assert.Equal(SafetyStopCause.NextChanged, stop.Cause);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+        Assert.Equal(0, fixture.Guard.Cam1Transport.StopCalls);
+
+        fixture.Guard.Switcher.Stable(live: 1, next: 3);
+        fixture.Guard.Switcher.Stable(live: 1, next: 2);
+
+        Assert.Single(stops);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task A_cut_onto_a_held_camera_stops_it_with_cause_WentLive()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        fixture.Guard.Switcher.InTransition(live: 1, next: 3);
+
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyFixture.Cam3, stop.CameraId);
+        Assert.Equal(SafetyStopCause.WentLive, stop.Cause);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+
+        fixture.Guard.Switcher.Stable(live: 3, next: 1);
+
+        Assert.Single(stops);
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
+    public async Task A_running_Follow_is_not_stopped_when_its_camera_goes_Live()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3));
+
+        // A manual zoom keeps Follow running (the guard's interlock), so a held move can coexist
+        // with Follow. The safety model still exempts the Follow from the WentLive stop.
+        fixture.Supervisor.BeginHold(SafetyFixture.Cam3);
+        fixture.Guard.Switcher.InTransition(live: 1, next: 3);
+
+        Assert.Empty(stops);
+        Assert.Equal(0, fixture.Guard.Cam3Transport.StopCalls);
+        Assert.IsType<CommandOutcome.Applied>(
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
     }
 }
