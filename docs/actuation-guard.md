@@ -11,10 +11,16 @@ records only the decisions the ticket had to make; it does not restate them.
 
 `CameraCommandService` is the only public way to move a Camera. It owns the
 `ICameraTransport` instances, and `ICameraTransport`/`ViscaCameraTransport` are **internal** to
-`ShoresVid.Core`; `CameraCommand` also has an internal constructor so no other assembly can invent
-a command that skips the policy. `OnePathTests` asserts the visibility and scans the public Core
-surface for a leaked transport. `ShoresVid.Core.Tests` is the only friend assembly, because the
-transport's own tests need to construct one.
+`ShoresVid.Core`. So is the raw wire layer: `IViscaDatagramLink`, `UdpViscaDatagramLink`,
+`ViscaCommands`, `ViscaDatagram`, `ViscaPacketType`, `ViscaReply` and `ViscaReplyParser`. No other
+assembly can name a datagram link or an encoder, so it cannot send VISCA bytes around the guard.
+`CameraCommand`'s base constructor is internal, so no other assembly can define a new command kind
+that skips the policy; its concrete records (`PanTiltNudge`, `ZoomStep`, `RecallShot`,
+`StopCamera`, `StartFollowCommand`) are public and constructible, but they still have to go through
+`CameraCommandService`, which evaluates the guard before touching a transport. `OnePathTests`
+asserts the visibility and scans the public Core surface for a leaked transport, datagram link or
+encoder. `ShoresVid.Core.Tests` is the only friend assembly, because the transport's own tests need
+to construct one.
 
 ## The policy
 

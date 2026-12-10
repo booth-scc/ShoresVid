@@ -31,6 +31,11 @@ internal interface ICameraTransport : IAsyncDisposable
 - Both the interface and the transport are **internal** to Core. The app reaches a camera only
   through `CameraCommandService`, whose Actuation guard decides whether a command may be sent
   ([`docs/actuation-guard.md`](actuation-guard.md)); the tests are the only friend assembly.
+- The raw wire layer under them is **internal** too: `IViscaDatagramLink`,
+  `UdpViscaDatagramLink`, `ViscaCommands`, `ViscaDatagram`, `ViscaPacketType`, `ViscaReply` and
+  `ViscaReplyParser`. No assembly outside Core can name a datagram link or an encoder, so it cannot
+  send VISCA bytes around the guard. `OnePathTests` pins that visibility and scans the public Core
+  surface for a leak.
 - Nothing above the port knows a VISCA byte, a sequence number or a socket.
 - Counts are **raw wire counts** (`ushort`). Signed vs unsigned position space and the zoom
   direction are unverified, so the calibration layer, not this module, interprets a count.
