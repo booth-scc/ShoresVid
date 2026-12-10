@@ -1,0 +1,247 @@
+using ShoresVid.App.Operator;
+using ShoresVid.Core.Actuation;
+using ShoresVid.Core.Cameras;
+using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Previews;
+using ShoresVid.Core.Switcher;
+
+namespace ShoresVid.App.Tests.Operator;
+
+/// <summary>Switcher truth the test can move between states without a socket.</summary>
+internal sealed class FakeSwitcher : ISwitcherState
+{
+    public SwitcherSnapshot Current { get; set; } = SwitcherSnapshots.Disconnected();
+
+    public void Stable(int live, int next) => Current = SwitcherSnapshots.Stable(live, next);
+
+    public void InTransition(int live, int next) => Current = SwitcherSnapshots.InTransition(live, next);
+
+    public void Connecting() => Current = SwitcherSnapshots.Connecting();
+
+    public void Disconnected() => Current = SwitcherSnapshots.Disconnected();
+}
+
+internal static class SwitcherSnapshots
+{
+    private static readonly DateTimeOffset At = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
+
+    public static SwitcherSnapshot Stable(int live, int next) => new(
+        SwitcherConnection.Connected,
+        SwitcherPhase.Stable,
+        live,
+        next,
+        [live],
+        LastKnown: null,
+        UpdatedAt: At,
+        Age: TimeSpan.Zero);
+
+    public static SwitcherSnapshot InTransition(int live, int next) => new(
+        SwitcherConnection.Connected,
+        SwitcherPhase.InTransition,
+        live,
+        next,
+        live == next ? [live] : [live, next],
+        LastKnown: null,
+        UpdatedAt: At,
+        Age: TimeSpan.Zero);
+
+    public static SwitcherSnapshot Connecting() => new(
+        SwitcherConnection.Connecting,
+        SwitcherPhase.Unknown,
+        Live: null,
+        Next: null,
+        OnAirInputs: [],
+        LastKnown: null,
+        UpdatedAt: null,
+        Age: null);
+
+    public static SwitcherSnapshot Disconnected() => new(
+        SwitcherConnection.Disconnected,
+        SwitcherPhase.Unknown,
+        Live: null,
+        Next: null,
+        OnAirInputs: [],
+        LastKnown: null,
+        UpdatedAt: null,
+        Age: null);
+}
+
+internal sealed class FakeCameraCommands : ICameraCommands
+{
+    public Dictionary<string, CameraStatus> Statuses { get; } = new(StringComparer.Ordinal);
+
+    public List<string> Calls { get; } = [];
+
+    public List<string> ConfirmedTokens { get; } = [];
+
+    public List<string> CancelledTokens { get; } = [];
+
+    /// <summary>Camera ids whose commands must wait for the Live confirmation.</summary>
+    public HashSet<string> LiveCameras { get; } = new(StringComparer.Ordinal);
+
+    public Func<CameraCommand, string>? Refusal { get; set; }
+
+    public ConfirmationRequest? Confirmation { get; set; }
+
+    public CommandOutcome? ConfirmOutcome { get; set; }
+
+    public Task<CommandOutcome> NudgeAsync(string cameraId, int panCounts, int tiltCounts)
+    {
+        Calls.Add($"nudge {cameraId} {panCounts} {tiltCounts}");
+        return Task.FromResult(Outcome(cameraId, CameraCommand.Nudge(panCounts, tiltCounts)));
+    }
+
+    public Task<CommandOutcome> ZoomAsync(string cameraId, int zoomCounts)
+    {
+        Calls.Add($"zoom {cameraId} {zoomCounts}");
+        return Task.FromResult(Outcome(cameraId, CameraCommand.Zoom(zoomCounts)));
+    }
+
+    public Task<CommandOutcome> RecallAsync(string cameraId, string shotId)
+    {
+        Calls.Add($"recall {cameraId} {shotId}");
+        return Task.FromResult(Outcome(cameraId, CameraCommand.Recall(shotId)));
+    }
+
+    public Task<CommandOutcome> ConfirmAsync(string token, string cameraId, CameraCommand command)
+    {
+        ConfirmedTokens.Add(token);
+        Calls.Add($"confirm {token} {cameraId}");
+        return Task.FromResult(
+            ConfirmOutcome ?? new CommandOutcome.Applied("Applied: the named command.", []));
+    }
+
+    public void Cancel(string token) => CancelledTokens.Add(token);
+
+    public CameraStatus Status(string cameraId) =>
+        Statuses.TryGetValue(cameraId, out var status)
+            ? status
+            : new CameraStatus(cameraId, null, null);
+
+    private CommandOutcome Outcome(string cameraId, CameraCommand command)
+    {
+        if (Refusal?.Invoke(command) is { } reason)
+        {
+            return new CommandOutcome.Refused(reason);
+        }
+
+        if (LiveCameras.Contains(cameraId) || Confirmation is not null)
+        {
+            var request = Confirmation ?? new ConfirmationRequest(
+                "token-1",
+                cameraId,
+                command,
+                $"{cameraId.ToUpperInvariant()} IS ON LIVE",
+                "The Live picture will move while you do it.",
+                "Yes — move the Live picture",
+                "Cancel — leave the camera alone",
+                DateTimeOffset.UtcNow.AddSeconds(5));
+            return new CommandOutcome.NeedsConfirmation(request);
+        }
+
+        return new CommandOutcome.Applied($"Applied: {command.GetType().Name} on {cameraId}.", []);
+    }
+}
+
+internal sealed class FakePreviewSource : IPreviewSource
+{
+    public required string CameraId { get; init; }
+
+    public required string NdiName { get; init; }
+
+    public PreviewSourceState State { get; set; } = PreviewSourceState.Receiving;
+
+    public long DroppedFrames { get; set; }
+
+    public string? LastError { get; set; }
+
+    public PreviewFrame? NextFrame { get; set; }
+
+    public List<string> Calls { get; } = [];
+
+    public bool Start()
+    {
+        Calls.Add("start");
+        return State is PreviewSourceState.Receiving or PreviewSourceState.Connecting;
+    }
+
+    public void Stop() => Calls.Add("stop");
+
+    public PreviewFrame? TryReceive(TimeSpan timeout)
+    {
+        var frame = NextFrame;
+        NextFrame = null;
+        return frame;
+    }
+
+    public void Dispose()
+    {
+    }
+}
+
+internal sealed class FakeClock : TimeProvider
+{
+    public DateTimeOffset Now { get; private set; } = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => Now;
+
+    public void Advance(TimeSpan by) => Now += by;
+}
+
+internal static class TestConfig
+{
+    public const string Cam1 = "cam-1";
+    public const string Maki = "cam-2s";
+    public const string Cam3 = "cam-3";
+    public const string Cam4 = "cam-4";
+
+    public static ShoresVidConfig Create() => new(
+        SchemaVersion: 1,
+        Switcher: new SwitcherConfig("192.168.10.159", 9910),
+        Cameras:
+        [
+            new CameraConfig(Cam1, "Cam-1", "BirdDog X4 Ultra", "192.168.10.183", CameraKind.Ptz, 1, "CAM1 (NDI)"),
+            new CameraConfig(Maki, "Cam-2S Maki", "Maki Ultra", "192.168.10.137", CameraKind.Fixed, 2, "MAKI (NDI)"),
+            new CameraConfig(Cam3, "Cam-3", "BirdDog X4 Ultra", "192.168.10.149", CameraKind.Ptz, 3, "CAM3 (NDI)"),
+            new CameraConfig(Cam4, "Cam-4", "BirdDog X4 Ultra", "192.168.10.136", CameraKind.Ptz, 4, "CAM4 (NDI)"),
+        ],
+        CalibrationFile: "C:/ProgramData/ShoresVid/calibration/cameras.json",
+        Shots:
+        [
+            new ShotConfig("cam-1-wide", Cam1, "Wide", 1000, 2000, 3000),
+            new ShotConfig("cam-3-waist", Cam3, "Waist – centre", 400, 500, 600),
+            new ShotConfig("cam-3-unsaved", Cam3, "Sermon close", null, null, null),
+        ],
+        Previews: new PreviewsConfig(0),
+        Ui: new UiConfig(false),
+        Logging: new LoggingConfig(ShoresVid.Core.Logging.LogLevel.Information));
+
+    public static FakeCameraCommands OnlineCommands()
+    {
+        var commands = new FakeCameraCommands();
+        foreach (var id in new[] { Cam1, Cam3, Cam4 })
+        {
+            commands.Statuses[id] = new CameraStatus(
+                id,
+                CameraConnectionState.Online,
+                new CameraPosition(100, 200, 300));
+        }
+
+        commands.Statuses[Maki] = new CameraStatus(Maki, null, null);
+        return commands;
+    }
+
+    public static FakePreviewSource Preview(string cameraId) => new()
+    {
+        CameraId = cameraId,
+        NdiName = cameraId switch
+        {
+            Cam1 => "CAM1 (NDI)",
+            Maki => "MAKI (NDI)",
+            Cam3 => "CAM3 (NDI)",
+            _ => "CAM4 (NDI)",
+        },
+        State = PreviewSourceState.Unavailable,
+        LastError = "NDI discovery has not run yet.",
+    };
+}
