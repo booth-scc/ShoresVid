@@ -10,7 +10,8 @@ namespace ShoresVid.App.Operator;
 /// <summary>
 /// Wires the running app to the Core ports: the ATEM reader, the guarded camera service and the
 /// NDI preview engine. A config error starts no port at all — the screen opens on the error and
-/// nothing can be actuated. The session owns shutdown, including the NDI hard-exit fallback.
+/// nothing can be actuated. The session owns shutdown, but only reports whether the NDI runtime
+/// requires the process exit; Program performs it after the log flush.
 /// </summary>
 public sealed class OperatorSession : IAsyncDisposable
 {
@@ -21,7 +22,6 @@ public sealed class OperatorSession : IAsyncDisposable
     private readonly CameraSafetySupervisor? _safety;
     private readonly PreviewEngine? _previews;
     private readonly IReadOnlyDictionary<string, IPreviewSource> _previewSources;
-    private readonly IProcessExit _exit;
     private readonly CancellationTokenSource _previewLoopStop = new();
     private Task? _previewLoop;
     private bool _disposed;
@@ -32,8 +32,7 @@ public sealed class OperatorSession : IAsyncDisposable
         CameraCommandService? commands,
         CameraSafetySupervisor? safety,
         PreviewEngine? previews,
-        IReadOnlyDictionary<string, IPreviewSource> previewSources,
-        IProcessExit exit)
+        IReadOnlyDictionary<string, IPreviewSource> previewSources)
     {
         Screen = screen;
         _switcher = switcher;
@@ -41,22 +40,25 @@ public sealed class OperatorSession : IAsyncDisposable
         _safety = safety;
         _previews = previews;
         _previewSources = previewSources;
-        _exit = exit;
     }
 
     public OperatorScreenViewModel Screen { get; }
+
+    /// <summary>
+    /// The NDI teardown's report, available after <see cref="DisposeAsync"/>. The window must not
+    /// exit the process itself: Program reads this after safety stops and the log flush, then calls
+    /// <c>Environment.Exit</c> once. Null until disposal has run.
+    /// </summary>
+    public ShutdownReport? PreviewShutdownReport { get; private set; }
 
     public static OperatorSession Start(
         AppStartup startup,
         IAppLog log,
         TimeProvider? clock = null,
-        IProcessExit? exit = null,
         string? appVersion = null)
     {
         ArgumentNullException.ThrowIfNull(startup);
         ArgumentNullException.ThrowIfNull(log);
-
-        var processExit = exit ?? EnvironmentProcessExit.Instance;
 
         if (startup.Config?.Config is not { } config || !startup.IsValid)
         {
@@ -70,7 +72,7 @@ public sealed class OperatorSession : IAsyncDisposable
                 previewsUnavailable: null,
                 clock,
                 appVersion);
-            return new OperatorSession(failed, null, null, null, null, new Dictionary<string, IPreviewSource>(), processExit);
+            return new OperatorSession(failed, null, null, null, null, new Dictionary<string, IPreviewSource>());
         }
 
         var switcher = new AtemSwitcher(AtemSwitcherOptions.FromConfig(config.Switcher), log);
@@ -109,9 +111,10 @@ public sealed class OperatorSession : IAsyncDisposable
             clock,
             appVersion,
             new GuardedSafetyStops(safety),
-            new ConfigShotWriter());
+            new ConfigShotWriter(),
+            log);
 
-        var session = new OperatorSession(screen, switcher, commands, safety, previews, sources, processExit);
+        var session = new OperatorSession(screen, switcher, commands, safety, previews, sources);
         session.StartPreviewLoop(log);
         return session;
     }
@@ -158,11 +161,9 @@ public sealed class OperatorSession : IAsyncDisposable
 
         if (_previews is not null)
         {
-            var report = _previews.Shutdown();
-            if (report.HardExitRequired)
-            {
-                _previews.HardExit(_exit);
-            }
+            // Report only. Program performs the one process exit after this method, the safety
+            // stops above and the log flush, so the log is complete before the process ends.
+            PreviewShutdownReport = _previews.Shutdown();
         }
 
         _previewLoopStop.Dispose();

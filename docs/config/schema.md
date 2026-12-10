@@ -90,7 +90,7 @@ atomically so every other field stays as it was. That is the only write the app 
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `kiosk` | boolean | Kiosk mode is **enforced**: `true` starts the window full screen with no window chrome, and `Ctrl+Shift+Q` leaves it. `--kiosk` also requests it, and `--monitor <n>` (a CLI flag, not a key here) picks the attached monitor; an invalid monitor exits nonzero. |
+| `kiosk` | boolean | Kiosk mode is **enforced**: `true` starts the window full screen with no window chrome, and `Ctrl+Shift+Q` leaves it. `--kiosk` also requests it, and `--monitor <n>` (a CLI flag, not a key here) picks the attached monitor; a malformed value or a number that names no monitor exits 2. |
 
 ## `logging`
 

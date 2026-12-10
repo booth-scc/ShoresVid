@@ -205,6 +205,43 @@ public class OperatorHoldTests
     }
 
     [Fact]
+    public async Task A_safety_stop_that_arrives_mid_nudge_wins_over_release_and_sends_no_more()
+    {
+        var safety = new FakeSafetyStops();
+        var clock = new FakeClock();
+        var commands = TestConfig.OnlineCommands();
+        var log = new RecordingLog();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            commands,
+            ScreenFactory.HealthyPreviews(),
+            clock: clock,
+            safetyStops: safety,
+            log: log);
+
+        // The supervisor decides NextChanged while the repeat nudge is in flight. The old code
+        // cleared _hold from the event thread but a concurrent pump could still nudge, and a
+        // pointer-up/disabled panel could then send ReleaseAsync over the supervisor's stop.
+        commands.DuringNudge = () =>
+            safety.Raise(SafetyStopCause.NextChanged, SafetyStopDelivery.Delivered);
+
+        await screen.BeginPanPositiveHoldAsync();
+        Assert.Single(commands.Calls);
+
+        commands.DuringNudge = null;
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await screen.PumpHoldAsync();
+        await screen.EndHoldAsync();
+
+        Assert.Single(commands.Calls);
+        Assert.Empty(safety.Releases);
+        Assert.Contains(
+            log.Events,
+            entry => entry.EventName == "actuation.hold.stopped" &&
+                     entry.Message.Contains("NextChanged", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_Live_press_raises_one_confirmation_and_does_not_repeat()
     {
         var safety = new FakeSafetyStops();

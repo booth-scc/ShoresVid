@@ -5,11 +5,12 @@ using ShoresVid.Core.Logging;
 namespace ShoresVid.Core.Previews;
 
 /// <summary>
-/// What happened while closing the preview module. <see cref="HardExitRequired"/> is true only when
-/// the bounded teardown wait timed out: the runtime can leave the process unable to exit after a
-/// hanging <c>NDIlib_destroy</c> (research §1), so the app logs the report and then calls
-/// <see cref="PreviewEngine.HardExit"/> rather than rely on returning from Main. A teardown that
-/// returns inside the wait needs no hard exit, and the app finishes its normal shutdown.
+/// What happened while closing the preview module. <see cref="HardExitRequired"/> is true whenever
+/// an NDI runtime session was opened, and also when the bounded teardown wait timed out. The spike
+/// saw the process hang after <c>NDIlib_recv_destroy</c>/<c>NDIlib_find_destroy</c> returned
+/// (research §1), so a clean teardown of a real runtime is still followed by the app's one process
+/// exit, after safety stops and the log flush. A bounded teardown keeps a destroy that itself hangs
+/// from blocking that shutdown.
 /// </summary>
 public sealed record ShutdownReport(
     bool RuntimeWasOpened,
@@ -204,9 +205,9 @@ public sealed class PreviewEngine : IDisposable
 
     /// <summary>
     /// Stop every receiver, destroy discovery and the runtime, then report what happened. Runs the
-    /// native teardown on its own background thread and waits only for the bounded timeout; a
-    /// teardown that returns needs no hard exit, and one that does not is reported so the app can
-    /// log it and call <see cref="HardExit"/>.
+    /// native teardown on its own background thread and waits only for the bounded timeout, so a
+    /// destroy that hangs cannot block shutdown. A report from a session that opened the runtime
+    /// asks for the process exit, even when every teardown call returned; a timeout asks too.
     /// </summary>
     public ShutdownReport Shutdown(TimeSpan? timeout = null)
     {
@@ -293,7 +294,10 @@ public sealed class PreviewEngine : IDisposable
 
             var graceful = joined && error is null;
             var timedOut = !joined;
-            var hardExitRequired = timedOut;
+
+            // The known hang happens after the destroy calls return, so opening a runtime session
+            // is enough to require the process exit; a timeout requires it even without one.
+            var hardExitRequired = runtimeWasOpened || timedOut;
             var report = new ShutdownReport(
                 runtimeWasOpened,
                 graceful,
@@ -314,9 +318,10 @@ public sealed class PreviewEngine : IDisposable
             {
                 _log.Information(
                     "ndi.shutdown.hard-exit-required",
-                    "The NDI runtime leaves the process unable to exit after teardown; " +
-                    "the app must call HardExit once this report is logged.",
-                    ("timed-out", timedOut));
+                    "The NDI runtime leaves the process unable to exit after teardown returned; " +
+                    "the app must exit the process once safety stops and the log are flushed.",
+                    ("timed-out", timedOut),
+                    ("runtime-opened", runtimeWasOpened));
             }
 
             return report;
@@ -324,8 +329,9 @@ public sealed class PreviewEngine : IDisposable
     }
 
     /// <summary>
-    /// Log and terminate. Called by the app with <see cref="EnvironmentProcessExit"/> after
-    /// <see cref="Shutdown"/>; injectable so tests can observe it without exiting.
+    /// Log and terminate through the process seam. Kept for callers that have not moved to the
+    /// app's post-shutdown exit; production calls <see cref="EnvironmentProcessExit"/> from
+    /// Program after the log flush, not from this module.
     /// </summary>
     public void HardExit(IProcessExit exit)
     {

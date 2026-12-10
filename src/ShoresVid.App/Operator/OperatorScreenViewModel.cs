@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -41,6 +42,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private readonly TimeProvider _clock;
     private readonly bool _configValid;
     private readonly ISafetyStops? _safetyStops;
+    private readonly IAppLog? _log;
     private readonly ConcurrentQueue<SafetyStopOutcome> _safetyNotices = new();
 
     private readonly Dictionary<string, PreviewFrame?> _heldFrames = new(StringComparer.Ordinal);
@@ -58,8 +60,13 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private string? _nextCameraId;
 
     // Written on the UI thread and cleared from the supervisor's thread when it stops the move.
-    // A single reference assignment is atomic; the timestamps are UI-thread only.
+    // _holdGate serializes that stop against starting a repeat nudge or a ReleaseAsync call, and
+    // _stoppedHoldGeneration is the flag that makes the stop win: once it equals a hold's
+    // generation, that hold sends nothing more and is never released as if the volunteer let go.
+    private readonly Lock _holdGate = new();
     private volatile HoldState? _hold;
+    private int _holdSequence;
+    private int _stoppedHoldGeneration;
     private DateTimeOffset _lastHoldNudgeAt;
     private DateTimeOffset _lastHoldRenewAt;
 
@@ -74,7 +81,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         TimeProvider? clock = null,
         string? appVersion = null,
         ISafetyStops? safetyStops = null,
-        IShotWriter? shotWriter = null)
+        IShotWriter? shotWriter = null,
+        IAppLog? log = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
@@ -92,6 +100,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _configValid = config is not null && configErrors.Count == 0;
         _safetyStops = safetyStops;
         _shotWriter = shotWriter;
+        _log = log;
 
         if (safetyStops is not null)
         {
@@ -252,19 +261,33 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     public Task BeginZoomNegativeHoldAsync() => BeginHoldAsync(0, 0, -ZoomStep);
 
-    /// <summary>Pointer-up or capture lost: release the lease, which stops the held move.</summary>
+    /// <summary>
+    /// Pointer-up or capture lost: release the lease, which stops the held move. If a safety stop
+    /// has already taken this hold, the supervisor's stop is the one that matters: do not send a
+    /// second, "Released" stop over it.
+    /// </summary>
     public async Task EndHoldAsync()
     {
-        var hold = _hold;
-        if (hold is null)
+        Task<SafetyStopOutcome>? release = null;
+
+        lock (_holdGate)
         {
-            return;
+            var hold = _hold;
+            if (hold is null)
+            {
+                return;
+            }
+
+            _hold = null;
+            if (_stoppedHoldGeneration != hold.Generation && _safetyStops is not null)
+            {
+                release = _safetyStops.ReleaseAsync(hold.CameraId);
+            }
         }
 
-        _hold = null;
-        if (_safetyStops is not null)
+        if (release is not null)
         {
-            await _safetyStops.ReleaseAsync(hold.CameraId).ConfigureAwait(true);
+            await release.ConfigureAwait(true);
         }
 
         Refresh();
@@ -279,6 +302,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         var hold = _hold;
         if (hold is null || _disposed)
         {
+            return;
+        }
+
+        if (IsHoldStopped(hold))
+        {
+            ClearHold(hold);
             return;
         }
 
@@ -297,12 +326,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             {
                 // The supervisor already ended this motion (for example LeaseLost); nothing is
                 // left to renew and a repeat now would start motion the lease no longer covers.
-                _hold = null;
+                ClearHold(hold);
                 return;
             }
         }
 
-        if (now - _lastHoldNudgeAt < HoldRepeatInterval || _hold is null)
+        if (now - _lastHoldNudgeAt < HoldRepeatInterval || IsHoldStopped(hold))
         {
             return;
         }
@@ -340,8 +369,13 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         }
 
         _safetyStops?.BeginHold(cameraId);
-        var hold = new HoldState(cameraId, panCounts, tiltCounts, zoomCounts);
-        _hold = hold;
+        HoldState hold;
+        lock (_holdGate)
+        {
+            hold = new HoldState(cameraId, panCounts, tiltCounts, zoomCounts, ++_holdSequence);
+            _hold = hold;
+        }
+
         var now = _clock.GetUtcNow();
         _lastHoldNudgeAt = now;
         _lastHoldRenewAt = now;
@@ -356,18 +390,38 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return;
         }
 
+        Task<CommandOutcome> pending;
+        lock (_holdGate)
+        {
+            // The supervisor's stop and this check share the lock, so no nudge is started after
+            // the stop was recorded. A nudge already in flight is the one the supervisor stopped.
+            if (_hold != hold || _stoppedHoldGeneration == hold.Generation)
+            {
+                return;
+            }
+
+            pending = hold.IsZoom
+                ? _commands.ZoomAsync(hold.CameraId, hold.ZoomCounts)
+                : _commands.NudgeAsync(hold.CameraId, hold.PanCounts, hold.TiltCounts);
+        }
+
         CommandOutcome outcome;
         try
         {
-            outcome = hold.IsZoom
-                ? await _commands.ZoomAsync(hold.CameraId, hold.ZoomCounts).ConfigureAwait(true)
-                : await _commands.NudgeAsync(hold.CameraId, hold.PanCounts, hold.TiltCounts)
-                    .ConfigureAwait(true);
+            outcome = await pending.ConfigureAwait(true);
         }
         catch (Exception exception)
         {
             AbandonHold();
             NoticeText = $"The command failed: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        if (IsHoldStopped(hold))
+        {
+            // The supervisor stopped this motion while the command was in flight. Its own notice
+            // is the truthful one; do not overwrite it with an applied/refused line.
             Refresh();
             return;
         }
@@ -397,11 +451,35 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     private void AbandonHold()
     {
-        var hold = _hold;
-        _hold = null;
+        HoldState? hold;
+        lock (_holdGate)
+        {
+            hold = _hold;
+            _hold = null;
+        }
+
         if (hold is not null)
         {
             _safetyStops?.AbandonHold(hold.CameraId);
+        }
+    }
+
+    private bool IsHoldStopped(HoldState hold)
+    {
+        lock (_holdGate)
+        {
+            return _stoppedHoldGeneration == hold.Generation;
+        }
+    }
+
+    private void ClearHold(HoldState hold)
+    {
+        lock (_holdGate)
+        {
+            if (ReferenceEquals(_hold, hold))
+            {
+                _hold = null;
+            }
         }
     }
 
@@ -618,13 +696,35 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     private void OnSafetyStopped(object? sender, SafetyStopOutcome outcome)
     {
-        var hold = _hold;
-        if (hold is not null &&
-            string.Equals(hold.CameraId, outcome.CameraId, StringComparison.Ordinal))
+        HoldState? stopped = null;
+
+        lock (_holdGate)
         {
-            // The supervisor ended this motion (NextChanged, WentLive, LeaseLost, Released,
-            // Offline or Quit). Stop repeating immediately, before the next 50 ms pump.
-            _hold = null;
+            var hold = _hold;
+            if (hold is not null &&
+                string.Equals(hold.CameraId, outcome.CameraId, StringComparison.Ordinal))
+            {
+                // Mark the generation before clearing the reference: the pump and EndHold both
+                // read this flag under the same lock, so neither sends another nudge nor labels
+                // the supervisor's stop as a volunteer "Released".
+                _stoppedHoldGeneration = hold.Generation;
+                _hold = null;
+                stopped = hold;
+            }
+        }
+
+        if (stopped is not null)
+        {
+            var name = _config?.Cameras
+                .FirstOrDefault(camera => string.Equals(camera.Id, stopped.CameraId, StringComparison.Ordinal))
+                ?.Name ?? stopped.CameraId;
+
+            _log?.Information(
+                "actuation.hold.stopped",
+                $"{name}'s held move ended with the supervisor's cause: {outcome.Cause}.",
+                ("camera", stopped.CameraId),
+                ("cause", outcome.Cause.ToString()),
+                ("outcome", outcome.Delivery.ToString()));
         }
 
         _safetyNotices.Enqueue(outcome);
@@ -1306,7 +1406,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         string Detail,
         string StatusText);
 
-    private sealed record HoldState(string CameraId, int PanCounts, int TiltCounts, int ZoomCounts)
+    private sealed record HoldState(
+        string CameraId,
+        int PanCounts,
+        int TiltCounts,
+        int ZoomCounts,
+        int Generation)
     {
         public bool IsZoom => ZoomCounts != 0;
     }

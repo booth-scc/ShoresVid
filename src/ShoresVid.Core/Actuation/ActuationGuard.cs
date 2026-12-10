@@ -271,7 +271,10 @@ internal sealed class ActuationGuard
         }
     }
 
-    /// <summary>The nearest saved Shot a following Camera now holds, or null when it holds none.</summary>
+    /// <summary>
+    /// The nearest saved Shot a following Camera now holds, or null when it holds none. Recorded
+    /// for the Follow runtime that does not exist yet: internal, and only a test reads it.
+    /// </summary>
     public string? FollowShot(string cameraId)
     {
         lock (_gate)
@@ -431,9 +434,7 @@ internal sealed class ActuationGuard
             return false;
         }
 
-        if (shot.PanCounts is < 0 or > ushort.MaxValue ||
-            shot.TiltCounts is < 0 or > ushort.MaxValue ||
-            shot.ZoomCounts is < 0 or > ushort.MaxValue)
+        if (!ShotCountsInRange(shot))
         {
             refusal =
                 $"Refused: the shot “{shot.Name}” on {camera.Name} has counts the camera cannot accept. " +
@@ -444,6 +445,14 @@ internal sealed class ActuationGuard
         refusal = string.Empty;
         return true;
     }
+
+    private static bool ShotCountsInRange(ShotConfig shot) =>
+        shot.PanCounts is { } pan &&
+        CameraRanges.InRange(pan) &&
+        shot.TiltCounts is { } tilt &&
+        CameraRanges.InRange(tilt) &&
+        shot.ZoomCounts is { } zoom &&
+        CameraRanges.InRange(zoom);
 
     private static bool IsMovable(ICameraTransport transport, CameraCommand command, out string refusal)
     {

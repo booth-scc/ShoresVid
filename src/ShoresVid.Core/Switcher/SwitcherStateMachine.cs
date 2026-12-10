@@ -1,9 +1,9 @@
 namespace ShoresVid.Core.Switcher;
 
 /// <summary>
-/// The switcher truth state machine: handshake, program/preview inputs, transition position,
-/// silence and disconnection. It knows nothing about sockets or packet bytes, so every rule in
-/// the ticket can be tested with a controlled clock.
+/// The switcher truth state machine: handshake, Live/Next inputs, transition position, silence and
+/// disconnection. It knows nothing about sockets or packet bytes, so every rule in the ticket can
+/// be tested with a controlled clock.
 /// </summary>
 public sealed class SwitcherStateMachine
 {
@@ -105,10 +105,10 @@ public sealed class SwitcherStateMachine
 
     /// <summary>
     /// The M/E's in-transition flag. The public description does not fix the order in which the
-    /// switcher reports the end of a transition and the swapped program/preview inputs, so the
-    /// state stays <see cref="SwitcherPhase.InTransition"/> until both inputs have been seen
-    /// again after the transition ends. That keeps both inputs on air for the guard rather than
-    /// briefly reporting a program input that may already be off air.
+    /// switcher reports the end of a transition and the swapped Live/Next inputs, so the state
+    /// stays <see cref="SwitcherPhase.InTransition"/> until both inputs have been seen again after
+    /// the transition ends. That keeps both inputs on Live for the guard rather than briefly
+    /// reporting a Live input that may already be off air.
     /// </summary>
     public void TransitionPosition(bool inTransition)    {
         lock (_gate)
@@ -182,7 +182,7 @@ public sealed class SwitcherStateMachine
                 phase,
                 live,
                 next,
-                OnAirLocked(phase, live, next),
+                LiveInputsLocked(phase, live, next),
                 _lastKnown,
                 _updatedAt,
                 _updatedAt is { } updated ? now - updated : null);
@@ -206,7 +206,7 @@ public sealed class SwitcherStateMachine
             : SwitcherPhase.Stable;
     }
 
-    private static IReadOnlyList<int> OnAirLocked(
+    private static IReadOnlyList<int> LiveInputsLocked(
         SwitcherPhase phase,
         int? live,
         int? next) =>

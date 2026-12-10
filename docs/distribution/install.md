@@ -51,17 +51,19 @@ rather than guessing; see [`docs/config/schema.md`](../config/schema.md).
 ## Kiosk and the operator monitor
 
 `--kiosk` (or `ui.kiosk: true`) opens full screen with no window chrome. On a booth PC with more
-than one screen, `--monitor <n>` names the operator monitor, counting from 1 in the same order Windows
-shows in Display settings:
+than one screen, `--monitor <n>` names the operator monitor, counting from 1 in the order Avalonia
+reports its screens. That is **not verified to be the order Windows Display settings shows**; confirm
+the mapping on the booth PC before relying on it:
 
 ```powershell
 ShoresVid.exe --kiosk --monitor 2
 ```
 
 The flag is consumed before the config loader, so it is not a config key. If the number names no
-attached monitor, the app logs `kiosk.monitor.invalid`, closes, and exits nonzero rather than opening
-on the wrong screen. The autostart shortcut can carry the same arguments; it is a normal shortcut,
-so add them in its Target field.
+attached monitor, the app logs `kiosk.monitor.invalid` and the desktop lifetime shuts down with exit
+code **2**; it does not close with a success code and does not open on the wrong screen. A malformed
+`--monitor` value also exits 2 before the app starts. The autostart shortcut can carry the same
+arguments; it is a normal shortcut, so add them in its Target field.
 
 ## Autostart
 
@@ -101,10 +103,12 @@ Uninstall refuses while ShoresVid is running. It removes the files listed in the
 `manifest.json` (so a file somebody dropped into the install folder is left and reported). Without a
 manifest it refuses unless `install-state.json` names that exact `-Root` as an install this
 installer made: `-Force` no longer recursively deletes an arbitrary folder, and
-`build\tests\uninstall-force-safety.ps1` demonstrates the refusal. Then it
+`build\tests\uninstall-force-safety.ps1` demonstrates the refusal. Then it removes
 `manifest.json` itself, the Startup shortcut it recorded, the config and calibration files **only if
 the install created them**, the install record, and the data folder if the install created it and it
-is now empty.
+is now empty. It refuses when the supplied `-Root`, `-DataRoot` or `-StartupDirectory` does not match
+the normalised paths in `install-state.json`, so a forged data root cannot make it delete an
+unrelated folder.
 
 It does **not** remove `%LocalAppData%\ShoresVid\logs` — the app made those, not the installer — and
 it does not remove backups made by `update.ps1` under `<DataRoot>\backups`. Both are printed.

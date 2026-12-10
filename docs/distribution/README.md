@@ -55,7 +55,8 @@ The pack checks before it publishes, and stops if any of these is wrong:
 The calibration template is **generated**, not copied: the pack keeps each camera's identity and
 vendor reference defaults, nulls every measured block, and writes `measuredAt: null`. So packing a
 calibrated checkout does not ship a booth calibration, and `install.ps1` still never overwrites an
-existing one.
+existing one. `build\tests\pack-shape-validation.ps1` proves the shape check refuses malformed copies
+and names the file and the problem; `pack.ps1 -ValidateOnly` runs that preflight without publishing.
 
 `vendor\ndi\` is git-ignored. See [`vendor/ndi/README.md`](../../vendor/ndi/README.md).
 
@@ -93,11 +94,14 @@ Autostart starts the app exactly as a person would: whatever `config.json` says,
 Kiosk mode is requested by the config key `ui.kiosk` (already in the schema; see
 [`docs/config/schema.md`](../config/schema.md)) or by the `--kiosk` command-line flag. `--monitor <n>`
 (1-based) chooses the operator monitor on a multi-screen booth; an invalid number is a logged error
-and a nonzero exit. The window starts full screen with no window chrome and logs:
+and exit code 2. The window starts full screen with no window chrome and logs:
 
 ```
-kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+Shift+Q"
+kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+Shift+Q" monitor=<n>
 ```
+
+`monitor` is the requested 1-based number, or empty when `--monitor` was not given. The number counts
+Avalonia's screens; that order has not been confirmed against Windows Display settings on the booth PC.
 
 **Exit key: `Ctrl+Shift+Q`.** It closes ShoresVid through the same shutdown path as the close button
 and logs `kiosk.exit`. Tell the volunteer this before the first kiosk Sunday.
@@ -151,7 +155,7 @@ The window's first line is `ShoresVid <version>`. On disk, `version.txt` and
 - **The ports table is documentation, not measurement.** No ATEM, camera or NDI traffic has been
   sent by this build.
 - **Kiosk monitor placement** uses `--monitor <n>`; it has not been run against the booth PC's
-  displays, and an invalid number exits nonzero.
+  displays, and an invalid number exits 2.
 - **No silent auto-update**, by design. See [`updates.md`](updates.md).
 - **No Start Menu shortcut and no installer `.exe`.** "Installer" here is `install.ps1`; this is not
   an MSI or an Inno Setup package.
