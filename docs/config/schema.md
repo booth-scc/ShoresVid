@@ -99,6 +99,10 @@ the oldest files. Debug builds also write the same lines to the console. The fir
 the app version, config path, OS and .NET version; later lines carry structured `key=value`
 fields so actuation decisions can be logged without prose parsing.
 
+If the config cannot be loaded, there is no configured level, so logging starts at `Information`
+and each config error is written at `Error` before the window opens. That is a logging fallback,
+not a config fallback: the app still refuses to run from the bad file.
+
 ## Startup and errors
 
 1. `--config` is parsed; it is the only option. Unknown options and a missing or repeated
