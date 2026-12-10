@@ -121,11 +121,13 @@ internal sealed class ViscaCameraTransport : ICameraTransport
         return await PollCoreAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken = default)
+    public async Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
-            return;
+            return new CameraMoveResult(
+                CameraMoveOutcome.Shutdown,
+                "the transport was disposed before the stop was sent");
         }
 
         List<PendingMove> dropped;
@@ -161,7 +163,7 @@ internal sealed class ViscaCameraTransport : ICameraTransport
                 ("in-flight", inFlight is not null));
         }
 
-        await SendStopBestEffortAsync(cancellationToken).ConfigureAwait(false);
+        return await SendStopBestEffortAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -835,7 +837,7 @@ internal sealed class ViscaCameraTransport : ICameraTransport
         }
     }
 
-    private async Task SendStopBestEffortAsync(CancellationToken cancellationToken)
+    private async Task<CameraMoveResult> SendStopBestEffortAsync(CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -854,7 +856,9 @@ internal sealed class ViscaCameraTransport : ICameraTransport
                 "camera.transport.stop.sent",
                 $"Camera {_cameraId} stop was acknowledged and completed.",
                 ("camera", _cameraId));
-            return;
+            return new CameraMoveResult(
+                CameraMoveOutcome.Completed,
+                $"camera {_cameraId} acknowledged the stop");
         }
 
         _log.Warning(
@@ -862,6 +866,18 @@ internal sealed class ViscaCameraTransport : ICameraTransport
             $"Camera {_cameraId} stop was not confirmed: {conversation.Status} {conversation.Detail}",
             ("camera", _cameraId),
             ("status", conversation.Status.ToString()));
+
+        var outcome = conversation.Status switch
+        {
+            ConversationStatus.Timeout => CameraMoveOutcome.TimedOut,
+            ConversationStatus.CameraError => CameraMoveOutcome.Rejected,
+            ConversationStatus.Cancelled => CameraMoveOutcome.Shutdown,
+            _ => CameraMoveOutcome.Failed,
+        };
+
+        return new CameraMoveResult(
+            outcome,
+            $"camera {_cameraId} did not confirm the stop: {conversation.Detail}");
     }
 
     private async Task WaitForPacingAsync(CancellationToken cancellationToken)

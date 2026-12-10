@@ -61,6 +61,13 @@ public sealed class CameraCommandService : IAsyncDisposable
             confirmationLifetime ?? ActuationGuard.DefaultConfirmationLifetime);
     }
 
+    /// <summary>The transports and guard bindings the safety supervisor shares; never public.</summary>
+    internal IReadOnlyDictionary<string, ICameraTransport> Transports => _transports;
+
+    internal CameraConfig Camera(string cameraId) => _guard.Camera(cameraId);
+
+    internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
+
     public Task<CommandOutcome> NudgeAsync(
         string cameraId,
         int panCounts,
@@ -293,7 +300,7 @@ public sealed class CameraCommandService : IAsyncDisposable
         switch (command)
         {
             case StopCamera:
-                await transport.StopAsync(cancellationToken).ConfigureAwait(false);
+                results.Add(await transport.StopAsync(cancellationToken).ConfigureAwait(false));
                 break;
 
             case PanTiltNudge nudge:

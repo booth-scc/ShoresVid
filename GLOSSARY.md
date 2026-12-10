@@ -85,6 +85,10 @@ _Avoid_: User, operator, tech
 The rule that the volunteer's camera controls act only on the Camera on Next, and that moving the Camera on Live requires an explicit second confirmation. Follow's steering is not an operator-commanded move: a Follow that was started deliberately carries on when its Camera goes Live, and runs only while that Camera is Next or Live.
 _Avoid_: Interlock, safety lock
 
+**Safety stop**:
+A stop ShoresVid sends on its own: on quit, when Next changes, when a Camera goes Live mid-move, when the control is released or its lease lapses, or when a Camera goes offline. It always carries a cause the screen can say out loud.
+_Avoid_: Panic stop, kill switch, emergency stop
+
 **Picture**:
 The image a tile or monitor shows. A Camera's Picture comes from its NDI preview, not from the switcher.
 _Avoid_: Feed, stream, video

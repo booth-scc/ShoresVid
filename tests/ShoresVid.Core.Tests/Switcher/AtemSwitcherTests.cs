@@ -66,6 +66,34 @@ public class AtemSwitcherTests
     }
 
     [Fact]
+    public async Task A_state_change_raises_Changed_with_the_current_snapshot()
+    {
+        await using var simulator = new SimulatedAtem();
+        await using var switcher = new AtemSwitcher(Options(simulator.Port), new RecordingLog());
+        var changed = new TaskCompletionSource<SwitcherSnapshot>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        switcher.Changed += (_, snapshot) =>
+        {
+            if (snapshot is { Phase: SwitcherPhase.Stable, Live: 5 })
+            {
+                changed.TrySetResult(snapshot);
+            }
+        };
+
+        switcher.Start();
+        await Eventually.Until(
+            () => switcher.Current.Phase == SwitcherPhase.Stable,
+            "a stable switcher state");
+
+        simulator.SendProgram(5);
+
+        var observed = await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(5, observed.Live);
+        Assert.Equal(4, observed.Next);
+        Assert.Equal([5], observed.OnAirInputs);
+    }
+
+    [Fact]
     public async Task A_transition_reports_both_the_outgoing_and_incoming_inputs_on_air()
     {
         await using var simulator = new SimulatedAtem();
