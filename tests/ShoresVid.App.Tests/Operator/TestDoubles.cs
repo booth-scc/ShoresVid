@@ -12,15 +12,23 @@ internal sealed class FakeSwitcher : ISwitcherState
 {
     public SwitcherSnapshot Current { get; set; } = SwitcherSnapshots.Disconnected();
 
-    public void Stable(int live, int next) => Current = SwitcherSnapshots.Stable(live, next);
+    public event EventHandler<SwitcherSnapshot>? Changed;
 
-    public void InTransition(int live, int next) => Current = SwitcherSnapshots.InTransition(live, next);
+    public void Stable(int live, int next) => Publish(SwitcherSnapshots.Stable(live, next));
 
-    public void Connecting() => Current = SwitcherSnapshots.Connecting();
+    public void InTransition(int live, int next) => Publish(SwitcherSnapshots.InTransition(live, next));
 
-    public void Disconnected() => Current = SwitcherSnapshots.Disconnected();
+    public void Connecting() => Publish(SwitcherSnapshots.Connecting());
 
-    public void ConnectedUnknown() => Current = SwitcherSnapshots.ConnectedUnknown();
+    public void Disconnected() => Publish(SwitcherSnapshots.Disconnected());
+
+    public void ConnectedUnknown() => Publish(SwitcherSnapshots.ConnectedUnknown());
+
+    private void Publish(SwitcherSnapshot snapshot)
+    {
+        Current = snapshot;
+        Changed?.Invoke(this, snapshot);
+    }
 }
 
 internal static class SwitcherSnapshots

@@ -237,5 +237,11 @@ public sealed class OperatorSession : IAsyncDisposable
             LastKnown: null,
             UpdatedAt: null,
             Age: null);
+
+        public event EventHandler<SwitcherSnapshot>? Changed
+        {
+            add { }
+            remove { }
+        }
     }
 }
