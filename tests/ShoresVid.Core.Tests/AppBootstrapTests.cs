@@ -8,7 +8,7 @@ public class AppBootstrapTests
     public void The_default_config_is_loaded_from_the_data_root()
     {
         using var fixture = new ConfigFixture();
-        var paths = AppPathsFor(fixture, out var programData, out var localAppData);
+        var paths = AppPathsFor(fixture);
         CopyFixtureToDataRoot(fixture, paths);
         var probed = new List<string>();
 
@@ -18,9 +18,6 @@ public class AppBootstrapTests
         Assert.False(startup.UsedConfigOverride);
         Assert.Equal(paths.ConfigFile, startup.ConfigPath);
         Assert.True(startup.IsValid, string.Join(Environment.NewLine, startup.AllErrors));
-
-        Directory.Delete(programData, recursive: true);
-        Directory.Delete(localAppData, recursive: true);
     }
 
     [Fact]
@@ -78,12 +75,10 @@ public class AppBootstrapTests
         Assert.Contains(startup.AllErrors, e => e.Code == ConfigErrorCodes.CliConfigMissingValue);
     }
 
-    private static AppPaths AppPathsFor(ConfigFixture fixture, out string programData, out string localAppData)
-    {
-        programData = Path.Combine(fixture.Root, "program-data");
-        localAppData = Path.Combine(fixture.Root, "local-app-data");
-        return AppPaths.Resolve(programData, localAppData);
-    }
+    private static AppPaths AppPathsFor(ConfigFixture fixture) =>
+        AppPaths.Resolve(
+            programData: Path.Combine(fixture.Root, "program-data"),
+            localAppData: Path.Combine(fixture.Root, "local-app-data"));
 
     private static void CopyFixtureToDataRoot(ConfigFixture fixture, AppPaths paths)
     {
