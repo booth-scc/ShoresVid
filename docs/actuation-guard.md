@@ -19,8 +19,10 @@ that skips the policy; its concrete records (`PanTiltNudge`, `ZoomStep`, `Recall
 `StopCamera`, `StartFollowCommand`) are public and constructible, but they still have to go through
 `CameraCommandService`, which evaluates the guard before touching a transport. `OnePathTests`
 asserts the visibility and scans the public Core surface for a leaked transport, datagram link or
-encoder. `ShoresVid.Core.Tests` is the only friend assembly, because the transport's own tests need
-to construct one.
+encoder; it also scans every type in the `ShoresVid.Core.Cameras.Visca` namespace and requires it to
+be non-public, with `ViscaCameraOptions` as the only justified allow-list entry (configuration, not
+wire code). `ShoresVid.Core.Tests` is the only friend assembly, because the transport's own tests
+need to construct one.
 
 ## The policy
 
@@ -43,10 +45,12 @@ to construct one.
   that Camera's Follow; a manual zoom leaves it running and reports the nearest saved Shot it now
   holds. "Nearest saved Shot" is the prototype's model, not a rule invented here: see
   [`prototypes/operator-screen.md`](prototypes/operator-screen.md) §"The model the screen is
-  testing", item 5. `FollowShot(cameraId)` exposes the stored id so the binding is observable in a
-  test. Starting Follow on Live takes the same confirmation (ADR 0004), on Next it does not. A
-  camera left behind by a Cut stops following the next time the guard evaluates a command, and that
-  prune logs the same `actuation.follow.stopped` event as a manual stop, with its own reason.
+  testing", item 5. The guard records the id (`FollowShot`) for the Follow runtime that does not
+  exist yet; `FollowShot` is internal and only a test reads it, so no production screen shows or
+  consumes that value today. Starting Follow on Live takes the same confirmation (ADR 0004), on Next
+  it does not. A camera left behind by a Cut stops following the next time the guard evaluates a
+  command, and that prune logs the same `actuation.follow.stopped` event as a manual stop, with its
+  own reason.
 - **Follow steering** has its own entry point: exempt from the confirmation, but refused unless the
   Camera is following and is Next or Live. It never ends Follow.
 
