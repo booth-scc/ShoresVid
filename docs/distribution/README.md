@@ -86,8 +86,9 @@ Autostart starts the app exactly as a person would: whatever `config.json` says,
 ## Kiosk
 
 Kiosk mode is requested by the config key `ui.kiosk` (already in the schema; see
-[`docs/config/schema.md`](../config/schema.md)) or by the `--kiosk` command-line flag. Either one
-starts the window full screen with no window chrome, on the monitor the window opens on, and logs:
+[`docs/config/schema.md`](../config/schema.md)) or by the `--kiosk` command-line flag. `--monitor <n>`
+(1-based) chooses the operator monitor on a multi-screen booth; an invalid number is a logged error
+and a nonzero exit. The window starts full screen with no window chrome and logs:
 
 ```
 kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+Shift+Q"
@@ -100,10 +101,9 @@ Kiosk changes presentation only. It does not disable the actuation guard or any 
 they run on the same shutdown path either way. The screen keeps reading the switcher and the camera
 links while kiosk is on; the exit key closes the window through the normal shutdown path.
 
-Two honest limitations: if `config.json` fails to load, the config's `ui.kiosk` cannot be read, so
-the error window appears normal unless `--kiosk` was passed; and there is no setting yet for *which*
-monitor is the operator monitor, so a multi-monitor booth needs the window to open on the right
-screen (a later ticket).
+One honest limitation: if `config.json` fails to load, the config's `ui.kiosk` cannot be read, so
+the error window appears normal unless `--kiosk` was passed. The monitor is chosen with
+`--monitor <n>`; it is not a config key, and it has not been exercised on the booth PC's displays.
 
 ## Network ports
 
@@ -145,7 +145,8 @@ The window's first line is `ShoresVid <version>`. On disk, `version.txt` and
   temporary folder, and `%ProgramData%\ShoresVid` was not created.
 - **The ports table is documentation, not measurement.** No ATEM, camera or NDI traffic has been
   sent by this build.
-- **Kiosk monitor placement** is the monitor the window opens on; there is no monitor setting.
+- **Kiosk monitor placement** uses `--monitor <n>`; it has not been run against the booth PC's
+  displays, and an invalid number exits nonzero.
 - **No silent auto-update**, by design. See [`updates.md`](updates.md).
 - **No Start Menu shortcut and no installer `.exe`.** "Installer" here is `install.ps1`; this is not
   an MSI or an Inno Setup package.

@@ -46,6 +46,21 @@ Then edit the booth config — camera NDI names, switcher input mapping, calibra
 `ui.kiosk` to `true` if this PC should start full screen. The app shows a config error in the window
 rather than guessing; see [`docs/config/schema.md`](../config/schema.md).
 
+## Kiosk and the operator monitor
+
+`--kiosk` (or `ui.kiosk: true`) opens full screen with no window chrome. On a booth PC with more
+than one screen, `--monitor <n>` names the operator monitor, counting from 1 in the same order Windows
+shows in Display settings:
+
+```powershell
+ShoresVid.exe --kiosk --monitor 2
+```
+
+The flag is consumed before the config loader, so it is not a config key. If the number names no
+attached monitor, the app logs `kiosk.monitor.invalid`, closes, and exits nonzero rather than opening
+on the wrong screen. The autostart shortcut can carry the same arguments; it is a normal shortcut,
+so add them in its Target field.
+
 ## Autostart
 
 ```powershell

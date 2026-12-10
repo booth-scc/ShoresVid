@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -16,7 +18,7 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
-    public MainWindow(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
+    public MainWindow(OperatorScreenViewModel screen, bool kiosk, int? monitor, IAppLog? log)
         : this()
     {
         ArgumentNullException.ThrowIfNull(screen);
@@ -35,6 +37,11 @@ public partial class MainWindow : Window
         _refresh.Start();
         Closed += (_, _) => _refresh?.Stop();
 
+        if (kiosk || monitor is not null)
+        {
+            Opened += (_, _) => PlaceWindow(kiosk, monitor, log);
+        }
+
         if (!kiosk)
         {
             return;
@@ -44,7 +51,6 @@ public partial class MainWindow : Window
         // closing this way is the same shutdown path as the window's close button.
         KioskHint.IsVisible = true;
         WindowDecorations = Avalonia.Controls.WindowDecorations.None;
-        WindowState = Avalonia.Controls.WindowState.FullScreen;
 
         KeyDown += (_, eventArgs) =>
         {
@@ -63,6 +69,44 @@ public partial class MainWindow : Window
     }
 
     private OperatorScreenViewModel? Screen => DataContext as OperatorScreenViewModel;
+
+    private void PlaceWindow(bool kiosk, int? monitor, IAppLog? log)
+    {
+        if (monitor is { } requested)
+        {
+            var screens = Screens.All;
+            if (!MonitorSelection.TryResolve(requested, screens.Count, out var index, out var error))
+            {
+                log?.Error(
+                    "kiosk.monitor.invalid",
+                    error,
+                    ("monitor", requested),
+                    ("monitors", screens.Count));
+                Close();
+
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                {
+                    desktop.Shutdown(2);
+                }
+
+                return;
+            }
+
+            var target = screens[index];
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = target.Bounds.Position;
+            log?.Information(
+                "kiosk.monitor",
+                "Opening on the requested monitor",
+                ("monitor", requested),
+                ("bounds", target.Bounds.ToString()));
+        }
+
+        if (kiosk)
+        {
+            WindowState = WindowState.FullScreen;
+        }
+    }
 
     private void OnTiltPositivePressed(object? sender, PointerPressedEventArgs e) =>
         BeginHold(sender, e, screen => screen.BeginTiltPositiveHoldAsync());

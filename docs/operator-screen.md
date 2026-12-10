@@ -151,8 +151,11 @@ dotnet run --project src\ShoresVid.App -- --config "$env:ProgramData\ShoresVid\c
 
 A valid config starts the ATEM reader, the guarded camera service and the NDI preview engine. A
 config error starts none of them: the screen opens on the config banner and refuses every command.
-`ui.kiosk` or `--kiosk` still opens full screen with no chrome, and `Ctrl+Shift+Q` still leaves it
-(see [`docs/distribution/README.md`](distribution/README.md#kiosk)).
+`ui.kiosk` or `--kiosk` still opens full screen with no chrome, and `Ctrl+Shift+Q` still leaves it.
+`--monitor <n>` (1-based) opens the window on that attached monitor, so a multi-screen booth can put
+the operator screen where the volunteer stands; a number that names no monitor is a logged error and
+a nonzero exit, never a quiet wrong-screen start (see
+[`docs/distribution/install.md`](distribution/install.md#kiosk-and-the-operator-monitor)).
 
 The window refreshes every 50 ms: it re-reads the switcher snapshot, each camera's link state, the
 preview sources, the pending confirmation's expiry and any safety-stop notices. Recovery is therefore

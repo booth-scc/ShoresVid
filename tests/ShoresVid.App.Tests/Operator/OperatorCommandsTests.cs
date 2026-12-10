@@ -211,6 +211,28 @@ public class OperatorCommandsTests
         Assert.Null(screen.PendingConfirmation);
     }
 
+    [Fact]
+    public async Task Pressing_another_control_while_a_confirmation_is_open_says_so()
+    {
+        var commands = TestConfig.OnlineCommands();
+        commands.LiveCameras.Add(TestConfig.Cam3);
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            commands,
+            ScreenFactory.HealthyPreviews(),
+            clock: new FakeClock());
+
+        await screen.PanPositiveAsync();
+        Assert.True(screen.HasPendingConfirmation);
+        var calls = commands.Calls.Count;
+
+        await screen.ZoomPositiveAsync();
+
+        Assert.Equal(calls, commands.Calls.Count);
+        Assert.Equal(OperatorScreenViewModel.ConfirmationOpenNotice, screen.NoticeText);
+        Assert.True(screen.HasPendingConfirmation);
+    }
+
     private static FakeSwitcher Stable(int live, int next)
     {
         var switcher = new FakeSwitcher();

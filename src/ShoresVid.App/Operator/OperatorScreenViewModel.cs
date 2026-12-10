@@ -759,7 +759,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return new PreviewReading(
                 null,
                 IsFailure: true,
-                Placeholder: "No picture — previews are unavailable",
+                Placeholder: $"No picture — previews are unavailable for “{ndiName}”",
                 Detail: _previewsUnavailable,
                 StatusText: "previews unavailable");
         }

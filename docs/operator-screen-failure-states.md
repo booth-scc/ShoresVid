@@ -172,6 +172,10 @@ The tile placeholder is one of:
 >
 > **Check NDI Tools and the cameras' NDI output. Camera controls still work.**
 
+Every tile still names its configured `ndiName` even when the module itself is unavailable:
+`No picture — previews are unavailable for “CAM3 (NDI)”`. A tile is never a nameless black
+rectangle, whether one receiver or the whole runtime is missing.
+
 **No camera on a switcher input**
 
 The monitor shows the input number and `No picture — switcher input 5 has no configured camera`.

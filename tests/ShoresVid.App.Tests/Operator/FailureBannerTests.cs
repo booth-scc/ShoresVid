@@ -234,6 +234,23 @@ public class FailureBannerTests
     }
 
     [Fact]
+    public void When_the_whole_preview_module_is_unavailable_each_tile_still_names_its_ndi_source()
+    {
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            previews: [],
+            previewsUnavailable: "NDI runtime not found.");
+
+        Assert.All(screen.Sources, source =>
+        {
+            Assert.True(source.Picture.ShowPlaceholder);
+            Assert.Contains(source.NdiName, source.Picture.PlaceholderText);
+            Assert.Contains("unavailable", source.Picture.PlaceholderText);
+        });
+    }
+
+    [Fact]
     public void A_missing_preview_placeholder_names_the_expected_ndi_source()
     {
         var previews = ScreenFactory.HealthyPreviews();
