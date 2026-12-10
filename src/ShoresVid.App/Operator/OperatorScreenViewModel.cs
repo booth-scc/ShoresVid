@@ -22,6 +22,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private static readonly TimeSpan ConnectingGrace = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PreviewStaleAfter = TimeSpan.FromSeconds(2);
 
+    private readonly string? _appVersion;
     private readonly string _configPath;
     private readonly ShoresVidConfig? _config;
     private readonly IReadOnlyList<ConfigError> _configErrors;
@@ -55,13 +56,15 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         ICameraCommands? commands,
         IReadOnlyDictionary<string, IPreviewSource>? previews = null,
         string? previewsUnavailable = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        string? appVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
         ArgumentNullException.ThrowIfNull(switcher);
 
         _configPath = configPath;
+        _appVersion = appVersion;
         _config = config;
         _configErrors = configErrors;
         _switcher = switcher;
@@ -101,7 +104,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     public string ConfigPathText => $"config: {_configPath}";
 
-    public string ScreenTitle => "ShoresVid · operator screen";
+    public string ScreenTitle => string.IsNullOrWhiteSpace(_appVersion)
+        ? "ShoresVid · operator screen"
+        : $"ShoresVid {_appVersion} · operator screen";
 
     public IReadOnlyList<SourceTileViewModel> Sources { get; }
 

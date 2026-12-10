@@ -79,31 +79,46 @@ public sealed class PreviewSurface : Control
         _bitmap?.Dispose();
         _bitmap = null;
 
-        if (!PreviewBitmap.Supports(frame) ||
-            !MemoryMarshal.TryGetArray<byte>(frame.Pixels, out var source))
+        if (!PreviewBitmap.Supports(frame))
         {
             return;
         }
 
-        var bitmap = new WriteableBitmap(
-            new PixelSize(frame.Width, frame.Height),
-            new Vector(96, 96),
-            PixelFormat.Bgra8888,
-            AlphaFormat.Opaque);
+        WriteableBitmap? bitmap = null;
 
-        using (var target = bitmap.Lock())
+        try
         {
-            var rowBytes = frame.Width * 4;
-            for (var row = 0; row < frame.Height; row++)
+            if (!MemoryMarshal.TryGetArray<byte>(frame.Pixels, out var source))
             {
-                Marshal.Copy(
-                    source.Array!,
-                    source.Offset + (row * frame.Stride),
-                    target.Address + (row * target.RowBytes),
-                    rowBytes);
+                return;
             }
-        }
 
-        _bitmap = bitmap;
+            bitmap = new WriteableBitmap(
+                new PixelSize(frame.Width, frame.Height),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Opaque);
+
+            using (var target = bitmap.Lock())
+            {
+                var rowBytes = frame.Width * 4;
+                for (var row = 0; row < frame.Height; row++)
+                {
+                    Marshal.Copy(
+                        source.Array!,
+                        source.Offset + (row * frame.Stride),
+                        target.Address + (row * target.RowBytes),
+                        rowBytes);
+                }
+            }
+
+            _bitmap = bitmap;
+        }
+        catch (ObjectDisposedException)
+        {
+            // The frame was retired between the binding update and this render. Draw nothing;
+            // the tile's placeholder is the honest state, not a stale or black picture.
+            bitmap?.Dispose();
+        }
     }
 }

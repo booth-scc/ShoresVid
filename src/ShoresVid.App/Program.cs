@@ -46,7 +46,7 @@ internal static class Program
                     ("exit-gesture", KioskExit.GestureText));
             }
 
-            session = OperatorSession.Start(startup, log);
+            session = OperatorSession.Start(startup, log, appVersion: appVersion);
             if (warning is not null)
             {
                 log.Warning("startup.warning", warning);

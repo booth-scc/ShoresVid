@@ -96,9 +96,9 @@ kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+
 **Exit key: `Ctrl+Shift+Q`.** It closes ShoresVid through the same shutdown path as the close button
 and logs `kiosk.exit`. Tell the volunteer this before the first kiosk Sunday.
 
-Kiosk changes presentation only. It does not disable the actuation guard, Follow's limits, or any
-other safety stop — they run on the same shutdown path either way. The scaffold in this build has no
-switcher or camera connection, so there is nothing else to stop yet.
+Kiosk changes presentation only. It does not disable the actuation guard or any other safety stop —
+they run on the same shutdown path either way. The screen keeps reading the switcher and the camera
+links while kiosk is on; the exit key closes the window through the normal shutdown path.
 
 Two honest limitations: if `config.json` fails to load, the config's `ui.kiosk` cannot be read, so
 the error window appears normal unless `--kiosk` was passed; and there is no setting yet for *which*
@@ -112,9 +112,9 @@ none of them has been measured at the booth yet.
 
 | Traffic | Port | Direction | Source of the number |
 | --- | --- | --- | --- |
-| ATEM switcher control | UDP **9910** | Out from the PC to the switcher | ATEM control port, from the config example; this build sends nothing yet. |
+| ATEM switcher control | UDP **9910** | Out from the PC to the switcher | ATEM control port, from the config example; the screen's reader uses it for the handshake and Live/Next only, and never transitions. |
 | VISCA over IP (each BirdDog X4 Ultra) | UDP **52381** | Out from the PC to the camera; replies come back to the source port | BirdDog/Sony VISCA-IP, `docs/research/birddog-x4-visca.md`; the probe got no replies on the church network. |
-| NDI discovery | UDP **5353** (mDNS multicast `224.0.0.251` / `ff02::fb`) | Both ways on the LAN | NDI documentation; the app does not do discovery yet. |
+| NDI discovery | UDP **5353** (mDNS multicast `224.0.0.251` / `ff02::fb`) | Both ways on the LAN | NDI documentation; the preview engine runs discovery for the configured `ndiName`s. |
 | NDI discovery server, if one is used | TCP **5959** | Out from the PC to the server | NDI documentation. |
 | NDI receive | TCP **5960–5990** (the sender chooses; the receiver connects out) | Out from the PC to the camera | NDI documentation; BirdDog's port list. |
 

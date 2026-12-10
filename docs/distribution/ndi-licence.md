@@ -46,11 +46,11 @@ same thing.
 
 ## Current state
 
-This build of `ShoresVid.App` does not call NDI yet — it is the shell only, so nothing loads the DLL
-at runtime. The runtime still ships in the artifact because the application folder is the licensed
-location and the camera previews in the next build will bind to it. When the P/Invoke façade lands,
-it must fail at startup with a clear message if `NDIlib_recv_capture_v3` (the ABI canary named in the
-research) is missing, rather than decoding garbage.
+This build of `ShoresVid.App` uses NDI for camera previews: `PreviewEngine` loads the runtime at
+startup, discovery binds each configured `ndiName`, and each tile creates a receiver. If the runtime
+or an export is missing, the engine returns the sentence the screen renders and the rest of the app
+keeps running; it does not decode garbage. The pack still copies the runtime into the artifact
+because the application folder is the licensed location.
 
 Unverified: that the two files copied by the pack are sufficient for the future P/Invoke calls (they
 are the runtime, not the SDK headers), and any EULA wording on a future installer, which does not

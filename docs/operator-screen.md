@@ -40,10 +40,12 @@ whole point: a guessed tally is worse than an honest unknown.
 ## One target, raw counts
 
 The controls act on the **Camera on Next**. There is no joystick anywhere else and the Live monitor
-has no controls. The panel sends every command through `CameraCommandService` (through the App's
-`ICameraCommands` adapter); the view has no transport reference. A Live command is not special-cased
-in the screen: the guard returns `NeedsConfirmation` and the dialog is rendered from the guard's
-own `ConfirmationRequest` text.
+has no controls. A camera that is on Live but not on Next cannot be moved from this screen: put it on
+Next on the Stream Deck first. After a cut, Next and Live are the same camera, so its controls raise
+the confirmation rather than acting directly. The panel sends every command through
+`CameraCommandService` (through the App's `ICameraCommands` adapter); the view has no transport
+reference. A Live command is not special-cased in the screen: the guard returns
+`NeedsConfirmation` and the dialog is rendered from the guard's own `ConfirmationRequest` text.
 
 Nudges and zooms are **raw transport counts** — pan ±120, tilt ±80, zoom ±80 — not degrees and not
 directions. The research leaves pan sign, tilt inversion and zoom direction unverified, so the

@@ -46,7 +46,8 @@ public sealed class OperatorSession : IAsyncDisposable
         AppStartup startup,
         IAppLog log,
         TimeProvider? clock = null,
-        IProcessExit? exit = null)
+        IProcessExit? exit = null,
+        string? appVersion = null)
     {
         ArgumentNullException.ThrowIfNull(startup);
         ArgumentNullException.ThrowIfNull(log);
@@ -63,7 +64,8 @@ public sealed class OperatorSession : IAsyncDisposable
                 commands: null,
                 previews: null,
                 previewsUnavailable: null,
-                clock);
+                clock,
+                appVersion);
             return new OperatorSession(failed, null, null, null, new Dictionary<string, IPreviewSource>(), processExit);
         }
 
@@ -99,7 +101,8 @@ public sealed class OperatorSession : IAsyncDisposable
             new GuardedCameraCommands(commands),
             sources,
             previews.Availability.IsAvailable ? null : previews.Availability.Message,
-            clock);
+            clock,
+            appVersion);
 
         var session = new OperatorSession(screen, switcher, commands, previews, sources, processExit);
         session.StartPreviewLoop(log);
