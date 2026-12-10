@@ -188,6 +188,58 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by) => Now += by;
 }
 
+internal static class ScreenFactory
+{
+    public const string ConfigPath = @"C:\ProgramData\ShoresVid\config.json";
+
+    public static OperatorScreenViewModel Create(
+        FakeSwitcher? switcher = null,
+        FakeCameraCommands? commands = null,
+        Dictionary<string, IPreviewSource>? previews = null,
+        FakeClock? clock = null,
+        string? previewsUnavailable = "NDI is not installed in this test.",
+        ShoresVidConfig? config = null,
+        IReadOnlyList<ConfigError>? errors = null,
+        bool noConfig = false)
+    {
+        return new OperatorScreenViewModel(
+            ConfigPath,
+            noConfig ? null : config ?? TestConfig.Create(),
+            errors ?? [],
+            switcher ?? new FakeSwitcher(),
+            commands,
+            previews ?? [],
+            previewsUnavailable,
+            clock ?? new FakeClock());
+    }
+
+    public static FakeClock HealthyClock() => new();
+
+    /// <summary>One 2x2 frame per camera, so a healthy preview has a picture immediately.</summary>
+    public static Dictionary<string, IPreviewSource> HealthyPreviews()
+    {
+        var previews = new Dictionary<string, IPreviewSource>(StringComparer.Ordinal);
+        foreach (var id in new[] { TestConfig.Cam1, TestConfig.Maki, TestConfig.Cam3, TestConfig.Cam4 })
+        {
+            var preview = TestConfig.Preview(id);
+            preview.State = PreviewSourceState.Receiving;
+            preview.LastError = null;
+            preview.NextFrame = Frame();
+            previews[id] = preview;
+        }
+
+        return previews;
+    }
+
+    public static PreviewFrame Frame() => PreviewFrame.Copy(
+        width: 2,
+        height: 2,
+        stride: 8,
+        NdiFourCC.Bgra,
+        source: new byte[16],
+        arrivalTicks: 0);
+}
+
 internal static class TestConfig
 {
     public const string Cam1 = "cam-1";
