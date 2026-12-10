@@ -272,6 +272,25 @@ public class FailureBannerTests
     }
 
     [Fact]
+    public void Recovery_clears_the_transition_banner()
+    {
+        var switcher = new FakeSwitcher();
+        switcher.InTransition(live: 1, next: 3);
+        var screen = ScreenFactory.Create(
+            switcher,
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            previewsUnavailable: null);
+        Assert.Equal(FailureKind.SwitcherTransition, screen.Banner!.Kind);
+
+        switcher.Stable(3, 1);
+        screen.Refresh();
+
+        Assert.Null(screen.Banner);
+        Assert.True(screen.Sources.Single(source => source.Id == TestConfig.Cam3).IsLive);
+    }
+
+    [Fact]
     public void Recovery_clears_the_camera_banner()
     {
         var commands = TestConfig.OnlineCommands();

@@ -58,6 +58,11 @@ public sealed class SourceTileViewModel : ObservableObject
 
     public bool IsFixed { get; }
 
+    /// <summary>The tile marker for the source the controls are bound to.</summary>
+    public string ControlMarker => IsFixed
+        ? "THIS SOURCE IS SELECTED — FIXED PICTURE"
+        : "THESE CONTROLS MOVE THIS CAMERA";
+
     public bool IsLive
     {
         get => _isLive;

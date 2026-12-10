@@ -301,7 +301,7 @@
                 </StackPanel>
                 <Border Grid.Column="1" Classes="badge controlBadge" IsVisible="{Binding IsControlled}"
                         VerticalAlignment="Top">
-                  <TextBlock Text="THESE CONTROLS MOVE THIS CAMERA" />
+                  <TextBlock Text="{Binding ControlMarker}" />
                 </Border>
               </Grid>
             </Grid>

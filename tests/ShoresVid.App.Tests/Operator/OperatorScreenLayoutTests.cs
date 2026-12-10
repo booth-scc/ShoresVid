@@ -93,7 +93,11 @@ public class OperatorScreenLayoutTests
         Assert.Empty(screen.Controls.Shots);
         Assert.Contains("fixed", screen.Controls.FixedSourceText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Cam-2S Maki", screen.Controls.Heading);
-        Assert.True(screen.Sources.Single(s => s.Id == TestConfig.Maki).IsFixed);
+        var maki = screen.Sources.Single(s => s.Id == TestConfig.Maki);
+        Assert.True(maki.IsFixed);
+        Assert.True(maki.IsControlled);
+        Assert.DoesNotContain("MOVE THIS CAMERA", maki.ControlMarker);
+        Assert.Contains("FIXED", maki.ControlMarker);
     }
 
     [Fact]

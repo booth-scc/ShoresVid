@@ -666,7 +666,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 : _configValid
                     ? "Controls wait for the switcher"
                     : "Controls"
-            : $"These controls move {nextCamera.Name} · {role}";
+            : isFixed
+                ? $"{nextCamera.Name} · {role}"
+                : $"These controls move {nextCamera.Name} · {role}";
 
         var fixedText = isFixed && nextCamera is not null
             ? $"{nextCamera.Name} is a fixed source: no pan, tilt, zoom or shots. " +
