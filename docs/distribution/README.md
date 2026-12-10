@@ -155,7 +155,7 @@ The window's first line is `ShoresVid <version>`. On disk, `version.txt` and
 - **The ports table is documentation, not measurement.** No ATEM, camera or NDI traffic has been
   sent by this build.
 - **Kiosk monitor placement** uses `--monitor <n>`; it has not been run against the booth PC's
-  displays, and an invalid number exits nonzero.
+  displays, and an invalid number exits 2.
 - **No silent auto-update**, by design. See [`updates.md`](updates.md).
 - **No Start Menu shortcut and no installer `.exe`.** "Installer" here is `install.ps1`; this is not
   an MSI or an Inno Setup package.

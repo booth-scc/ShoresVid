@@ -98,7 +98,7 @@ internal static class Program
             {
                 log.Information(
                     "ndi.shutdown.hard-exit",
-                    "Exiting the process after NDI teardown, safety stops and the log flush",
+                    "Exiting the process after NDI teardown and safety stops; the log is flushed first",
                     ("timed-out", report.TimedOut));
             }
 
