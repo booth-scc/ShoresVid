@@ -1,111 +1,449 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:shell="using:ShoresVid.Core.Shell"
+        xmlns:operator="using:ShoresVid.App.Operator"
         x:Class="ShoresVid.App.MainWindow"
-        x:DataType="shell:ShellModel"
-        Title="ShoresVid"
-        Width="980"
-        Height="720"
-        Background="#101418">
+        x:DataType="operator:OperatorScreenViewModel"
+        Title="ShoresVid · operator screen"
+        Width="1440"
+        Height="940"
+        MinWidth="1180"
+        MinHeight="820"
+        Background="#0B0F14"
+        Foreground="#F5F7FA"
+        FontFamily="Inter, Segoe UI">
 
-  <ScrollViewer>
-    <StackPanel Margin="32" Spacing="20">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#1B2733" />
+      <Setter Property="Foreground" Value="#F5F7FA" />
+      <Setter Property="BorderBrush" Value="#33475C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Button.pad">
+      <Setter Property="Width" Value="124" />
+      <Setter Property="Height" Value="54" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.shot">
+      <Setter Property="Width" Value="210" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,0,10,10" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.cancel">
+      <Setter Property="Background" Value="#263238" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Padding" Value="18,16" />
+    </Style>
+    <Style Selector="Button.confirm">
+      <Setter Property="Background" Value="#B71C1C" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#FF5252" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Padding" Value="18,16" />
+    </Style>
 
-      <TextBlock Text="{Binding VersionText}"
-                 FontSize="30"
-                 FontWeight="SemiBold"
-                 Foreground="#F2F4F6" />
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="#0F151C" />
+      <Setter Property="BorderBrush" Value="#223041" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
 
-      <TextBlock Text="{Binding ConfigPathText}"
-                 Foreground="#9AA4AE"
-                 TextWrapping="Wrap" />
+    <Style Selector="Border.banner">
+      <Setter Property="BorderThickness" Value="3" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="Background" Value="#2AFFB300" />
+      <Setter Property="BorderBrush" Value="#FFB300" />
+    </Style>
+    <Style Selector="Border.banner.error">
+      <Setter Property="Background" Value="#33FF1744" />
+      <Setter Property="BorderBrush" Value="#FF5252" />
+    </Style>
+    <Style Selector="Border.banner.warning">
+      <Setter Property="Background" Value="#33FFB300" />
+      <Setter Property="BorderBrush" Value="#FFB300" />
+    </Style>
 
-      <Border IsVisible="{Binding HasConfigErrors}"
-              Background="#2AFF0000"
-              BorderBrush="#FFFF5555"
-              BorderThickness="1"
-              Padding="16">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Configuration errors — the app cannot run from this file"
-                     FontWeight="SemiBold"
-                     Foreground="#FFFFB0B0"
-                     TextWrapping="Wrap" />
-          <TextBlock Text="{Binding ConfigErrorText}"
-                     Foreground="#FFFFE0E0"
-                     TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
+    <Style Selector="Border.tile">
+      <Setter Property="Background" Value="#111820" />
+      <Setter Property="BorderBrush" Value="#2A3644" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10" />
+    </Style>
+    <Style Selector="Border.tile.live">
+      <Setter Property="Background" Value="#1D1011" />
+      <Setter Property="BorderBrush" Value="#D32F2F" />
+      <Setter Property="BorderThickness" Value="4" />
+    </Style>
+    <Style Selector="Border.tile.next">
+      <Setter Property="BorderBrush" Value="#1565C0" />
+      <Setter Property="BorderThickness" Value="4" />
+    </Style>
+    <Style Selector="Border.tile.controlled">
+      <Setter Property="BorderBrush" Value="#FFC107" />
+    </Style>
+    <Style Selector="Border.badge">
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge.liveBadge">
+      <Setter Property="Background" Value="#D32F2F" />
+    </Style>
+    <Style Selector="Border.badge.nextBadge">
+      <Setter Property="Background" Value="#1565C0" />
+    </Style>
+    <Style Selector="Border.badge.controlBadge">
+      <Setter Property="Background" Value="#FFC107" />
+    </Style>
+    <Style Selector="Border.badge TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Border.controlBadge TextBlock">
+      <Setter Property="Foreground" Value="#111111" />
+    </Style>
+  </Window.Styles>
 
-      <Border IsVisible="{Binding HasWarnings}"
-              Background="#2AFFB300"
-              BorderBrush="#FFFFB300"
-              BorderThickness="1"
-              Padding="16">
-        <StackPanel Spacing="8">
-          <TextBlock Text="Startup warning"
-                     FontWeight="SemiBold"
-                     Foreground="#FFFFD180" />
-          <TextBlock Text="{Binding WarningText}"
-                     Foreground="#FFFFE6B3"
-                     TextWrapping="Wrap" />
-        </StackPanel>
-      </Border>
+  <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="12">
 
-      <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
-        <Border Grid.Column="0"
-                Background="#24FF0000"
-                BorderBrush="#FFFF0000"
-                BorderThickness="3"
-                Padding="20">
-          <StackPanel Spacing="6">
-            <TextBlock Text="Live"
-                       FontSize="24"
-                       FontWeight="Bold"
-                       Foreground="#FFFF5555" />
-            <TextBlock Text="{Binding LiveText}"
-                       FontSize="16"
-                       Foreground="#F2F4F6"
-                       TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
-
-        <Border Grid.Column="1"
-                Background="#24007BFF"
-                BorderBrush="#FF007BFF"
-                BorderThickness="2"
-                Padding="20">
-          <StackPanel Spacing="6">
-            <TextBlock Text="Next"
-                       FontSize="24"
-                       FontWeight="Bold"
-                       Foreground="#FF62AFFF" />
-            <TextBlock Text="{Binding NextText}"
-                       FontSize="16"
-                       Foreground="#F2F4F6"
-                       TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
-      </Grid>
-
-      <StackPanel Spacing="8">
-        <TextBlock Text="Cameras"
-                   FontSize="18"
-                   FontWeight="SemiBold"
-                   Foreground="#F2F4F6" />
-        <ItemsControl ItemsSource="{Binding Cameras}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="shell:ShellCamera">
-              <TextBlock Text="{Binding Summary}"
-                         Margin="0,3"
-                         Foreground="#C8D0D8" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock Text="No cameras are configured."
-                   IsVisible="{Binding HasNoCameras}"
-                   Foreground="#FFFFB0B0" />
+    <!-- Header -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+      <StackPanel>
+        <TextBlock Text="{Binding ScreenTitle}" FontSize="24" FontWeight="Bold" />
+        <TextBlock Text="{Binding ConfigPathText}" FontSize="11" Foreground="#8A94A3" />
       </StackPanel>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+        <TextBlock FontSize="12" Foreground="#9AA4AE" HorizontalAlignment="Right"
+                   Text="LIVE is red and larger. NEXT is blue. CUT stays on the Stream Deck." />
+        <TextBlock x:Name="KioskHint" FontSize="11" Foreground="#6F7B89" HorizontalAlignment="Right"
+                   IsVisible="False" Text="Kiosk: Ctrl+Shift+Q leaves full screen" />
+      </StackPanel>
+    </Grid>
 
-    </StackPanel>
-  </ScrollViewer>
+    <!-- One primary banner; every other state stays on its tile -->
+    <Border Grid.Row="1" Classes="banner"
+            Classes.error="{Binding Banner.IsError}"
+            Classes.warning="{Binding Banner.IsWarning}"
+            IsVisible="{Binding HasBanner}">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Banner.Headline}" FontSize="21" FontWeight="Bold"
+                   Foreground="#FFE0E0" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Banner.Detail}" FontSize="13" Foreground="#F0E6E0"
+                   TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Banner.Action}" FontSize="13" FontWeight="Bold"
+                   Foreground="#FFD180" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <!-- Monitors -->
+    <Grid Grid.Row="2" ColumnDefinitions="2*,*" ColumnSpacing="14" Height="276">
+
+      <Border Grid.Column="0" Background="#180B0C" BorderBrush="#E53935" BorderThickness="7"
+              CornerRadius="12">
+        <Grid RowDefinitions="Auto,*">
+          <Border Background="#C62828" Padding="16,8" CornerRadius="5,5,0,0">
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Text="{Binding Live.Title}" FontSize="44" FontWeight="Black"
+                         Foreground="#FFFFFF" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Live.Subtitle}" FontSize="14" FontWeight="Bold"
+                           Foreground="#FFEBEE" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Live.SourceName}" FontSize="24" FontWeight="Bold"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Live.StatusText}" FontSize="11" Foreground="#FFCDD2" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Grid.Row="1" Margin="12" Background="#0A0708" BorderBrush="#5C1A1A"
+                  BorderThickness="1" CornerRadius="8">
+            <Grid>
+              <operator:PreviewSurface Frame="{Binding Live.Picture.Frame}"
+                                      IsVisible="{Binding Live.Picture.HasFrame}" />
+              <StackPanel IsVisible="{Binding Live.Picture.ShowPlaceholder}"
+                          VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6"
+                          Margin="16">
+                <TextBlock Text="{Binding Live.Picture.PlaceholderText}" FontSize="20"
+                           FontWeight="Bold" Foreground="#EF9A9A" TextWrapping="Wrap"
+                           TextAlignment="Center" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Live.Picture.DetailText}" FontSize="12"
+                           Foreground="#BCAAA4" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="This bright red frame is LIVE. Nothing else on screen is Live."
+                           FontSize="11" Foreground="#8D6E63" TextAlignment="Center" />
+              </StackPanel>
+              <Border IsVisible="{Binding Live.ShowTransitionNote}" VerticalAlignment="Bottom"
+                      Background="#E6FFB300" CornerRadius="6" Padding="10" Margin="10">
+                <TextBlock Text="{Binding Live.TransitionNote}" FontSize="12" FontWeight="Bold"
+                           Foreground="#1A1200" TextWrapping="Wrap" />
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+
+      <Border Grid.Column="1" Background="#0B1219" BorderBrush="#1E88E5" BorderThickness="3"
+              CornerRadius="12">
+        <Grid RowDefinitions="Auto,*">
+          <Border Background="#1565C0" Padding="14,8" CornerRadius="8,8,0,0">
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Text="{Binding Next.Title}" FontSize="30" FontWeight="Bold"
+                         Foreground="#FFFFFF" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Next.Subtitle}" FontSize="12" FontWeight="Bold"
+                           Foreground="#E3F2FD" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Next.SourceName}" FontSize="20" FontWeight="Bold"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Next.StatusText}" FontSize="11" Foreground="#BBDEFB" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Grid.Row="1" Margin="12" Background="#070B10" BorderBrush="#1B3A5C"
+                  BorderThickness="1" CornerRadius="8">
+            <Grid>
+              <operator:PreviewSurface Frame="{Binding Next.Picture.Frame}"
+                                      IsVisible="{Binding Next.Picture.HasFrame}" />
+              <StackPanel IsVisible="{Binding Next.Picture.ShowPlaceholder}"
+                          VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6"
+                          Margin="14">
+                <TextBlock Text="{Binding Next.Picture.PlaceholderText}" FontSize="16"
+                           FontWeight="Bold" Foreground="#90CAF9" TextWrapping="Wrap"
+                           TextAlignment="Center" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Next.Picture.DetailText}" FontSize="11"
+                           Foreground="#7FA8CC" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Staged on Next. The congregation does not see this yet."
+                           FontSize="11" Foreground="#607D8B" TextAlignment="Center" />
+              </StackPanel>
+              <Border IsVisible="{Binding Next.ShowTransitionNote}" VerticalAlignment="Bottom"
+                      Background="#E6FFB300" CornerRadius="6" Padding="10" Margin="10">
+                <TextBlock Text="{Binding Next.TransitionNote}" FontSize="12" FontWeight="Bold"
+                           Foreground="#1A1200" TextWrapping="Wrap" />
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Source tiles. Clicking one does nothing: this screen does not stage or cut. -->
+    <ItemsControl Grid.Row="3" ItemsSource="{Binding Sources}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <UniformGrid Columns="4" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="operator:SourceTileViewModel">
+          <Border Classes="tile" Classes.live="{Binding IsLive}" Classes.next="{Binding IsNext}"
+                  Classes.controlled="{Binding IsControlled}" Margin="0,0,10,0" Height="224">
+            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontSize="21" FontWeight="Bold" />
+                  <TextBlock Text="{Binding KindText}" FontSize="11" Foreground="#8A94A3" />
+                  <TextBlock Text="{Binding MountText}" FontSize="10" Foreground="#6F7B89"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding InputText}" FontSize="10" Foreground="#5A6572" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                            VerticalAlignment="Top">
+                  <Border Classes="badge liveBadge" IsVisible="{Binding IsLive}">
+                    <TextBlock Text="LIVE" />
+                  </Border>
+                  <Border Classes="badge nextBadge" IsVisible="{Binding IsNext}">
+                    <TextBlock Text="NEXT" />
+                  </Border>
+                </StackPanel>
+              </Grid>
+
+              <Border Grid.Row="1" Background="#080C11" BorderBrush="#1D2733"
+                      BorderThickness="1" CornerRadius="6">
+                <Grid>
+                  <operator:PreviewSurface Frame="{Binding Picture.Frame}"
+                                          IsVisible="{Binding Picture.HasFrame}" />
+                  <StackPanel IsVisible="{Binding Picture.ShowPlaceholder}"
+                              VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2"
+                              Margin="6">
+                    <TextBlock Text="{Binding Picture.PlaceholderText}" FontSize="11"
+                               FontWeight="Bold" Foreground="#FF8A80" TextWrapping="Wrap"
+                               TextAlignment="Center" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding Picture.DetailText}" FontSize="9"
+                               Foreground="#77828F" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <Grid Grid.Row="2" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                <StackPanel>
+                  <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="#9AA4AE"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding PositionText}" FontSize="10" Foreground="#6F7B89"
+                             TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding PreviewStatusText}" FontSize="9" Foreground="#5A6572" />
+                </StackPanel>
+                <Border Grid.Column="1" Classes="badge controlBadge" IsVisible="{Binding IsControlled}"
+                        VerticalAlignment="Top">
+                  <TextBlock Text="{Binding ControlMarker}" />
+                </Border>
+              </Grid>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Controls, and the space reserved for Follow (not in this build) -->
+    <Grid Grid.Row="4" ColumnDefinitions="*,330" ColumnSpacing="14">
+
+      <Border Classes="panel">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+          <StackPanel>
+            <TextBlock Text="{Binding Controls.Heading}" FontSize="21" FontWeight="Bold"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Controls.Subheading}" FontSize="11" Foreground="#8A94A3"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Border Grid.Row="1" IsVisible="{Binding Controls.HasDisabledReason}"
+                  Background="#332A0B" BorderBrush="#FFB300" BorderThickness="2"
+                  CornerRadius="6" Padding="10">
+            <TextBlock Text="{Binding Controls.DisabledReason}" FontSize="13" FontWeight="Bold"
+                       Foreground="#FFD180" TextWrapping="Wrap" />
+          </Border>
+
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,230,*" ColumnSpacing="22"
+                IsVisible="{Binding Controls.ShowsControls}">
+
+            <Grid ColumnDefinitions="124,124,124" RowDefinitions="54,54,54"
+                  ColumnSpacing="8" RowSpacing="8" VerticalAlignment="Top">
+              <Button Grid.Row="0" Grid.Column="1" Classes="pad"
+                      Content="{Binding Controls.TiltUpLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltUpClick" />
+              <Button Grid.Row="1" Grid.Column="0" Classes="pad"
+                      Content="{Binding Controls.PanLeftLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanLeftClick" />
+              <Border Grid.Row="1" Grid.Column="1" Background="#0A0E13"
+                      BorderBrush="#223041" BorderThickness="1" CornerRadius="6">
+                <TextBlock Text="PAN / TILT" FontSize="10" Foreground="#8A94A3"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Button Grid.Row="1" Grid.Column="2" Classes="pad"
+                      Content="{Binding Controls.PanRightLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanRightClick" />
+              <Button Grid.Row="2" Grid.Column="1" Classes="pad"
+                      Content="{Binding Controls.TiltDownLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltDownClick" />
+            </Grid>
+
+            <StackPanel Grid.Column="1" Spacing="8">
+              <TextBlock Text="{Binding Controls.PositionText}" FontSize="13" FontWeight="Bold"
+                         Foreground="#C8D0D8" TextWrapping="Wrap" />
+              <Button Content="{Binding Controls.ZoomOutLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomOutClick" />
+              <Button Content="{Binding Controls.ZoomInLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomInClick" />
+              <TextBlock FontSize="10" Foreground="#6F7B89" TextWrapping="Wrap"
+                         Text="Raw transport counts. Sign and direction are unverified, so the buttons name counts, not left or right." />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="6">
+              <TextBlock Text="SHOTS — saved framings of this camera" FontSize="11"
+                         FontWeight="Bold" Foreground="#B0BEC5" />
+              <ItemsControl ItemsSource="{Binding Controls.Shots}"
+                            IsEnabled="{Binding Controls.IsEnabled}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="operator:ShotViewModel">
+                    <Button Classes="shot" Content="{Binding Label}"
+                            IsEnabled="{Binding IsSaved}" Click="OnShotClick" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="No saved shots for this camera."
+                         IsVisible="{Binding !Controls.HasShots}" FontSize="11"
+                         Foreground="#6F7B89" />
+            </StackPanel>
+          </Grid>
+
+          <Border Grid.Row="2" IsVisible="{Binding Controls.IsFixedSource}"
+                  Background="#101820" BorderBrush="#37474F" BorderThickness="1"
+                  CornerRadius="8" Padding="16">
+            <StackPanel Spacing="6">
+              <TextBlock Text="FIXED SOURCE — no movement controls" FontSize="18"
+                         FontWeight="Bold" Foreground="#B0BEC5" />
+              <TextBlock Text="{Binding Controls.FixedSourceText}" FontSize="13"
+                         Foreground="#90A4AE" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <TextBlock Grid.Row="3" Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}"
+                     FontSize="12" Foreground="#FFCC80" TextWrapping="Wrap" />
+        </Grid>
+      </Border>
+
+      <Border Grid.Column="1" Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Text="FOLLOW — reserved" FontSize="18" FontWeight="Bold"
+                     Foreground="#8A94A3" />
+          <TextBlock FontSize="12" Foreground="#7A8593" TextWrapping="Wrap"
+                     Text="Follow belongs to a Camera and runs only while that Camera is Next or Live. The perception runtime is not part of this build, so there is no Follow button here — the space is reserved rather than shown as a dead control." />
+          <TextBlock FontSize="11" Foreground="#5A6572" TextWrapping="Wrap"
+                     Text="Follow will return in its own ticket. Nothing on this screen claims it is running." />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <TextBlock Grid.Row="5" FontSize="10" Foreground="#5A6572"
+               Text="Nothing on this screen stages or cuts. Companion keeps the switcher; a move on the Camera on Live asks for confirmation." />
+
+    <!-- The Actuation guard's per-command confirmation -->
+    <Border Grid.RowSpan="6" ZIndex="10" Background="#E6000000"
+            IsVisible="{Binding HasPendingConfirmation}">
+      <Border Width="780" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="#171012" BorderBrush="#FF1744" BorderThickness="6"
+              CornerRadius="14" Padding="28">
+        <StackPanel Spacing="14">
+          <TextBlock Text="STOP — SECOND CONFIRMATION REQUIRED" FontSize="12"
+                     FontWeight="Bold" Foreground="#FF8A80" />
+          <TextBlock Text="{Binding PendingConfirmation.Headline}" FontSize="32"
+                     FontWeight="Black" Foreground="#FF5252" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding PendingConfirmation.Detail}" FontSize="16"
+                     LineHeight="23" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="0,8,0,0">
+            <Button Classes="cancel" Content="{Binding PendingConfirmation.CancelText}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Click="OnConfirmCancelClick" />
+            <Button Grid.Column="1" Classes="confirm"
+                    Content="{Binding PendingConfirmation.ConfirmText}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Click="OnConfirmClick" />
+          </Grid>
+          <TextBlock Text="Cancel leaves the camera and the Live picture exactly as they are."
+                     FontSize="12" Foreground="#8A94A3" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
 </Window>

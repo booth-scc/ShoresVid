@@ -29,7 +29,8 @@ adds. A `null` shot count means "not yet saved", never zero or "about right".
 | `host` | string | IPv4/IPv6 literal or DNS name. `192.168.10.159` is the documented booth switcher; the ATEM control port is `9910`. |
 | `port` | integer | 1–65535. |
 
-No connection is made in this scaffold. Host syntax is checked offline; no DNS lookup happens.
+Host syntax is checked offline; no DNS lookup happens at load. The operator screen starts the ATEM
+reader from these values at launch.
 
 ## `cameras[]`
 
@@ -51,7 +52,7 @@ input mapping is **expected, not confirmed** — confirm it at the switcher befo
 ## `calibrationFile`
 
 A path to `calibration/cameras.json` in the shared shape documented in
-[`calibration/schema.md`](../../calibration/schema.md). The scaffold validates that the file
+[`calibration/schema.md`](../../calibration/schema.md). The app validates that the file
 exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. It does not yet consume the
 measurements; the Follow tickets do.
 
@@ -84,7 +85,7 @@ fabricated count would be a false calibration claim.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `kiosk` | boolean | Requested kiosk mode. Reserved for the operator-screen ticket; this scaffold reads it but does not act on it. |
+| `kiosk` | boolean | Requested kiosk mode. The operator screen starts full screen with no window chrome; `Ctrl+Shift+Q` leaves it. |
 
 ## `logging`
 
@@ -110,7 +111,8 @@ not a config fallback: the app still refuses to run from the bad file.
 2. With no `--config`, the app checks that `%ProgramData%\ShoresVid` is writable with a real
    probe file. If it is not, the app fails with that path and the fix (grant write access, or pass
    `--config`). It does not fall back to another folder.
-3. The file is read and validated. Errors are collected and shown in the shell's error panel.
+3. The file is read and validated. Errors are collected, written to the log, and shown in the
+   operator screen's config banner; nothing is actuated from an invalid file.
 
 | Code | Cause |
 | --- | --- |

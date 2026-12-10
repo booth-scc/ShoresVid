@@ -7,8 +7,12 @@ with no camera operator. A clean-room C#/.NET implementation; see `docs/adr/`.
 Start with [`GLOSSARY.md`](GLOSSARY.md) for the vocabulary and [`docs/adr/`](docs/adr/) for the
 decisions. The artifacts so far:
 
-- [`src/`](src/) and [`tests/`](tests/) — the v1 app scaffold: `ShoresVid.Core` (config, logging,
-  shell model, the camera transport), `ShoresVid.App` (Avalonia window) and xunit tests.
+- [`src/`](src/) and [`tests/`](tests/) — the v1 app: `ShoresVid.Core` (config, logging, the ATEM
+  reader, the camera transport, the Actuation guard and NDI previews), `ShoresVid.App` (the
+  operator screen) and xunit tests.
+- [`docs/operator-screen.md`](docs/operator-screen.md) and
+  [`docs/operator-screen-failure-states.md`](docs/operator-screen-failure-states.md) — the operator
+  screen, what it says when a port fails, and the banner precedence.
 - [`docs/camera-transport.md`](docs/camera-transport.md) — the paced VISCA transport, what its tests
   prove offline, and the OUTSTANDING captures that need a camera.
 - [`docs/config/`](docs/config/) — the app config schema and a commented example.
@@ -61,9 +65,12 @@ Kiosk mode is `ui.kiosk: true` in the config or the `--kiosk` flag; it is full s
 chrome, and `Ctrl+Shift+Q` leaves it. Details in
 [`docs/distribution/README.md`](docs/distribution/README.md#kiosk).
 
-This build is the shell only: `ShoresVid.Core` carries the camera transport and the NDI preview
-engine, but the app starts neither and does not connect to the ATEM, a camera or NDI. Live and Next
-say `state unknown — switcher not connected`, and the window lists the configured cameras.
+This build is the operator screen: on a valid config it connects to the ATEM, the four cameras and
+the NDI previews, shows Live and Next, and moves the Camera on Next through the Actuation guard. A
+Live move asks for confirmation on every command. It does not stage or cut — Companion keeps the
+switcher — and it does not expose Follow yet. If the switcher, a camera or a preview fails, the
+screen says so, disables what cannot act, and clears itself when the port recovers; the wording is in
+[`docs/operator-screen-failure-states.md`](docs/operator-screen-failure-states.md).
 
 Third-party credits — churchfront-video, the Figtree font and the NDI runtime/SDK — are in
 [`NOTICE`](NOTICE).

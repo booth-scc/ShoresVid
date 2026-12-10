@@ -1,7 +1,7 @@
 using Avalonia;
+using ShoresVid.App.Operator;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Logging;
-using ShoresVid.Core.Shell;
 
 namespace ShoresVid.App;
 
@@ -16,6 +16,7 @@ internal static class Program
         var kiosk = kioskArguments.Requested || (startup.Config?.Config?.Ui.Kiosk ?? false);
         var appVersion = GetAppVersion();
         var (log, warning) = CreateLog(startup, paths);
+        OperatorSession? session = null;
 
         try
         {
@@ -45,9 +46,14 @@ internal static class Program
                     ("exit-gesture", KioskExit.GestureText));
             }
 
-            var shell = new ShellModel(appVersion, startup, warning is null ? [] : [warning]);
+            session = OperatorSession.Start(startup, log, appVersion: appVersion);
+            if (warning is not null)
+            {
+                log.Warning("startup.warning", warning);
+            }
 
-            BuildAvaloniaApp(shell, kiosk, log).StartWithClassicDesktopLifetime([.. kioskArguments.Remaining]);
+            BuildAvaloniaApp(session.Screen, kiosk, log)
+                .StartWithClassicDesktopLifetime([.. kioskArguments.Remaining]);
 
             log.Information("shutdown", "ShoresVid closed");
             return 0;
@@ -59,19 +65,31 @@ internal static class Program
         }
         finally
         {
+            try
+            {
+                session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception exception)
+            {
+                log.Error(
+                    "shutdown.failed",
+                    "Shutting down the operator session failed",
+                    ("exception", exception.ToString()));
+            }
+
             (log as IDisposable)?.Dispose();
         }
     }
 
-    // Also used by the Avalonia visual designer when no shell is supplied.
+    // Also used by the Avalonia visual designer when no screen is supplied.
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
 
-    public static AppBuilder BuildAvaloniaApp(ShellModel shell, bool kiosk, IAppLog? log)
-        => AppBuilder.Configure<App>(() => new App(shell, kiosk, log))
+    public static AppBuilder BuildAvaloniaApp(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
+        => AppBuilder.Configure<App>(() => new App(screen, kiosk, log))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();

@@ -68,4 +68,6 @@ so gaps §8's "the next session can read it" is satisfied by fields, not by pars
 No ATEM client, no camera and no volunteer were involved; the tests use a fake `ISwitcherState`,
 fake transports and a manual `TimeProvider`. There is no perception runtime behind Follow — the
 binding and interlock are the seam the Follow ticket will drive. One confirmation may be waiting at
-a time; issuing another replaces it. The guard is a library seam with no App or Avalonia wiring.
+a time; issuing another replaces it. The guard is a library seam; the operator screen
+([#16](https://github.com/booth-scc/ShoresVid/issues/16), [`operator-screen.md`](operator-screen.md))
+drives it through `CameraCommandService` and reads camera link state, never a transport.

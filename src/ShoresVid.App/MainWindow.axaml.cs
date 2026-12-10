@@ -1,20 +1,34 @@
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using ShoresVid.App.Operator;
 using ShoresVid.Core.Logging;
-using ShoresVid.Core.Shell;
 
 namespace ShoresVid.App;
 
 public partial class MainWindow : Window
 {
+    private DispatcherTimer? _refresh;
+
     public MainWindow()
     {
         InitializeComponent();
     }
 
-    public MainWindow(ShellModel shell, bool kiosk, IAppLog? log)
+    public MainWindow(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
         : this()
     {
-        DataContext = shell;
+        ArgumentNullException.ThrowIfNull(screen);
+
+        DataContext = screen;
+
+        // The screen is a read model over ports that change without a click: switcher truth,
+        // camera links and preview frames. A timer is what makes recovery visible with no refresh
+        // button. The preview receiver itself is pumped by the session on its own thread.
+        _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _refresh.Tick += (_, _) => screen.Refresh();
+        _refresh.Start();
+        Closed += (_, _) => _refresh?.Stop();
 
         if (!kiosk)
         {
@@ -23,6 +37,7 @@ public partial class MainWindow : Window
 
         // Kiosk changes presentation only. The exit gesture is documented to the volunteer, and
         // closing this way is the same shutdown path as the window's close button.
+        KioskHint.IsVisible = true;
         WindowDecorations = Avalonia.Controls.WindowDecorations.None;
         WindowState = Avalonia.Controls.WindowState.FullScreen;
 
@@ -41,4 +56,73 @@ public partial class MainWindow : Window
             Close();
         };
     }
+
+    private OperatorScreenViewModel? Screen => DataContext as OperatorScreenViewModel;
+
+    private async void OnTiltUpClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.NudgeTiltUpAsync();
+        }
+    }
+
+    private async void OnTiltDownClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.NudgeTiltDownAsync();
+        }
+    }
+
+    private async void OnPanLeftClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.NudgePanLeftAsync();
+        }
+    }
+
+    private async void OnPanRightClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.NudgePanRightAsync();
+        }
+    }
+
+    private async void OnZoomInClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.ZoomInAsync();
+        }
+    }
+
+    private async void OnZoomOutClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.ZoomOutAsync();
+        }
+    }
+
+    private async void OnShotClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen &&
+            sender is Button { DataContext: ShotViewModel shot })
+        {
+            await screen.RecallAsync(shot.Id);
+        }
+    }
+
+    private async void OnConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.ConfirmAsync();
+        }
+    }
+
+    private void OnConfirmCancelClick(object? sender, RoutedEventArgs e) => Screen?.Cancel();
 }
