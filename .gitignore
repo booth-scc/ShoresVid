@@ -15,3 +15,7 @@ logs/
 
 # Downloaded ONNX models (see spike/README.md for the URLs)
 spike/models/
+
+# NDI runtime files are licensed, not redistributed here (see vendor/ndi/README.md)
+vendor/ndi/*
+!vendor/ndi/README.md

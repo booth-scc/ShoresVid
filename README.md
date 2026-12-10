@@ -10,6 +10,8 @@ decisions. The artifacts so far:
 - [`src/`](src/) and [`tests/`](tests/) — the v1 app scaffold: `ShoresVid.Core` (config, logging,
   shell model), `ShoresVid.App` (Avalonia window) and xunit tests.
 - [`docs/config/`](docs/config/) — the app config schema and a commented example.
+- [`docs/distribution/`](docs/distribution/) — packaging, install, autostart, kiosk, updates and the
+  NDI licence obligations; `build/pack.ps1`, `install.ps1`, `uninstall.ps1` and `update.ps1`.
 - [`docs/research/`](docs/research/) — VISCA over IP on the BirdDog X4 Ultra, and the perception stack.
 - [`docs/calibration/runbook.md`](docs/calibration/runbook.md) and
   [`calibration/schema.md`](calibration/schema.md) — per-camera units and angles, and the file the app
@@ -44,6 +46,18 @@ dotnet run --project src\ShoresVid.App -- --config "$env:ProgramData\ShoresVid\c
 A config error is shown in the window rather than silently defaulted. The schema and every named
 error are in [`docs/config/schema.md`](docs/config/schema.md). Logs are rolling files under
 `%LocalAppData%\ShoresVid\logs\`.
+
+To run it the way the booth does, build an artifact and install it (see
+[`docs/distribution/`](docs/distribution/)):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File build\install.ps1 -WhatIf
+```
+
+Kiosk mode is `ui.kiosk: true` in the config or the `--kiosk` flag; it is full screen with no window
+chrome, and `Ctrl+Shift+Q` leaves it. Details in
+[`docs/distribution/README.md`](docs/distribution/README.md#kiosk).
 
 This build is the shell only. It does not connect to the ATEM, a camera or NDI; Live and Next say
 `state unknown — switcher not connected`, and the window lists the configured cameras.

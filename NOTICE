@@ -23,6 +23,10 @@ them, and nothing in this repo loads or embeds Figtree.
 
 NDI runtime and SDK
 -------------------
-NDI is © Vizrt NDI AB. The NDI runtime and SDK are used under Vizrt's NDI licence, not an open-source
+NDI is © Vizrt NDI AB. NDI® is a registered trademark of Vizrt NDI AB.
+The NDI runtime and SDK are used under Vizrt's NDI licence, not an open-source
 licence. They are **not** redistributed in this repository: NDI 6 Tools is installed separately on the
-livestream PC, and the P/Invoke façade in spike/NdiProbe binds to that installed runtime.
+livestream PC, and the P/Invoke façade in spike/NdiProbe binds to that installed runtime. A ShoresVid
+artifact built by build/pack.ps1 carries Processing.NDI.Lib.x64.dll and
+Processing.NDI.Lib.Licenses.txt inside the application folder, which the NDI licence permits; see
+docs/distribution/ndi-licence.md.
