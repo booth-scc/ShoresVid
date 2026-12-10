@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/ShoresVid.App/">
+    <Project Path="src/ShoresVid.App/ShoresVid.App.csproj" />
+  </Folder>
+  <Folder Name="/src/ShoresVid.Core/">
+    <Project Path="src/ShoresVid.Core/ShoresVid.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/ShoresVid.Core.Tests/">
+    <Project Path="tests/ShoresVid.Core.Tests/ShoresVid.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,8 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ShoresVid.App.MainWindow"
+        Title="ShoresVid"
+        Width="900"
+        Height="600">
+  <TextBlock Text="ShoresVid" Margin="24" />
+</Window>
