@@ -204,6 +204,7 @@ public class CameraSafetyTests
         fixture.Guard.Cam3Transport.SetState(CameraConnectionState.Online);
         fixture.Guard.Clock.Advance(TimeSpan.FromSeconds(30));
 
+        Assert.True(fixture.Guard.Log.Contains("safety.online"));
         Assert.Empty(fixture.Guard.Cam3Transport.Moves);
         Assert.Empty(fixture.Guard.Cam3Transport.Zooms);
         Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
