@@ -78,7 +78,7 @@ internal sealed class ActuationGuard
             PruneFollowsLeftBehind(snapshot);
         }
 
-        if (!TryTarget(cameraId, command, out var camera, out var transport, out var refusal))
+        if (!TryTarget(cameraId, out var camera, out var transport, out var refusal))
         {
             return new GuardDecision.Refuse(refusal);
         }
@@ -153,7 +153,7 @@ internal sealed class ActuationGuard
     {
         var command = new FollowSteer(panCounts, tiltCounts);
 
-        if (!TryTarget(cameraId, command, out var camera, out var transport, out var refusal))
+        if (!TryTarget(cameraId, out var camera, out var transport, out var refusal))
         {
             return new GuardDecision.Refuse(refusal);
         }
@@ -268,14 +268,6 @@ internal sealed class ActuationGuard
         }
     }
 
-    public string? FollowShot(string cameraId)
-    {
-        lock (_gate)
-        {
-            return _following.TryGetValue(cameraId, out var shot) ? shot : null;
-        }
-    }
-
     public void RetargetFollow(string cameraId, string? shotId)
     {
         lock (_gate)
@@ -337,7 +329,6 @@ internal sealed class ActuationGuard
 
     private bool TryTarget(
         string cameraId,
-        CameraCommand command,
         out CameraConfig camera,
         out ICameraTransport transport,
         out string refusal)
