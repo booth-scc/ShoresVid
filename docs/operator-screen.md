@@ -159,7 +159,9 @@ preview sources, the pending confirmation's expiry and any safety-stop notices. 
 visible without a refresh button. A background loop refreshes NDI discovery and restarts stopped
 receivers every five seconds. Shutdown unsubscribes the screen, disposes the safety supervisor (one
 `Quit` stop per Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service,
-shuts the preview engine down, and uses the documented NDI hard exit when the runtime was opened.
+shuts the preview engine down inside its bounded teardown wait, and uses the documented NDI hard
+exit only when that wait times out. A normal teardown returns through the app's own shutdown and log
+flush.
 
 ## What is tested offline
 
