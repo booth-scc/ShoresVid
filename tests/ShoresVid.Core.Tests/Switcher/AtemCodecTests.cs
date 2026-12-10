@@ -75,6 +75,24 @@ public class AtemCodecTests
     }
 
     [Fact]
+    public void A_handshake_reply_carries_a_status_byte_rather_than_command_blocks()
+    {
+        var datagram = new byte[]
+        {
+            0x10, 0x14, // NewSessionId, length 20
+            0x80, 0x01, // the session assigned by the switcher
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // status 2 = accepted
+        };
+
+        Assert.True(AtemCodec.TryDecodePacket(datagram, out var packet, out var error), error);
+        Assert.Empty(packet!.Commands);
+        Assert.True(AtemCodec.TryReadHandshakeReply(packet, out var status));
+        Assert.Equal(0x02, status);
+        Assert.True(AtemCodec.IsAcceptedHandshake(status));
+    }
+
+    [Fact]
     public void A_program_input_command_decodes_the_mix_effect_and_source()
     {
         var datagram = new byte[]

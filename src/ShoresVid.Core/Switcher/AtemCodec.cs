@@ -152,6 +152,14 @@ public static class AtemCodec
             BinaryPrimitives.ReadUInt16BigEndian(datagram[10..]));
 
         var payload = datagram[HeaderLength..].ToArray();
+        if (header.Flags.HasFlag(AtemPacketFlags.NewSessionId))
+        {
+            // A handshake reply carries an 8-byte status payload, not command blocks.
+            packet = new AtemPacket(header, payload, []);
+            error = null;
+            return true;
+        }
+
         if (!TryDecodeCommands(payload, out var commands, out error))
         {
             return false;
