@@ -48,7 +48,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build\update.ps1 -Artifact a
 5. **Swaps.** Copies the artifact to a staging folder next to the install root, renames the current
    folder aside, renames the staging folder into place, checks `version.txt`, then removes the old
    folder. The config, calibration, shots and install record in the data folder are never touched.
-6. Restarts the app only if `-StopApp` stopped it.
+6. Restarts the app only if `-StopApp` stopped it, with `--config <DataRoot>\config.json` when that
+   file exists, so a rehearsal into a temporary data root keeps using that config rather than the real
+   `%ProgramData%`.
 
 Defaults: install folder `C:\Program Files\ShoresVid`, data folder `C:\ProgramData\ShoresVid`,
 backups under the data folder. Use `-Root`, `-DataRoot` and `-BackupRoot` to rehearse elsewhere; the

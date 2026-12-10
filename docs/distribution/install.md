@@ -115,3 +115,9 @@ booth config placed in the data folder before install survived both the install 
 
 Unverified: the same commands elevated against the real `C:\Program Files` and `%ProgramData%`, on
 the booth PC.
+
+One rehearsal wrinkle: the example config points `calibrationFile` at
+`C:/ProgramData/ShoresVid/calibration/cameras.json`. In a temporary data root that file is not there,
+so the app shows its named `config.calibration.missing` error until you edit the copied config to the
+temporary path (or put a calibration file at the real path). That is the config error doing its job,
+not an install fault.

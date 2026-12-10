@@ -267,7 +267,19 @@ if ($PSCmdlet.ShouldProcess($Root, "Swap $currentVersion for $newVersion")) {
 
 if ($wasRunning) {
     if ($PSCmdlet.ShouldProcess($Root, "Start ShoresVid $newVersion")) {
-        Start-Process -FilePath (Join-Path $Root 'ShoresVid.exe') -WorkingDirectory $Root
+        $installedConfig = Join-Path $DataRoot 'config.json'
+        $startArguments = @()
+        if (Test-Path -Path $installedConfig -PathType Leaf) {
+            # Keep the app on this data root, which matters when rehearsing into -DataRoot.
+            $startArguments = @('--config', ('"' + $installedConfig + '"'))
+        }
+
+        if ($startArguments.Count -gt 0) {
+            Start-Process -FilePath (Join-Path $Root 'ShoresVid.exe') -WorkingDirectory $Root -ArgumentList $startArguments
+        } else {
+            Start-Process -FilePath (Join-Path $Root 'ShoresVid.exe') -WorkingDirectory $Root
+        }
+
         Write-Host "update: started ShoresVid $newVersion"
     }
 }
