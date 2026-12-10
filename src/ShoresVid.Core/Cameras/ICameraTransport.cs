@@ -8,7 +8,7 @@ namespace ShoresVid.Core.Cameras;
 /// camera error reply ends as a <see cref="CameraMoveResult"/> and a log line. Moves are paced and
 /// queued by the implementation, and a stop is the one command that bypasses the queue.
 /// </summary>
-public interface ICameraTransport : IAsyncDisposable
+internal interface ICameraTransport : IAsyncDisposable
 {
     string CameraId { get; }
 
