@@ -118,6 +118,7 @@ public class CameraTransportTests
         var third = await transport.MoveToAsync(3, 3);
 
         Assert.Equal(CameraMoveOutcome.QueueFull, third.Outcome);
+        await WaitUntilAsync(() => PanTiltMoves(camera).Count == 1);
 
         await transport.StopAsync();
         Assert.Equal(CameraMoveOutcome.Preempted, (await first).Outcome);
@@ -269,6 +270,99 @@ public class CameraTransportTests
 
         Assert.Equal(1, camera.MaxConcurrentInquiries);
     }
+
+    [Fact(Timeout = 15000)]
+    public async Task A_stop_is_sent_now_and_drops_every_queued_move()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(400) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(600),
+            CompletionTimeout = TimeSpan.FromMilliseconds(800),
+            CommandPacing = TimeSpan.FromMilliseconds(300),
+        });
+
+        var inFlight = transport.MoveToAsync(1, 1);
+        var queued = transport.MoveToAsync(2, 2);
+
+        await WaitUntilAsync(() => PanTiltMoves(camera).Count == 1);
+        await transport.StopAsync();
+
+        Assert.Equal(CameraMoveOutcome.Preempted, (await inFlight).Outcome);
+        Assert.Equal(CameraMoveOutcome.Preempted, (await queued).Outcome);
+        Assert.Single(PanTiltMoves(camera));
+        Assert.Contains(camera.Commands, command => command.Payload is [0x81, 0x01, 0x06, 0x01, 0x03, 0x03, 0x03, 0x03, 0xFF]);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Repeating_a_stop_is_safe_and_still_sends_the_stop()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera);
+
+        await transport.StopAsync();
+        await transport.StopAsync();
+
+        Assert.Equal(2, camera.Commands.Count(command => IsStop(command)));
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task A_stop_is_sent_even_when_the_camera_is_already_offline()
+    {
+        var camera = new FakeViscaCamera { Silent = true };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            OfflineAfterConsecutiveFailures = 1,
+            PollInterval = TimeSpan.FromMilliseconds(20),
+        });
+
+        await WaitUntilAsync(() => transport.State == CameraConnectionState.Offline);
+        await transport.StopAsync();
+
+        Assert.Contains(camera.Commands, IsStop);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Dispose_sends_the_stop_best_effort_and_logs_the_outcome()
+    {
+        var camera = new FakeViscaCamera();
+        var log = new RecordingLog();
+        var transport = Create(camera, log);
+
+        await transport.PollPositionAsync();
+        await transport.DisposeAsync();
+
+        Assert.Contains(camera.Commands, IsStop);
+        Assert.True(log.Contains("camera.transport.stop.sent", LogLevel.Information));
+        Assert.True(log.Contains("camera.transport.disposed", LogLevel.Information));
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Dispose_abandons_queued_moves_and_logs_a_stop_that_never_answers()
+    {
+        var camera = new FakeViscaCamera { Silent = true, CompletionDelay = TimeSpan.FromMilliseconds(500) };
+        var log = new RecordingLog();
+        var transport = Create(camera, log, FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(600),
+            CompletionTimeout = TimeSpan.FromMilliseconds(700),
+            CommandPacing = TimeSpan.FromMilliseconds(300),
+            ShutdownStopBudget = TimeSpan.FromMilliseconds(100),
+        });
+
+        var inFlight = transport.MoveToAsync(1, 1);
+        var queued = transport.MoveToAsync(2, 2);
+
+        await WaitUntilAsync(() => PanTiltMoves(camera).Count == 1);
+        await transport.DisposeAsync();
+
+        Assert.Equal(CameraMoveOutcome.Shutdown, (await inFlight).Outcome);
+        Assert.Equal(CameraMoveOutcome.Shutdown, (await queued).Outcome);
+        Assert.True(log.Contains("camera.transport.stop.failed", LogLevel.Warning));
+    }
+
+    private static bool IsStop(SentDatagram command) =>
+        command.Payload is [0x81, 0x01, 0x06, 0x01, 0x03, 0x03, 0x03, 0x03, 0xFF];
 
     private static ViscaCameraOptions FastOptions() => new()
     {
