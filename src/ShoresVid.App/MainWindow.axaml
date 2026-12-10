@@ -336,10 +336,16 @@
                   ColumnSpacing="8" RowSpacing="8" VerticalAlignment="Top">
               <Button Grid.Row="0" Grid.Column="1" Classes="pad"
                       Content="{Binding Controls.TiltPositiveLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltPositiveClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnTiltPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Button Grid.Row="1" Grid.Column="0" Classes="pad"
                       Content="{Binding Controls.PanNegativeLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanNegativeClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnPanNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Border Grid.Row="1" Grid.Column="1" Background="#0A0E13"
                       BorderBrush="#223041" BorderThickness="1" CornerRadius="6">
                 <TextBlock Text="PAN / TILT" FontSize="10" Foreground="#8A94A3"
@@ -347,19 +353,31 @@
               </Border>
               <Button Grid.Row="1" Grid.Column="2" Classes="pad"
                       Content="{Binding Controls.PanPositiveLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanPositiveClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnPanPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Button Grid.Row="2" Grid.Column="1" Classes="pad"
                       Content="{Binding Controls.TiltNegativeLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltNegativeClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnTiltNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
             </Grid>
 
             <StackPanel Grid.Column="1" Spacing="8">
               <TextBlock Text="{Binding Controls.PositionText}" FontSize="13" FontWeight="Bold"
                          Foreground="#C8D0D8" TextWrapping="Wrap" />
               <Button Content="{Binding Controls.ZoomNegativeLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomNegativeClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnZoomNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Button Content="{Binding Controls.ZoomPositiveLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomPositiveClick" />
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnZoomPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <TextBlock FontSize="10" Foreground="#6F7B89" TextWrapping="Wrap"
                          Text="Raw transport counts. Sign and direction are unverified, so the buttons name counts, not a direction." />
             </StackPanel>

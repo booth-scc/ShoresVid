@@ -97,10 +97,20 @@ panel's notice line with the supervisor's cause, never a cause inferred from the
 > Cam-3 stopped: the camera went Live. The stop was not confirmed: no reply to stop.
 
 A stop whose delivery is `Skipped` (nothing was in flight) is not shown, because nothing changed; it
-is still in the safety log. The screen's pad and zoom buttons are single commands, not held moves, so
-the screen does not open a hold lease: `NextChanged`, `WentLive`, `LeaseLost` and `Released` are the
-Core supervisor's tested behaviour, waiting for a screen control that holds a move. `Offline` and the
-`Quit` stop at shutdown happen in this build, and both are visible here.
+is still in the safety log.
+
+The pad and zoom buttons are **press-and-hold**, and that is the product path for the held-move
+lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, repeats it every
+**200 ms** while held, and renews the lease every **100 ms** (10 Hz). The window's 50 ms timer pumps
+both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
+`WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`) ends the hold; the supervisor's stop is shown
+with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
+moved, so no stop is sent — and shows one dialog, never one per repeat.
+
+The 200 ms repeat interval is **uncalibrated**: no camera was moved, and 200 ms is a placeholder for
+the first rehearsal, not a measured safe rate. A held move is a **sequence of absolute nudges**, not
+a velocity command: each repeat re-reads the reported position and asks the guard again, so a
+refusal, a changed Next or a camera going offline ends the sequence rather than streaming motion.
 
 ## Rendering previews
 

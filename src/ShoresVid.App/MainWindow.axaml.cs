@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ShoresVid.App.Operator;
@@ -26,7 +27,11 @@ public partial class MainWindow : Window
         // camera links and preview frames. A timer is what makes recovery visible with no refresh
         // button. The preview receiver itself is pumped by the session on its own thread.
         _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _refresh.Tick += (_, _) => screen.Refresh();
+        _refresh.Tick += async (_, _) =>
+        {
+            await screen.PumpHoldAsync();
+            screen.Refresh();
+        };
         _refresh.Start();
         Closed += (_, _) => _refresh?.Stop();
 
@@ -59,51 +64,58 @@ public partial class MainWindow : Window
 
     private OperatorScreenViewModel? Screen => DataContext as OperatorScreenViewModel;
 
-    private async void OnTiltPositiveClick(object? sender, RoutedEventArgs e)
+    private void OnTiltPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginTiltPositiveHoldAsync());
+
+    private void OnTiltNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginTiltNegativeHoldAsync());
+
+    private void OnPanNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginPanNegativeHoldAsync());
+
+    private void OnPanPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginPanPositiveHoldAsync());
+
+    private void OnZoomPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginZoomPositiveHoldAsync());
+
+    private void OnZoomNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginZoomNegativeHoldAsync());
+
+    private void BeginHold(
+        object? sender,
+        PointerPressedEventArgs e,
+        Func<OperatorScreenViewModel, Task> begin)
     {
+        if (sender is not Control control ||
+            !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        // Capture so a pointer-up outside the button still releases the held move.
+        e.Pointer.Capture(control);
+
         if (Screen is { } screen)
         {
-            await screen.TiltPositiveAsync();
+            _ = begin(screen);
         }
     }
 
-    private async void OnTiltNegativeClick(object? sender, RoutedEventArgs e)
+    private async void OnHoldReleased(object? sender, PointerReleasedEventArgs e)
     {
+        e.Pointer.Capture(null);
         if (Screen is { } screen)
         {
-            await screen.TiltNegativeAsync();
+            await screen.EndHoldAsync();
         }
     }
 
-    private async void OnPanNegativeClick(object? sender, RoutedEventArgs e)
+    private async void OnHoldCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.PanNegativeAsync();
-        }
-    }
-
-    private async void OnPanPositiveClick(object? sender, RoutedEventArgs e)
-    {
-        if (Screen is { } screen)
-        {
-            await screen.PanPositiveAsync();
-        }
-    }
-
-    private async void OnZoomPositiveClick(object? sender, RoutedEventArgs e)
-    {
-        if (Screen is { } screen)
-        {
-            await screen.ZoomPositiveAsync();
-        }
-    }
-
-    private async void OnZoomNegativeClick(object? sender, RoutedEventArgs e)
-    {
-        if (Screen is { } screen)
-        {
-            await screen.ZoomNegativeAsync();
+            await screen.EndHoldAsync();
         }
     }
 

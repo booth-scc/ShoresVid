@@ -104,6 +104,27 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Ends a hold before any move was sent, without asking the camera to stop. Used when the guard
+    /// refuses or asks for confirmation on the press: nothing moved, so there is nothing to stop,
+    /// and no lease should be left to lapse later.
+    /// </summary>
+    public void AbandonHold(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
+
+        lock (_gate)
+        {
+            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            {
+                return;
+            }
+
+            hold.Active = false;
+            hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
     /// <summary>Stops a held move now. Releasing a move that is already stopped sends nothing.</summary>
     public async Task<SafetyStopOutcome> ReleaseAsync(
         string cameraId,

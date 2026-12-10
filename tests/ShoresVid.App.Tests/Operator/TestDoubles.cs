@@ -213,6 +213,38 @@ internal sealed class FakeSafetyStops : ISafetyStops
 {
     public event EventHandler<SafetyStopOutcome>? Stopped;
 
+    public List<string> Begins { get; } = [];
+
+    public List<string> Renews { get; } = [];
+
+    public List<string> Abandons { get; } = [];
+
+    public List<string> Releases { get; } = [];
+
+    public bool RenewResult { get; set; } = true;
+
+    public void BeginHold(string cameraId) => Begins.Add(cameraId);
+
+    public bool Renew(string cameraId)
+    {
+        Renews.Add(cameraId);
+        return RenewResult;
+    }
+
+    public void AbandonHold(string cameraId) => Abandons.Add(cameraId);
+
+    public Task<SafetyStopOutcome> ReleaseAsync(
+        string cameraId,
+        CancellationToken cancellationToken = default)
+    {
+        Releases.Add(cameraId);
+        return Task.FromResult(new SafetyStopOutcome(
+            cameraId,
+            SafetyStopCause.Released,
+            SafetyStopDelivery.Delivered,
+            "the fake camera acknowledged the stop"));
+    }
+
     public void Raise(
         SafetyStopCause cause,
         SafetyStopDelivery delivery,

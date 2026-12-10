@@ -13,4 +13,15 @@ public sealed class GuardedSafetyStops(CameraSafetySupervisor supervisor) : ISaf
         add => _supervisor.Stopped += value;
         remove => _supervisor.Stopped -= value;
     }
+
+    public void BeginHold(string cameraId) => _supervisor.BeginHold(cameraId);
+
+    public bool Renew(string cameraId) => _supervisor.Renew(cameraId);
+
+    public void AbandonHold(string cameraId) => _supervisor.AbandonHold(cameraId);
+
+    public Task<SafetyStopOutcome> ReleaseAsync(
+        string cameraId,
+        CancellationToken cancellationToken = default) =>
+        _supervisor.ReleaseAsync(cameraId, cancellationToken);
 }
