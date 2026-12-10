@@ -120,10 +120,10 @@ public class OnePathTests
     }
 
     [Fact]
-    public void A_camera_command_cannot_be_invented_outside_the_guard_module()
+    public void A_new_camera_command_kind_cannot_be_derived_outside_the_guard_module()
     {
-        // CameraCommand's only instance constructor is internal, so no other assembly can derive
-        // a command that skips the policy.
+        // The concrete command records are public, but CameraCommand's only instance constructor
+        // is internal, so no other assembly can derive a new command kind that skips the policy.
         Assert.Empty(typeof(CameraCommand).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
         Assert.True(typeof(CameraCommand).IsAbstract);
     }
