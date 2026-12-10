@@ -41,8 +41,12 @@ to construct one.
   pan/tilt is accepted; a Live recall takes the same confirmation as a nudge.
 - **Follow.** The guard tracks the following Camera. A manual pan/tilt nudge or Shot recall ends
   that Camera's Follow; a manual zoom leaves it running and reports the nearest saved Shot it now
-  holds. Starting Follow on Live takes the same confirmation (ADR 0004), on Next it does not. A
-  camera left behind by a Cut stops following the next time the guard evaluates a command.
+  holds. "Nearest saved Shot" is the prototype's model, not a rule invented here: see
+  [`prototypes/operator-screen.md`](prototypes/operator-screen.md) §"The model the screen is
+  testing", item 5. `FollowShot(cameraId)` exposes the stored id so the binding is observable in a
+  test. Starting Follow on Live takes the same confirmation (ADR 0004), on Next it does not. A
+  camera left behind by a Cut stops following the next time the guard evaluates a command, and that
+  prune logs the same `actuation.follow.stopped` event as a manual stop, with its own reason.
 - **Follow steering** has its own entry point: exempt from the confirmation, but refused unless the
   Camera is following and is Next or Live. It never ends Follow.
 
@@ -62,12 +66,13 @@ every Live move, zoom, recall or Follow start asks again. That is the stricter r
 
 ## Logging
 
-Every refusal, confirmation request, confirmation acceptance/cancellation and applied command is
-one structured event (`actuation.refused`, `actuation.confirmation.requested`,
-`actuation.confirmation.accepted`, `actuation.confirmation.cancelled`, `actuation.applied`,
-`actuation.follow.stopped`). Each carries `camera`, `command`, `switcher-phase`, `reason` and
-`outcome`; applied events also carry the transport results. The message is volunteer-facing text,
-so gaps §8's "the next session can read it" is satisfied by fields, not by parsing prose.
+Every refusal, confirmation request, confirmation acceptance/cancellation, applied command and
+Follow stop — including the prune a Cut leaves behind — is one structured event
+(`actuation.refused`, `actuation.confirmation.requested`, `actuation.confirmation.accepted`,
+`actuation.confirmation.cancelled`, `actuation.applied`, `actuation.follow.stopped`). Each carries
+`camera`, `command`, `switcher-phase`, `reason` and `outcome`; applied events also carry the
+transport results. The message is volunteer-facing text, so gaps §8's "the next session can read
+it" is satisfied by fields, not by parsing prose.
 
 ## What is not here
 

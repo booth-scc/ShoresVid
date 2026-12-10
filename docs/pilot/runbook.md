@@ -73,13 +73,13 @@ sheet; "checked" without a value is not evidence.
 | # | Prerequisite | Evidence to record |
 | --- | --- | --- |
 | 1 | **Calibration complete for every Camera.** `calibration/cameras.json` has `status: "calibrated"` for `cam-1`, `cam-3` and `cam-4`; `cam-2s` (the Maki) is `status: "fixed"`. `calibrated` means every pan/tilt/zoom/speed/accuracy block is populated **and** `latencyMs.commandToMotion` was typed in from the optical method — a tool-only run leaves `partial`, by design ([`schema.md`](../../calibration/schema.md)). A `partial` Camera is acceptable only under a written exception that names the missing field and **excludes Follow on that Camera**. | `measuredAt`, each Camera's `status`, and each X4's `latencyMs.commandToMotion` and `latencyMs.absolutePositionAccuracyCounts` |
-| 2 | **One owner per Camera.** Exactly one of: (a) Companion's `birddog-ptz` connections are disabled per [ADR 0001](../adr/0001-one-owner-per-camera.md), or (b) the camera lock of issue #6 is applied and verified. Never both apps driving, and never neither. | Which of (a) or (b), and for (b) the hash of the post-change Companion export |
+| 2 | **One owner per Camera.** Exactly one of: **(a) the Companion camera lock of issue #6 is applied and verified, with its `birddog-ptz` connections still enabled**, or **(b) ADR 0001 is in force and Companion's camera connections are disabled**. This is the same (a)/(b) used in §7 and on the observation sheet. Never both apps driving, and never neither. | Which of (a) or (b); for (a), the hash of the post-change Companion export |
 | 3 | **Camera tracking off** on all three X4 Ultras, and it stays off. VISCA `81 0B 07 01 03 FF`; the EE block inquiry's byte 71 reads `03` twice; 10 s of position read-back shows no drift ([research](../research/birddog-x4-visca.md) §10 step 9). | The two `03` reads and the no-drift sample |
 | 4 | **NDI runtime installed beside the app.** `Processing.NDI.Lib.x64.dll` and `Processing.NDI.Lib.Licenses.txt` are in the app folder, their version is recorded, the DLL is **not** on the system path, and NDI Tools are not shipped with the app ([research](../research/follow-perception.md) §1 and §5). | Runtime version and the two file paths |
 | 5 | **Config validated.** The build's own config check ran and exited 0, and its output is attached. A build with no such check does not pass this line. | Command, exit code, output |
 | 6 | **Logs reachable.** The log folder is known, writable, and contains a line from this session. A build that writes no log file fails this line — task 5's count and task 8's evidence both depend on the log. | Path, and one line copied from it |
 | 7 | **The build under test** is installed on the livestream PC at a named commit, and the sheet records that commit. A build without Follow can run tasks 1–5 and 7b–9 only. | Commit hash, installer or folder, and whether Follow is present |
-| 8 | **The rollback path works.** The Companion export from [`export.md`](../companion/export.md) exists and its hash is recorded; static shots recall from the Stream Deck confirm before the rehearsal; the Maki is available as the fixed wide. | The one recall you did, on which Camera, and the export hash |
+| 8 | **The rollback path works.** The Companion export from [`export.md`](../companion/export.md) exists and its hash is recorded; static shots recall from the Stream Deck confirm before the rehearsal; the Maki is available as the fixed picture. | The one recall you did, on which Camera, and the export hash |
 | 9 | **The stream is fed from the ATEM's program output** or from an aux that follows it. If the stream can be switched independently, "match the stream" cannot be tested ([gaps.md](../companion/gaps.md) G8). | Which output feeds the stream, written down |
 | 10 | **People present and named:** the volunteer, the observer, the safety person, and the booth lead (or a delegate named in writing). | Four names on the sheet |
 | 11 | **The volunteer stands where they stand on Sunday**, 1.5–2 m back from the screen, as in the [prototype protocol](../prototypes/operator-screen.md). | Distance, once |
@@ -430,7 +430,7 @@ as normal. The Cameras hold their last commanded position and are not moved agai
   Camera, and carry on;
 - **with ADR 0001 (b):** the Cameras hold and the service runs **cuts only, no camera moves** — the
   static-angles fallback the church already uses ([ADR 0003](../adr/0003-follow-runs-on-the-pc.md)),
-  with the Maki as the fixed wide. Write this on the sheet as the Sunday fallback **before** the
+  with the Maki as the fixed picture. Write this on the sheet as the Sunday fallback **before** the
   service, so nobody has to invent it at 09:20.
 
 Do not reopen the Companion editor mid-service. The export and the change sheet are for afterwards.

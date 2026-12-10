@@ -26,7 +26,7 @@ its findings may change the layout and the confirmation model.
   model, a mount label, its switcher input, a Preview (or a labelled placeholder), `LIVE`/`NEXT`
   badges and the camera link state. The tile the controls are bound to carries
   `THESE CONTROLS MOVE THIS CAMERA`; a fixed source carries
-  `THIS SOURCE IS SELECTED — FIXED PICTURE` instead, so the Maki is never labelled as movable.
+  `NO CONTROLS — FIXED PICTURE` instead, so the Maki is never labelled as movable or as selected.
 - **Controls panel** — the heading names the Camera the controls move (`· NEXT`, `· LIVE`, or
   `· LIVE — both sides of a transition`), with pan/tilt, zoom and the Shot grid from config.
 - **Follow space, reserved** — a panel that says Follow is not in this build. There is no Follow

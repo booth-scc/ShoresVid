@@ -130,9 +130,11 @@ does not compete with the service stream for CPU.
 - Full terms: [NDI SDK licensing](https://docs.ndi.video/all/developing-with-ndi/sdk/licensing)
   and [software distribution](https://docs.ndi.video/all/developing-with-ndi/sdk/software-distribution).
 
-The build output does **not** carry the DLL or its licence file yet: nothing in this repository may
-assume NDI is installed, and a machine without it must still build and run (the module reports
-`Preview unavailable — NDI runtime not found`). The installer ticket owns copying both files.
+`build/pack.ps1` copies both files into the artifact and **fails** if either is missing, so a packed
+application folder always carries the runtime and the licence text. A source checkout still builds
+and runs without NDI installed: the module reports `Preview unavailable — NDI runtime not found`,
+and the tiles say so rather than crash. The pack, not the source tree, is what guarantees the two
+files are beside `ShoresVid.exe`.
 
 ## What to capture when a camera is up
 

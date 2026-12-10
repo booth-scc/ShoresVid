@@ -25,7 +25,7 @@ no code-signing certificate. Nothing on this page is a claim that a production i
 | `Processing.NDI.Lib.Licenses.txt` | The NDI licence text, next to the DLL. The pack fails without it. |
 | `NOTICE` | The project's third-party credits, including NDI. |
 | `templates/config.example.json` | The commented config example. |
-| `templates/calibration/cameras.json` | The all-null calibration template. |
+| `templates/calibration/cameras.json` | The all-null calibration template, generated from `calibration/cameras.json` with every measured field reset. A calibrated repository still packs. |
 | `version.txt` | The SemVer version, one line. |
 | `manifest.json` | App name, publisher, version, NDI file version, and `sha256` for every other file. |
 
@@ -48,9 +48,14 @@ The pack checks before it publishes, and stops if any of these is wrong:
 - the NDI DLL is missing anywhere it looks (`-NdiSource`, then `vendor\ndi\`, then
   `C:\Program Files\NDI\NDI 6 Tools\Runtime`); when `-NdiSource` is given it is the only source used;
 - `Processing.NDI.Lib.Licenses.txt` is missing from the same folder;
-- `calibration/cameras.json` is no longer the all-null template (`measuredAt` is set);
-- `NOTICE`, the config example or the calibration template is missing;
+- `NOTICE`, the config example or `calibration/cameras.json` is missing;
+- the calibration template cannot be generated (the source is not the shared shape);
 - the finished folder has anything under `prototypes\`, `tools\` or `spike\`.
+
+The calibration template is **generated**, not copied: the pack keeps each camera's identity and
+vendor reference defaults, nulls every measured block, and writes `measuredAt: null`. So packing a
+calibrated checkout does not ship a booth calibration, and `install.ps1` still never overwrites an
+existing one.
 
 `vendor\ndi\` is git-ignored. See [`vendor/ndi/README.md`](../../vendor/ndi/README.md).
 

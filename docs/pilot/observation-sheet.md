@@ -31,7 +31,7 @@ not finished. "N/R" always needs a reason in the notes.
 | Camera ownership in force | ☐ (a) Companion lock, connections enabled  ☐ (b) ADR 0001, connections disabled |
 | Companion export hash | |
 | Stream fed from | ☐ ATEM program output  ☐ aux that follows program  ☐ other: ________ |
-| **Sunday fallback, decided before the service** | ☐ (a) recall the static angles from the Stream Deck  ☐ (b) Cameras hold, Cuts only, Maki as the fixed wide |
+| **Sunday fallback, decided before the service** | ☐ (a) recall the static angles from the Stream Deck  ☐ (b) Cameras hold, Cuts only, Maki as the fixed picture |
 | Camera tracking off, verified (two `03`, no drift) | ☐ yes — evidence: ______________________ |
 | Volunteer stands at (m from screen) | |
 | Volunteer | |
