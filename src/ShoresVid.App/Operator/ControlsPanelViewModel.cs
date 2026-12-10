@@ -100,7 +100,13 @@ public sealed class ControlsPanelViewModel : ObservableObject
     public IReadOnlyList<ShotViewModel> Shots
     {
         get => _shots;
-        private set => Set(ref _shots, value);
+        private set
+        {
+            if (Set(ref _shots, value))
+            {
+                Notify(nameof(HasShots));
+            }
+        }
     }
 
     public bool HasShots => Shots.Count > 0;
@@ -131,8 +137,11 @@ public sealed class ControlsPanelViewModel : ObservableObject
         HasTarget = hasTarget;
         FixedSourceText = fixedSourceText;
         PositionText = positionText;
-        Shots = shots;
-        Notify(nameof(HasShots));
+        if (!Shots.SequenceEqual(shots))
+        {
+            Shots = shots;
+        }
+
         Notify(nameof(HasDisabledReason));
     }
 }

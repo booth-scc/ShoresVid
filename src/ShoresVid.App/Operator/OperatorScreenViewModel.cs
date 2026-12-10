@@ -192,15 +192,6 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         ExpireConfirmationIfNeeded();
         Banner = BuildBanner(snapshot, statuses);
         _nextCameraId = nextCamera?.Id;
-
-        NotifyAll(
-            nameof(Sources),
-            nameof(Live),
-            nameof(Next),
-            nameof(Controls),
-            nameof(HasBanner),
-            nameof(HasPendingConfirmation),
-            nameof(HasNotice));
     }
 
     public Task NudgeAsync(int panCounts, int tiltCounts) =>
