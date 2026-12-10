@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Previews;
+using Xunit.Abstractions;
 
 namespace ShoresVid.Core.Tests.Previews;
 
@@ -11,6 +12,10 @@ namespace ShoresVid.Core.Tests.Previews;
 /// </summary>
 public class NdiRuntimeIntegrationTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public NdiRuntimeIntegrationTests(ITestOutputHelper output) => _output = output;
+
     [NdiRuntimeFact]
     public void The_installed_runtime_initialises_finds_and_shuts_down_without_hanging()
     {
@@ -21,6 +26,7 @@ public class NdiRuntimeIntegrationTests
         Assert.True(result.Info.IsAvailable, result.Info.Message);
         Assert.Equal(NdiRuntimeStatus.Ready, result.Info.Status);
         Assert.True(File.Exists(result.Info.RuntimePath));
+        _output.WriteLine($"Runtime: {result.Info.RuntimePath}");
 
         var runtime = Assert.IsType<NdiRuntime>(result.Runtime);
         try
@@ -31,6 +37,8 @@ public class NdiRuntimeIntegrationTests
 
                 // Cameras may legitimately be on; the point is that discovery returned, not a count.
                 Assert.NotNull(sources);
+                _output.WriteLine(
+                    $"Discovery returned {sources.Count} source(s): {string.Join(", ", sources)}");
             }
 
             var shutdown = Task.Run(runtime.Dispose);
