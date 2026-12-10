@@ -673,7 +673,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         var heading = nextCamera is null
             ? usable
                 ? "These controls move no camera"
-                : "Controls wait for the switcher"
+                : _configValid
+                    ? "Controls wait for the switcher"
+                    : "Controls"
             : $"These controls move {nextCamera.Name} · {role}";
 
         var fixedText = isFixed && nextCamera is not null
@@ -697,8 +699,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             enabled,
             disabledReason,
             isFixed,
+            hasTarget: nextCamera is not null,
             fixedText,
-            PositionText(status, isFixed),
+            nextCamera is null ? "" : PositionText(status, isFixed),
             shots);
     }
 
@@ -775,6 +778,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                     "Switcher connecting — Live and Next are unknown",
                     "ShoresVid is opening a session with the switcher. Nothing on the monitors is current.",
                     "Wait for it to answer. If it does not, use the Stream Deck."),
+
+                SwitcherConnection.Connected => new FailureBanner(
+                    FailureKind.SwitcherUnknown,
+                    "Switcher state unknown — Live and Next have not arrived",
+                    "The switcher answered but has not reported both Live and Next, so nothing here is current.",
+                    "Wait a moment. If it persists, use the Stream Deck."),
 
                 _ => new FailureBanner(
                     FailureKind.SwitcherUnknown,

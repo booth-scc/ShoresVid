@@ -10,6 +10,12 @@ The code lives in [`prototypes/operator-screen/`](../../prototypes/operator-scre
 stream or ATEM is involved. Every picture is a labelled offline placeholder, every camera position is an
 invented number, and Follow is a state machine without perception behind it.
 
+> **The production screen is [`docs/operator-screen.md`](../operator-screen.md).** It keeps this
+> layout and drops three things from the model below: clicking a tile no longer stages a source
+> (Companion keeps the switcher, ADR 0001), every Live command asks for its own confirmation rather
+> than one per takeover, and Follow is not exposed because the perception runtime is not in this
+> build. The prototype's protocol is still #8's; the production screen has not been volunteer-tested.
+
 Vocabulary is the repository's: **Live**, **Next**, **Camera on Next**, **Camera on Live**, **Actuation
 guard**, **Shot**, **Follow**, **Volunteer** ([`GLOSSARY.md`](../../GLOSSARY.md)). Follow's operating
 model is [ADR 0004](../adr/0004-follow-belongs-to-the-camera.md). "On air" is on the glossary's avoid

@@ -19,6 +19,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
     private bool _isEnabled;
     private string _disabledReason = "The switcher's Live and Next are unknown.";
     private bool _isFixedSource;
+    private bool _hasTarget;
     private string _fixedSourceText = "";
     private string _positionText = "position not reported";
     private IReadOnlyList<ShotViewModel> _shots = [];
@@ -70,7 +71,19 @@ public sealed class ControlsPanelViewModel : ObservableObject
     }
 
     /// <summary>True when the pad, zoom and shots should be visible.</summary>
-    public bool ShowsControls => !IsFixedSource;
+    public bool ShowsControls => HasTarget && !IsFixedSource;
+
+    public bool HasTarget
+    {
+        get => _hasTarget;
+        private set
+        {
+            if (Set(ref _hasTarget, value))
+            {
+                Notify(nameof(ShowsControls));
+            }
+        }
+    }
 
     public string FixedSourceText
     {
@@ -105,6 +118,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
         bool isEnabled,
         string disabledReason,
         bool isFixedSource,
+        bool hasTarget,
         string fixedSourceText,
         string positionText,
         IReadOnlyList<ShotViewModel> shots)
@@ -114,6 +128,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
         IsEnabled = isEnabled;
         DisabledReason = disabledReason;
         IsFixedSource = isFixedSource;
+        HasTarget = hasTarget;
         FixedSourceText = fixedSourceText;
         PositionText = positionText;
         Shots = shots;

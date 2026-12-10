@@ -197,6 +197,43 @@ public class FailureBannerTests
     }
 
     [Fact]
+    public void A_connected_switcher_that_has_not_sent_Live_and_Next_says_unknown()
+    {
+        var switcher = new FakeSwitcher();
+        switcher.ConnectedUnknown();
+
+        var screen = ScreenFactory.Create(switcher, TestConfig.OnlineCommands());
+
+        Assert.Equal(FailureKind.SwitcherUnknown, screen.Banner!.Kind);
+        Assert.Contains("unknown", screen.Banner.Headline, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("disconnected", screen.Banner.Headline, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_picture_that_stops_arriving_is_removed_rather_than_shown_stale()
+    {
+        var clock = new FakeClock();
+        var previews = ScreenFactory.HealthyPreviews();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            previews,
+            previewsUnavailable: null,
+            clock: clock);
+
+        Assert.True(screen.Sources.Single(source => source.Id == TestConfig.Cam3).Picture.HasFrame);
+        Assert.Null(screen.Banner);
+
+        clock.Advance(TimeSpan.FromSeconds(3));
+        screen.Refresh();
+
+        var tile = screen.Sources.Single(source => source.Id == TestConfig.Cam3);
+        Assert.False(tile.Picture.HasFrame);
+        Assert.Contains("CAM3 (NDI)", tile.Picture.PlaceholderText);
+        Assert.Equal(FailureKind.PreviewMissing, screen.Banner!.Kind);
+    }
+
+    [Fact]
     public void A_missing_preview_placeholder_names_the_expected_ndi_source()
     {
         var previews = ScreenFactory.HealthyPreviews();

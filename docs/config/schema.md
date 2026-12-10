@@ -29,7 +29,8 @@ adds. A `null` shot count means "not yet saved", never zero or "about right".
 | `host` | string | IPv4/IPv6 literal or DNS name. `192.168.10.159` is the documented booth switcher; the ATEM control port is `9910`. |
 | `port` | integer | 1–65535. |
 
-No connection is made in this scaffold. Host syntax is checked offline; no DNS lookup happens.
+Host syntax is checked offline; no DNS lookup happens at load. The operator screen starts the ATEM
+reader from these values at launch.
 
 ## `cameras[]`
 
@@ -84,7 +85,7 @@ fabricated count would be a false calibration claim.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `kiosk` | boolean | Requested kiosk mode. Reserved for the operator-screen ticket; this scaffold reads it but does not act on it. |
+| `kiosk` | boolean | Requested kiosk mode. The operator screen starts full screen with no window chrome; `Ctrl+Shift+Q` leaves it. |
 
 ## `logging`
 

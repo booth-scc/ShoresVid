@@ -19,6 +19,8 @@ internal sealed class FakeSwitcher : ISwitcherState
     public void Connecting() => Current = SwitcherSnapshots.Connecting();
 
     public void Disconnected() => Current = SwitcherSnapshots.Disconnected();
+
+    public void ConnectedUnknown() => Current = SwitcherSnapshots.ConnectedUnknown();
 }
 
 internal static class SwitcherSnapshots
@@ -57,6 +59,16 @@ internal static class SwitcherSnapshots
 
     public static SwitcherSnapshot Disconnected() => new(
         SwitcherConnection.Disconnected,
+        SwitcherPhase.Unknown,
+        Live: null,
+        Next: null,
+        OnAirInputs: [],
+        LastKnown: null,
+        UpdatedAt: null,
+        Age: null);
+
+    public static SwitcherSnapshot ConnectedUnknown() => new(
+        SwitcherConnection.Connected,
         SwitcherPhase.Unknown,
         Live: null,
         Next: null,
