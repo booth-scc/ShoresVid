@@ -60,8 +60,9 @@ internal static class CommandText
         return parts.Count == 0 ? "no movement" : string.Join(", ", parts);
     }
 
-    private static string Signed(int value) =>
-        value > 0
-            ? $"+{value.ToString(CultureInfo.InvariantCulture)}"
-            : value.ToString(CultureInfo.InvariantCulture);
+    private static string Signed(int value)
+    {
+        var text = value.ToString(CultureInfo.InvariantCulture);
+        return value > 0 ? $"+{text}" : text.Replace("-", "−", StringComparison.Ordinal);
+    }
 }
