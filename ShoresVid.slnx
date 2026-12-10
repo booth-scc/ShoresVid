@@ -7,6 +7,9 @@
     <Project Path="src/ShoresVid.Core/ShoresVid.Core.csproj" />
   </Folder>
   <Folder Name="/tests/" />
+  <Folder Name="/tests/ShoresVid.App.Tests/">
+    <Project Path="tests/ShoresVid.App.Tests/ShoresVid.App.Tests.csproj" />
+  </Folder>
   <Folder Name="/tests/ShoresVid.Core.Tests/">
     <Project Path="tests/ShoresVid.Core.Tests/ShoresVid.Core.Tests.csproj" />
   </Folder>

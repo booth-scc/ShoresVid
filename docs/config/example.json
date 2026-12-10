@@ -8,7 +8,7 @@
     "calibrationFile may be absolute or relative to this config file. The file must exist in the shared shape from calibration/schema.md.",
     "Shot counts are raw VISCA counts. Null means 'not saved yet'; never fill them with a guess.",
     "previews.bandwidth is NDI receive bandwidth: 0 is lowest, 100 is highest.",
-    "ui.kiosk is reserved for the operator-screen ticket; this scaffold reads it but does not change the window.",
+    "ui.kiosk starts the window full screen with no window chrome, for the booth PC. Leave it false on a desk. Ctrl+Shift+Q leaves kiosk mode.",
     "logging.level is one of Debug, Information, Warning or Error.",
     "Unknown keys (such as this _comments array) are ignored, so the file may carry notes and future fields."
   ],

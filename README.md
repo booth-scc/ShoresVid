@@ -12,6 +12,8 @@ decisions. The artifacts so far:
 - [`docs/camera-transport.md`](docs/camera-transport.md) — the paced VISCA transport, what its tests
   prove offline, and the OUTSTANDING captures that need a camera.
 - [`docs/config/`](docs/config/) — the app config schema and a commented example.
+- [`docs/distribution/`](docs/distribution/) — packaging, install, autostart, kiosk, updates and the
+  NDI licence obligations; `build/pack.ps1`, `install.ps1`, `uninstall.ps1` and `update.ps1`.
 - [`docs/research/`](docs/research/) — VISCA over IP on the BirdDog X4 Ultra, and the perception stack.
 - [`docs/calibration/runbook.md`](docs/calibration/runbook.md) and
   [`calibration/schema.md`](calibration/schema.md) — per-camera units and angles, and the file the app
@@ -47,9 +49,21 @@ A config error is shown in the window rather than silently defaulted. The schema
 error are in [`docs/config/schema.md`](docs/config/schema.md). Logs are rolling files under
 `%LocalAppData%\ShoresVid\logs\`.
 
-The app is still the shell only: `ShoresVid.Core` now has a camera transport, but this build does
-not start it or connect to the ATEM, a camera or NDI; Live and Next say
-`state unknown — switcher not connected`, and the window lists the configured cameras.
+To run it the way the booth does, build an artifact and install it (see
+[`docs/distribution/`](docs/distribution/)):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File build\install.ps1 -WhatIf
+```
+
+Kiosk mode is `ui.kiosk: true` in the config or the `--kiosk` flag; it is full screen with no window
+chrome, and `Ctrl+Shift+Q` leaves it. Details in
+[`docs/distribution/README.md`](docs/distribution/README.md#kiosk).
+
+This build is the shell only: `ShoresVid.Core` carries the camera transport and the NDI preview
+engine, but the app starts neither and does not connect to the ATEM, a camera or NDI. Live and Next
+say `state unknown — switcher not connected`, and the window lists the configured cameras.
 
 Third-party credits — churchfront-video, the Figtree font and the NDI runtime/SDK — are in
 [`NOTICE`](NOTICE).
