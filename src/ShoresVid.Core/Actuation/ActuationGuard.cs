@@ -203,7 +203,7 @@ internal sealed class ActuationGuard
             var pending = _pending;
             _pending = null;
 
-            if (_time.GetUtcNow() > pending.Request.ExpiresAt)
+            if (_time.GetUtcNow() >= pending.Request.ExpiresAt)
             {
                 return ConfirmationTake.Rejected(
                     $"Refused: the confirmation for {PendingName(pending)} expired after " +
