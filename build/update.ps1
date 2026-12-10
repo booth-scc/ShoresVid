@@ -279,7 +279,7 @@ $stateVerb = if ($WhatIfPreference) { 'would be' } else { 'is' }
 $backupVerb = if ($WhatIfPreference) { 'would be backed up' } else { 'backed up' }
 $touchVerb = if ($WhatIfPreference) { 'would not be touched' } else { 'were not touched' }
 Write-Host "update: ShoresVid $newVersion $stateVerb in $Root"
-Write-Host "update: config and calibration $touchVerb: $DataRoot"
+Write-Host "update: config and calibration ${touchVerb}: $DataRoot"
 Write-Host "update: previous version $backupVerb at $backupDir"
 Write-Host "update: to roll back, close ShoresVid, remove $Root, and copy the backup folder to $Root,"
 Write-Host "update: or re-run: build\update.ps1 -Artifact <artifacts\$currentVersion>"
