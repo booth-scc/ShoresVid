@@ -190,3 +190,16 @@ discovery and restarts stopped receivers every five seconds; the volunteer does 
 Each state clears itself when its port reports healthy: the ATEM session resumes, a camera answers
 again, or a preview frame arrives. The window is a read model refreshed every 50 ms; there is no
 manual refresh, and nothing on screen has to be dismissed.
+
+## Safety stops are not banners
+
+A stop from the safety supervisor is a notice in the controls panel, not a failure banner: it
+happened once, and the supervisor says why.
+
+> Cam-3 stopped: the camera's control link went offline. The camera acknowledged the stop.
+>
+> Cam-3 stopped: the camera went Live. The stop was not confirmed: no reply to stop.
+
+A `Skipped` stop is not shown; nothing moved. The camera-offline banner and tile state are still
+driven by the camera port, so an offline stop usually appears beside them. See
+[`safety.md`](safety.md) for the causes and the supervisor's limits.

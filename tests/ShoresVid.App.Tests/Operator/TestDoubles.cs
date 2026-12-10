@@ -3,6 +3,7 @@ using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Previews;
+using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.App.Tests.Operator;
@@ -208,6 +209,20 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by) => Now += by;
 }
 
+internal sealed class FakeSafetyStops : ISafetyStops
+{
+    public event EventHandler<SafetyStopOutcome>? Stopped;
+
+    public void Raise(
+        SafetyStopCause cause,
+        SafetyStopDelivery delivery,
+        string detail = "the fake camera answered",
+        string cameraId = TestConfig.Cam3) =>
+        Stopped?.Invoke(
+            this,
+            new SafetyStopOutcome(cameraId, cause, delivery, detail));
+}
+
 internal static class ScreenFactory
 {
     public const string ConfigPath = @"C:\ProgramData\ShoresVid\config.json";
@@ -220,7 +235,8 @@ internal static class ScreenFactory
         string? previewsUnavailable = "NDI is not installed in this test.",
         ShoresVidConfig? config = null,
         IReadOnlyList<ConfigError>? errors = null,
-        bool noConfig = false)
+        bool noConfig = false,
+        ISafetyStops? safetyStops = null)
     {
         return new OperatorScreenViewModel(
             ConfigPath,
@@ -230,7 +246,8 @@ internal static class ScreenFactory
             commands,
             previews ?? [],
             previewsUnavailable,
-            clock ?? new FakeClock());
+            clock ?? new FakeClock(),
+            safetyStops: safetyStops);
     }
 
     public static FakeClock HealthyClock() => new();

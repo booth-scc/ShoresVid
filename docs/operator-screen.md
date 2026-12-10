@@ -82,6 +82,21 @@ so. Follow's binding and interlock remain where #13 left them, waiting for its o
 screen has no CUT, so the sentence would point at a button that is not there. It now says the
 congregation sees the source only after a cut on the Stream Deck.
 
+## Safety stops
+
+`CameraSafetySupervisor` runs in the session. A stop it decides on is reported in the controls
+panel's notice line with the supervisor's cause, never a cause inferred from the last button:
+
+> Cam-3 stopped: the camera's control link went offline. The camera acknowledged the stop.
+>
+> Cam-3 stopped: the camera went Live. The stop was not confirmed: no reply to stop.
+
+A stop whose delivery is `Skipped` (nothing was in flight) is not shown, because nothing changed; it
+is still in the safety log. The screen's pad and zoom buttons are single commands, not held moves, so
+the screen does not open a hold lease: `NextChanged`, `WentLive`, `LeaseLost` and `Released` are the
+Core supervisor's tested behaviour, waiting for a screen control that holds a move. `Offline` and the
+`Quit` stop at shutdown happen in this build, and both are visible here.
+
 ## Rendering previews
 
 `PreviewSurface` draws one `PreviewFrame` by copying rows at the frame's own stride into a
@@ -115,10 +130,11 @@ config error starts none of them: the screen opens on the config banner and refu
 (see [`docs/distribution/README.md`](distribution/README.md#kiosk)).
 
 The window refreshes every 50 ms: it re-reads the switcher snapshot, each camera's link state, the
-preview sources and the pending confirmation's expiry. Recovery is therefore visible without a
-refresh button. A background loop refreshes NDI discovery and restarts stopped receivers every five
-seconds. Shutdown stops the ATEM reader, disposes the camera service, shuts the preview engine down,
-and uses the documented NDI hard exit when the runtime was opened.
+preview sources, the pending confirmation's expiry and any safety-stop notices. Recovery is therefore
+visible without a refresh button. A background loop refreshes NDI discovery and restarts stopped
+receivers every five seconds. Shutdown unsubscribes the screen, disposes the safety supervisor (one
+`Quit` stop per Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service,
+shuts the preview engine down, and uses the documented NDI hard exit when the runtime was opened.
 
 ## What is tested offline
 
@@ -131,6 +147,8 @@ and uses the documented NDI hard exit when the runtime was opened.
 - transitions marking both sources Live and leaving commands to the guard's confirmation.
 - a Live command raising the guard's dialog verbatim, Cancel as a no-op, Confirm applying exactly
   the named command, expiry, Shot recall through the port, and a disabled panel never reaching it.
+- a safety stop reported with the supervisor's cause and delivery, an undelivered stop carrying the
+  transport reason, and a skipped stop staying silent.
 - recovery clearing each banner when its port reports healthy, and a stale picture being removed.
 - the window building headlessly with an unavailable config and with four tiles.
 

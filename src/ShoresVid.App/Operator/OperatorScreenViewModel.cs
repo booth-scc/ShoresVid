@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Previews;
+using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.App.Operator;
@@ -32,6 +34,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private readonly string? _previewsUnavailable;
     private readonly TimeProvider _clock;
     private readonly bool _configValid;
+    private readonly ISafetyStops? _safetyStops;
+    private readonly ConcurrentQueue<SafetyStopOutcome> _safetyNotices = new();
 
     private readonly Dictionary<string, PreviewFrame?> _heldFrames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastFrameAt = new(StringComparer.Ordinal);
@@ -56,7 +60,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         IReadOnlyDictionary<string, IPreviewSource>? previews = null,
         string? previewsUnavailable = null,
         TimeProvider? clock = null,
-        string? appVersion = null)
+        string? appVersion = null,
+        ISafetyStops? safetyStops = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
@@ -72,6 +77,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _previewsUnavailable = previewsUnavailable;
         _clock = clock ?? TimeProvider.System;
         _configValid = config is not null && configErrors.Count == 0;
+        _safetyStops = safetyStops;
+
+        if (safetyStops is not null)
+        {
+            safetyStops.Stopped += OnSafetyStopped;
+        }
 
         if (config is not null)
         {
@@ -184,6 +195,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         ApplyControls(snapshot, statuses, usable, nextCamera);
 
         ExpireConfirmationIfNeeded();
+        DrainSafetyNotices();
         Banner = BuildBanner(snapshot, statuses);
         _nextCameraId = nextCamera?.Id;
     }
@@ -249,6 +261,11 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+
+        if (_safetyStops is not null)
+        {
+            _safetyStops.Stopped -= OnSafetyStopped;
+        }
 
         foreach (var frame in _heldFrames.Values)
         {
@@ -334,6 +351,57 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _commands?.Cancel(pending.Token);
         PendingConfirmation = null;
         NoticeText = "The confirmation expired — nothing moved. Ask for the move again.";
+    }
+
+    private void OnSafetyStopped(object? sender, SafetyStopOutcome outcome) =>
+        _safetyNotices.Enqueue(outcome);
+
+    /// <summary>
+    /// Reports the supervisor's cause, not a cause inferred from the last button. A skipped stop
+    /// changed nothing, so it is not shown as an event; it is already in the safety log.
+    /// </summary>
+    private void DrainSafetyNotices()
+    {
+        SafetyStopOutcome? last = null;
+        while (_safetyNotices.TryDequeue(out var outcome))
+        {
+            if (outcome.Delivery != SafetyStopDelivery.Skipped)
+            {
+                last = outcome;
+            }
+        }
+
+        if (last is not null)
+        {
+            NoticeText = DescribeSafetyStop(last);
+        }
+    }
+
+    private string DescribeSafetyStop(SafetyStopOutcome outcome)
+    {
+        var name = _config?.Cameras
+            .FirstOrDefault(camera => string.Equals(camera.Id, outcome.CameraId, StringComparison.Ordinal))
+            ?.Name ?? outcome.CameraId;
+
+        var cause = outcome.Cause switch
+        {
+            SafetyStopCause.Quit => "ShoresVid is closing",
+            SafetyStopCause.NextChanged => "the switcher moved Next to another camera",
+            SafetyStopCause.WentLive => "the camera went Live",
+            SafetyStopCause.LeaseLost => "the control stopped renewing",
+            SafetyStopCause.Released => "the control was released",
+            SafetyStopCause.Offline => "the camera's control link went offline",
+            _ => "the camera was stopped",
+        };
+
+        var delivery = outcome.Delivery switch
+        {
+            SafetyStopDelivery.Delivered => "The camera acknowledged the stop.",
+            SafetyStopDelivery.Undelivered => $"The stop was not confirmed: {outcome.Detail}",
+            _ => "There was no move in flight.",
+        };
+
+        return $"{name} stopped: {cause}. {delivery}";
     }
 
     private Dictionary<string, CameraStatus> ReadStatuses()

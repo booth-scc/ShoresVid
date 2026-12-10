@@ -2,6 +2,7 @@ using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
+using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.App.Operator;
@@ -17,6 +18,7 @@ public sealed class OperatorSession : IAsyncDisposable
 
     private readonly AtemSwitcher? _switcher;
     private readonly CameraCommandService? _commands;
+    private readonly CameraSafetySupervisor? _safety;
     private readonly PreviewEngine? _previews;
     private readonly IReadOnlyDictionary<string, IPreviewSource> _previewSources;
     private readonly IProcessExit _exit;
@@ -28,6 +30,7 @@ public sealed class OperatorSession : IAsyncDisposable
         OperatorScreenViewModel screen,
         AtemSwitcher? switcher,
         CameraCommandService? commands,
+        CameraSafetySupervisor? safety,
         PreviewEngine? previews,
         IReadOnlyDictionary<string, IPreviewSource> previewSources,
         IProcessExit exit)
@@ -35,6 +38,7 @@ public sealed class OperatorSession : IAsyncDisposable
         Screen = screen;
         _switcher = switcher;
         _commands = commands;
+        _safety = safety;
         _previews = previews;
         _previewSources = previewSources;
         _exit = exit;
@@ -66,13 +70,14 @@ public sealed class OperatorSession : IAsyncDisposable
                 previewsUnavailable: null,
                 clock,
                 appVersion);
-            return new OperatorSession(failed, null, null, null, new Dictionary<string, IPreviewSource>(), processExit);
+            return new OperatorSession(failed, null, null, null, null, new Dictionary<string, IPreviewSource>(), processExit);
         }
 
         var switcher = new AtemSwitcher(AtemSwitcherOptions.FromConfig(config.Switcher), log);
         switcher.Start();
 
         var commands = new CameraCommandService(switcher, config, log);
+        var safety = new CameraSafetySupervisor(commands, switcher, log, clock);
         var previews = PreviewEngine.Open(config.Cameras, config.Previews, log);
 
         var sources = new Dictionary<string, IPreviewSource>(StringComparer.Ordinal);
@@ -102,9 +107,10 @@ public sealed class OperatorSession : IAsyncDisposable
             sources,
             previews.Availability.IsAvailable ? null : previews.Availability.Message,
             clock,
-            appVersion);
+            appVersion,
+            new GuardedSafetyStops(safety));
 
-        var session = new OperatorSession(screen, switcher, commands, previews, sources, processExit);
+        var session = new OperatorSession(screen, switcher, commands, safety, previews, sources, processExit);
         session.StartPreviewLoop(log);
         return session;
     }
@@ -133,6 +139,11 @@ public sealed class OperatorSession : IAsyncDisposable
         }
 
         Screen.Dispose();
+
+        if (_safety is not null)
+        {
+            await _safety.DisposeAsync().ConfigureAwait(false);
+        }
 
         if (_switcher is not null)
         {

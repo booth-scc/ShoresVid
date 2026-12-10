@@ -64,8 +64,13 @@ the camera answered, not that a motor has finished decelerating. A camera moved 
 controller (Companion, the BirdDog web UI, another VISCA client) is invisible here. No camera was
 moved for this ticket; all of it is exercised against fake transports and a manual clock.
 
+The screen's pad and zoom buttons are single commands, not held moves. The safety supervisor still
+reports `Offline` and the `Quit` stop at shutdown, and the screen shows those causes in its notice
+line. `NextChanged`, `WentLive`, `LeaseLost` and `Released` need a control that holds a move; they
+are tested in Core and will appear on this screen when that control exists.
+
 ## What is not here
 
-No App/Avalonia wiring and no perception runtime. Follow's steering is the guard's seam; this
-module only honours ADR 0004's exemption when a following Camera goes Live. The screen's wording
-for each cause belongs to ticket #16.
+No perception runtime. Follow's steering is the guard's seam; this module only honours ADR 0004's
+exemption when a following Camera goes Live. The screen's wording for each cause lives in
+[`operator-screen.md`](operator-screen.md) and [`operator-screen-failure-states.md`](operator-screen-failure-states.md).
