@@ -8,7 +8,9 @@ Start with [`GLOSSARY.md`](GLOSSARY.md) for the vocabulary and [`docs/adr/`](doc
 decisions. The artifacts so far:
 
 - [`src/`](src/) and [`tests/`](tests/) — the v1 app scaffold: `ShoresVid.Core` (config, logging,
-  shell model), `ShoresVid.App` (Avalonia window) and xunit tests.
+  shell model, the camera transport), `ShoresVid.App` (Avalonia window) and xunit tests.
+- [`docs/camera-transport.md`](docs/camera-transport.md) — the paced VISCA transport, what its tests
+  prove offline, and the OUTSTANDING captures that need a camera.
 - [`docs/config/`](docs/config/) — the app config schema and a commented example.
 - [`docs/distribution/`](docs/distribution/) — packaging, install, autostart, kiosk, updates and the
   NDI licence obligations; `build/pack.ps1`, `install.ps1`, `uninstall.ps1` and `update.ps1`.
@@ -59,8 +61,9 @@ Kiosk mode is `ui.kiosk: true` in the config or the `--kiosk` flag; it is full s
 chrome, and `Ctrl+Shift+Q` leaves it. Details in
 [`docs/distribution/README.md`](docs/distribution/README.md#kiosk).
 
-This build is the shell only. It does not connect to the ATEM, a camera or NDI; Live and Next say
-`state unknown — switcher not connected`, and the window lists the configured cameras.
+This build is the shell only: `ShoresVid.Core` carries the camera transport and the NDI preview
+engine, but the app starts neither and does not connect to the ATEM, a camera or NDI. Live and Next
+say `state unknown — switcher not connected`, and the window lists the configured cameras.
 
 Third-party credits — churchfront-video, the Figtree font and the NDI runtime/SDK — are in
 [`NOTICE`](NOTICE).
