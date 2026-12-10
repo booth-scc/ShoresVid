@@ -22,6 +22,15 @@
     vendor\ndi\, then "C:\Program Files\NDI\NDI 6 Tools\Runtime". When given, this is the only
     source used: the pack fails if either file is missing there.
 
+.PARAMETER CalibrationSource
+    The calibration file to build the all-null template from. Defaults to
+    calibration\cameras.json. Exists so build\tests\pack-shape-validation.ps1 can point at a
+    malformed copy in temp.
+
+.PARAMETER ValidateOnly
+    Run the preflight checks, including the calibration shape, then stop before publishing.
+    Nothing is written; the exit code and message say whether the sources are packable.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File build\pack.ps1
 
@@ -32,7 +41,9 @@
 param(
     [string]$Version,
     [string]$OutputRoot,
-    [string]$NdiSource
+    [string]$NdiSource,
+    [string]$CalibrationSource,
+    [switch]$ValidateOnly
 )
 
 Set-StrictMode -Version Latest
@@ -43,6 +54,12 @@ if (-not $OutputRoot) {
     $OutputRoot = Join-Path $repoRoot 'artifacts'
 }
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+
+$calibrationSource = if ($CalibrationSource) {
+    [System.IO.Path]::GetFullPath($CalibrationSource)
+} else {
+    Join-Path $repoRoot 'calibration\cameras.json'
+}
 
 $ndiFiles = @('Processing.NDI.Lib.x64.dll', 'Processing.NDI.Lib.Licenses.txt')
 $requiredFiles = @(
@@ -162,6 +179,46 @@ if ($Version -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z][0-9A-Za-z.-]*)?$') {
     Fail "Version '$Version' is not SemVer. Use something like 0.1.0 or 0.2.0-rc.1."
 }
 
+# --- preflight: calibration shape ----------------------------------------------------------
+# The pack promises a template in the shared calibration shape. Do not discover a malformed or
+# differently-versioned source halfway through by generating a broken template.
+
+if (-not (Test-Path -Path $calibrationSource -PathType Leaf)) {
+    Fail "Calibration source is missing: '$calibrationSource'."
+}
+
+try {
+    $calibrationSourceJson = Get-Content -Path $calibrationSource -Raw | ConvertFrom-Json
+} catch {
+    Fail "Calibration source '$calibrationSource' is not valid JSON: $($_.Exception.Message)"
+}
+
+if ($null -eq $calibrationSourceJson -or $calibrationSourceJson -isnot [pscustomobject]) {
+    $found = if ($null -eq $calibrationSourceJson) { 'null' } else { $calibrationSourceJson.GetType().Name }
+    Fail "Calibration source '$calibrationSource' must be a JSON object; found '$found'."
+}
+
+$schemaProperty = $calibrationSourceJson.PSObject.Properties['schemaVersion']
+if ($null -eq $schemaProperty) {
+    Fail "Calibration source '$calibrationSource' is missing 'schemaVersion'; the shared shape requires 1."
+}
+if ($schemaProperty.Value -ne 1) {
+    Fail "Calibration source '$calibrationSource' has schemaVersion '$($schemaProperty.Value)'; the shared shape requires 1."
+}
+
+$camerasProperty = $calibrationSourceJson.PSObject.Properties['cameras']
+if ($null -eq $camerasProperty -or -not ($camerasProperty.Value -is [System.Array])) {
+    $found = if ($null -eq $camerasProperty) { 'nothing' } else { $camerasProperty.Value.GetType().Name }
+    Fail "Calibration source '$calibrationSource' must contain a 'cameras' array; found $found."
+}
+
+$calibrationTemplate = New-AllNullCalibrationTemplate -Source $calibrationSourceJson
+
+if ($ValidateOnly) {
+    Write-Host "pack: OK (validation only) $calibrationSource"
+    exit 0
+}
+
 # --- preflight: NDI runtime ----------------------------------------------------------------
 
 $ndiCandidates = New-Object System.Collections.Generic.List[string]
@@ -199,16 +256,12 @@ foreach ($ndiFile in $ndiFiles) {
 
 $noticeSource = Join-Path $repoRoot 'NOTICE'
 $configSource = Join-Path $repoRoot 'docs\config\example.json'
-$calibrationSource = Join-Path $repoRoot 'calibration\cameras.json'
 
-foreach ($source in @($noticeSource, $configSource, $calibrationSource)) {
+foreach ($source in @($noticeSource, $configSource)) {
     if (-not (Test-Path -Path $source -PathType Leaf)) {
         Fail "Required source file is missing: $source"
     }
 }
-
-$calibrationSourceJson = Get-Content -Path $calibrationSource -Raw | ConvertFrom-Json
-$calibrationTemplate = New-AllNullCalibrationTemplate -Source $calibrationSourceJson
 
 # --- publish -------------------------------------------------------------------------------
 
