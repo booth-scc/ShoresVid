@@ -1,5 +1,6 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Cameras.Visca;
+using ShoresVid.Core.Logging;
 
 namespace ShoresVid.Core.Tests.Cameras;
 
@@ -55,20 +56,258 @@ public class CameraTransportTests
         Assert.Equal(sequences.Length, sequences.Distinct().Count());
     }
 
-    private static ViscaCameraTransport Create(FakeViscaCamera camera, RecordingLog? log = null) =>
+    [Fact]
+    public async Task Absolute_moves_are_paced_instead_of_streamed()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            CommandPacing = TimeSpan.FromMilliseconds(150),
+        });
+
+        var first = transport.MoveToAsync(1, 1);
+        var second = transport.MoveToAsync(2, 2);
+        var results = await Task.WhenAll(first, second);
+
+        Assert.All(results, result => Assert.True(result.Succeeded, result.ToString()));
+
+        var moves = PanTiltMoves(camera);
+        Assert.Equal(2, moves.Count);
+        Assert.True(
+            moves[1].At - moves[0].At >= TimeSpan.FromMilliseconds(120),
+            $"moves were {moves[1].At - moves[0].At} apart, expected about 150 ms");
+    }
+
+    [Fact]
+    public async Task A_second_move_waits_for_the_first_to_complete()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(120) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(200),
+            CompletionTimeout = TimeSpan.FromMilliseconds(300),
+            CommandPacing = TimeSpan.FromMilliseconds(1),
+        });
+
+        var first = transport.MoveToAsync(1, 1);
+        var second = transport.MoveToAsync(2, 2);
+        var results = await Task.WhenAll(first, second);
+
+        Assert.All(results, result => Assert.True(result.Succeeded, result.ToString()));
+
+        var moves = PanTiltMoves(camera);
+        Assert.Equal(2, moves.Count);
+        Assert.True(
+            moves[1].At - moves[0].At >= TimeSpan.FromMilliseconds(100),
+            $"the second command was sent {moves[1].At - moves[0].At} after the first, before it completed");
+    }
+
+    [Fact]
+    public async Task A_third_move_is_refused_while_two_are_outstanding()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(500) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(600),
+            CompletionTimeout = TimeSpan.FromMilliseconds(700),
+            CommandPacing = TimeSpan.FromMilliseconds(400),
+        });
+
+        var first = transport.MoveToAsync(1, 1);
+        var second = transport.MoveToAsync(2, 2);
+        var third = await transport.MoveToAsync(3, 3);
+
+        Assert.Equal(CameraMoveOutcome.QueueFull, third.Outcome);
+
+        await transport.StopAsync();
+        Assert.Equal(CameraMoveOutcome.Preempted, (await first).Outcome);
+        Assert.Equal(CameraMoveOutcome.Preempted, (await second).Outcome);
+        Assert.Single(PanTiltMoves(camera));
+    }
+
+    [Fact]
+    public async Task A_lost_command_is_retried_once_because_an_absolute_target_is_idempotent()
+    {
+        var camera = new FakeViscaCamera { DropNextCommands = 1 };
+        await using var transport = Create(camera);
+
+        var result = await transport.MoveToAsync(panCounts: 0x0100, tiltCounts: 0x0200);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, PanTiltMoves(camera).Count);
+        Assert.Equal(0x0100, camera.Pan);
+    }
+
+    [Fact]
+    public async Task A_lost_completion_is_retried_once_and_does_not_mean_the_move_failed()
+    {
+        var camera = new FakeViscaCamera { DropNextCompletions = 1 };
+        await using var transport = Create(camera);
+
+        var result = await transport.MoveToAsync(panCounts: 0x0100, tiltCounts: 0x0200);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, PanTiltMoves(camera).Count);
+    }
+
+    [Fact]
+    public async Task A_silent_camera_times_out_after_exactly_one_retry()
+    {
+        var camera = new FakeViscaCamera { Silent = true };
+        await using var transport = Create(camera);
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.Equal(CameraMoveOutcome.TimedOut, result.Outcome);
+        Assert.Equal(2, PanTiltMoves(camera).Count);
+    }
+
+    [Fact]
+    public async Task Buffer_full_is_surfaced_and_never_retried()
+    {
+        var camera = new FakeViscaCamera { BufferFullNextCommand = true };
+        var log = new RecordingLog();
+        await using var transport = Create(camera, log);
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.Equal(CameraMoveOutcome.BufferFull, result.Outcome);
+        Assert.Single(PanTiltMoves(camera));
+        Assert.True(log.Contains("camera.transport.move.buffer-full", LogLevel.Warning));
+    }
+
+    [Theory]
+    [InlineData(0x02, CameraMoveOutcome.Rejected)]
+    [InlineData(0x41, CameraMoveOutcome.Rejected)]
+    [InlineData(0x04, CameraMoveOutcome.Rejected)]
+    public async Task A_camera_error_is_surfaced_and_never_retried(byte code, CameraMoveOutcome expected)
+    {
+        var camera = new FakeViscaCamera { ErrorCodeNextCommand = code };
+        await using var transport = Create(camera);
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Single(PanTiltMoves(camera));
+    }
+
+    [Fact]
+    public async Task A_corrupt_reply_is_ignored_and_the_move_is_retried()
+    {
+        var camera = new FakeViscaCamera { CorruptNextReply = true };
+        var log = new RecordingLog();
+        await using var transport = Create(camera, log);
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, PanTiltMoves(camera).Count);
+        Assert.True(log.Contains("camera.transport.reply.malformed", LogLevel.Warning));
+    }
+
+    [Fact]
+    public async Task A_reply_with_the_wrong_sequence_is_not_read_as_the_answer()
+    {
+        var camera = new FakeViscaCamera { MisSequenceNextReply = true };
+        var log = new RecordingLog();
+        await using var transport = Create(camera, log);
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, PanTiltMoves(camera).Count);
+        Assert.True(log.Contains("camera.transport.reply.stale", LogLevel.Debug));
+    }
+
+    [Fact]
+    public async Task A_move_that_completes_slowly_is_not_mistaken_for_a_timeout()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(120) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(100),
+            CompletionTimeout = TimeSpan.FromMilliseconds(400),
+        });
+
+        var result = await transport.MoveToAsync(1, 2);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Single(PanTiltMoves(camera));
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task An_unanswered_heartbeat_inquiry_is_not_retried()
+    {
+        var camera = new FakeViscaCamera { IgnoreInquiries = true };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            PollInterval = TimeSpan.FromHours(1),
+        });
+
+        await WaitUntilAsync(() => camera.Inquiries.Count > 0);
+        await Task.Delay(TimeSpan.FromMilliseconds(150));
+
+        Assert.Single(camera.Inquiries);
+        Assert.Null(transport.LastPosition);
+    }
+
+    [Fact]
+    public async Task One_outstanding_inquiry_is_enforced_across_the_heartbeat_and_explicit_polls()
+    {
+        var camera = new FakeViscaCamera { ResponseDelay = TimeSpan.FromMilliseconds(60) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(200),
+            PollInterval = TimeSpan.FromMilliseconds(5),
+            CommandPacing = TimeSpan.FromMilliseconds(5),
+        });
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.NotNull(await transport.PollPositionAsync());
+        }
+
+        Assert.Equal(1, camera.MaxConcurrentInquiries);
+    }
+
+    private static ViscaCameraOptions FastOptions() => new()
+    {
+        AckTimeout = TimeSpan.FromMilliseconds(60),
+        CompletionTimeout = TimeSpan.FromMilliseconds(120),
+        CommandPacing = TimeSpan.FromMilliseconds(10),
+        PollInterval = TimeSpan.FromMilliseconds(20),
+        ReconnectBackoffInitial = TimeSpan.FromMilliseconds(20),
+        ReconnectBackoffMax = TimeSpan.FromMilliseconds(50),
+    };
+
+    private static ViscaCameraTransport Create(
+        FakeViscaCamera camera,
+        RecordingLog? log = null,
+        ViscaCameraOptions? options = null) =>
         new(
             cameraId: "cam-1",
             link: camera,
             log: log ?? new RecordingLog(),
-            options: new ViscaCameraOptions
+            options: options ?? FastOptions());
+
+    private static IReadOnlyList<SentDatagram> PanTiltMoves(FakeViscaCamera camera) =>
+        camera.Commands
+            .Where(command => command.Payload is [0x81, 0x01, 0x06, 0x02, ..])
+            .ToArray();
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
+    {
+        var deadline = DateTimeOffset.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow > deadline)
             {
-                AckTimeout = TimeSpan.FromMilliseconds(60),
-                CompletionTimeout = TimeSpan.FromMilliseconds(120),
-                CommandPacing = TimeSpan.FromMilliseconds(10),
-                PollInterval = TimeSpan.FromMilliseconds(20),
-                ReconnectBackoffInitial = TimeSpan.FromMilliseconds(20),
-                ReconnectBackoffMax = TimeSpan.FromMilliseconds(50),
-            });
+                throw new TimeoutException("The expected state was not reached.");
+            }
+
+            await Task.Delay(5);
+        }
+    }
 
     private static byte[] Hex(string text) =>
         text.Split(' ', StringSplitOptions.RemoveEmptyEntries)

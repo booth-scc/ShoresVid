@@ -24,6 +24,8 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
     private int _openFailuresRemaining;
     private int _dropNextCommands;
     private int _dropNextCompletions;
+    private int _inquiriesOutstanding;
+    private int _maxInquiriesOutstanding;
 
     public int Pan { get; set; } = 0x0100;
     public int Tilt { get; set; } = 0x0200;
@@ -54,6 +56,27 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
 
     /// <summary>The next command's first reply is a malformed datagram; no completion follows.</summary>
     public bool CorruptNextReply { get; set; }
+
+    /// <summary>The next position inquiry is answered with a malformed datagram.</summary>
+    public bool CorruptNextInquiryReply { get; set; }
+
+    /// <summary>The next command is answered under a different sequence number.</summary>
+    public bool MisSequenceNextReply { get; set; }
+
+    /// <summary>Refuses the next command with this VISCA error code and does not move the camera.</summary>
+    public byte? ErrorCodeNextCommand { get; set; }
+
+    /// <summary>The most inquiries that were ever unanswered at the same moment (must stay 1).</summary>
+    public int MaxConcurrentInquiries
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _maxInquiriesOutstanding;
+            }
+        }
+    }
 
     /// <summary>The next command is refused with 90 60 03 (buffer full) and does not move the camera.</summary>
     public bool BufferFullNextCommand { get; set; }
@@ -122,7 +145,21 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
             {
                 if (!IgnoreInquiries)
                 {
-                    Schedule(MakeInquiryReply(bytes, sequence), ResponseDelay);
+                    _inquiriesOutstanding++;
+                    _maxInquiriesOutstanding = Math.Max(_maxInquiriesOutstanding, _inquiriesOutstanding);
+
+                    if (CorruptNextInquiryReply)
+                    {
+                        CorruptNextInquiryReply = false;
+                        Schedule(
+                            Frame(sequence, [0x90, 0x50, 0x00, 0xFF]),
+                            ResponseDelay,
+                            answersInquiry: true);
+                    }
+                    else
+                    {
+                        Schedule(MakeInquiryReply(bytes, sequence), ResponseDelay, answersInquiry: true);
+                    }
                 }
 
                 return Task.CompletedTask;
@@ -149,6 +186,11 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
                     if (next.Due <= now)
                     {
                         _scheduled.RemoveAt(0);
+                        if (next.AnswersInquiry)
+                        {
+                            _inquiriesOutstanding = Math.Max(0, _inquiriesOutstanding - 1);
+                        }
+
                         return next.Bytes;
                     }
 
@@ -186,6 +228,13 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
             return;
         }
 
+        if (ErrorCodeNextCommand is { } errorCode)
+        {
+            ErrorCodeNextCommand = null;
+            Schedule(Frame(sequence, [0x90, 0x60, errorCode, 0xFF]), ResponseDelay);
+            return;
+        }
+
         if (DropNextCommands > 0)
         {
             DropNextCommands--;
@@ -198,6 +247,15 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
         {
             CorruptNextReply = false;
             Schedule(Frame(sequence, [0x90, 0x50, 0x00, 0xFF]), ResponseDelay);
+            return;
+        }
+
+        if (MisSequenceNextReply)
+        {
+            MisSequenceNextReply = false;
+            var otherSequence = sequence + 1000;
+            Schedule(Frame(otherSequence, [0x90, 0x40, 0xFF]), ResponseDelay);
+            Schedule(Frame(otherSequence, [0x90, 0x50, 0xFF]), ResponseDelay + CompletionDelay);
             return;
         }
 
@@ -251,10 +309,10 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
         };
     }
 
-    private void Schedule(byte[] bytes, TimeSpan delay)
+    private void Schedule(byte[] bytes, TimeSpan delay, bool answersInquiry = false)
     {
         var due = DateTimeOffset.UtcNow + (delay < TimeSpan.Zero ? TimeSpan.Zero : delay);
-        _scheduled.Add(new ScheduledReply(due, bytes));
+        _scheduled.Add(new ScheduledReply(due, bytes, answersInquiry));
         _scheduled.Sort((left, right) => left.Due.CompareTo(right.Due));
         _signal.Release();
     }
@@ -267,5 +325,5 @@ internal sealed class FakeViscaCamera : IViscaDatagramLink
 
     private static byte Nibble(int value, int shift) => (byte)((value >> shift) & 0x0F);
 
-    private readonly record struct ScheduledReply(DateTimeOffset Due, byte[] Bytes);
+    private readonly record struct ScheduledReply(DateTimeOffset Due, byte[] Bytes, bool AnswersInquiry);
 }
