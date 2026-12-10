@@ -68,27 +68,31 @@ public sealed class CameraCommandService : IAsyncDisposable
         CancellationToken cancellationToken = default) =>
         ExecuteAsync(cameraId, CameraCommand.Nudge(panCounts, tiltCounts), cancellationToken);
 
-    public Task<CommandOutcome> ZoomAsync(
+    public async Task<CommandOutcome> ZoomAsync(
         string cameraId,
         int zoomCounts,
         CancellationToken cancellationToken = default) =>
-        ExecuteAsync(cameraId, CameraCommand.Zoom(zoomCounts), cancellationToken);
+        await ExecuteAsync(cameraId, CameraCommand.Zoom(zoomCounts), cancellationToken)
+            .ConfigureAwait(false);
 
-    public Task<CommandOutcome> RecallAsync(
+    public async Task<CommandOutcome> RecallAsync(
         string cameraId,
         string shotId,
         CancellationToken cancellationToken = default) =>
-        ExecuteAsync(cameraId, CameraCommand.Recall(shotId), cancellationToken);
+        await ExecuteAsync(cameraId, CameraCommand.Recall(shotId), cancellationToken)
+            .ConfigureAwait(false);
 
-    public Task<CommandOutcome> StopAsync(
+    public async Task<CommandOutcome> StopAsync(
         string cameraId,
         CancellationToken cancellationToken = default) =>
-        ExecuteAsync(cameraId, CameraCommand.Stop(), cancellationToken);
+        await ExecuteAsync(cameraId, CameraCommand.Stop(), cancellationToken)
+            .ConfigureAwait(false);
 
-    public Task<CommandOutcome> StartFollowAsync(
+    public async Task<CommandOutcome> StartFollowAsync(
         string cameraId,
         CancellationToken cancellationToken = default) =>
-        ExecuteAsync(cameraId, CameraCommand.StartFollow(), cancellationToken);
+        await ExecuteAsync(cameraId, CameraCommand.StartFollow(), cancellationToken)
+            .ConfigureAwait(false);
 
     /// <summary>The one operator path: guard first, transport only when the guard allows it.</summary>
     public async Task<CommandOutcome> ExecuteAsync(
@@ -294,6 +298,10 @@ public sealed class CameraCommandService : IAsyncDisposable
                 break;
 
             case ZoomStep zoom:
+                var zoomTarget = transport.LastPosition is { } beforeZoom
+                    ? beforeZoom.ZoomCounts + zoom.ZoomCounts
+                    : (int?)null;
+
                 if (!await ApplyZoomAsync(transport, zoom.ZoomCounts, results, cancellationToken).ConfigureAwait(false))
                 {
                     return RefuseDuringApply(cameraId, command, snapshot, transport, "the camera stopped reporting its position");
@@ -301,8 +309,9 @@ public sealed class CameraCommandService : IAsyncDisposable
 
                 if (_guard.IsFollowing(cameraId))
                 {
-                    var target = transport.LastPosition!.Value.ZoomCounts;
-                    var nearest = _guard.NearestShot(cameraId, target);
+                    var nearest = zoomTarget is { } target
+                        ? _guard.NearestShot(cameraId, target)
+                        : null;
                     _guard.RetargetFollow(cameraId, nearest?.Id);
                     followNote = nearest is null
                         ? $" Follow is still running on {camera.Name}."

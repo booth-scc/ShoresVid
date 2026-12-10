@@ -73,6 +73,11 @@ internal sealed class ActuationGuard
         SwitcherSnapshot snapshot,
         bool liveAlreadyConfirmed = false)
     {
+        if (snapshot.IsUsable)
+        {
+            PruneFollowsLeftBehind(snapshot);
+        }
+
         if (!TryTarget(cameraId, command, out var camera, out var transport, out var refusal))
         {
             return new GuardDecision.Refuse(refusal);
@@ -170,11 +175,12 @@ internal sealed class ActuationGuard
 
         if (!IsOnNextOrLive(snapshot, camera.SwitcherInput))
         {
+            EndFollow(cameraId);
             return Refuse(
                 camera,
                 command,
                 shot: null,
-                "it is neither on Next nor on Live. Follow runs only while its camera is Next or Live.");
+                "it is no longer on Next or Live, so its Follow stopped and the steering was not sent.");
         }
 
         if (!IsMovable(transport, command, out var moveRefusal))
@@ -303,6 +309,29 @@ internal sealed class ActuationGuard
         }
 
         return nearest;
+    }
+
+    /// <summary>A camera left behind by a Cut or a staging change stops following by itself (ADR 0004).</summary>
+    private void PruneFollowsLeftBehind(SwitcherSnapshot snapshot)
+    {
+        List<string> leftBehind = [];
+
+        lock (_gate)
+        {
+            foreach (var cameraId in _following.Keys)
+            {
+                if (_cameras.TryGetValue(cameraId, out var camera) &&
+                    !IsOnNextOrLive(snapshot, camera.SwitcherInput))
+                {
+                    leftBehind.Add(cameraId);
+                }
+            }
+
+            foreach (var cameraId in leftBehind)
+            {
+                _following.Remove(cameraId);
+            }
+        }
     }
 
     private bool TryTarget(
