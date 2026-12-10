@@ -11,7 +11,7 @@ namespace ShoresVid.Core.Cameras.Visca;
 /// the expected four-nibble-per-axis layout as OUTSTANDING until one real reply is captured. An
 /// unrecognised shape is <see cref="Malformed"/>, never a best-effort read.
 /// </summary>
-public abstract record ViscaReply
+internal abstract record ViscaReply
 {
     public sealed record Ack(int Socket) : ViscaReply;
 
@@ -29,7 +29,7 @@ public abstract record ViscaReply
     public sealed record Malformed(string Reason) : ViscaReply;
 }
 
-public static class ViscaReplyParser
+internal static class ViscaReplyParser
 {
     private const byte ReplyHeader = 0x90;
     private const byte InquiryReply = 0x50;

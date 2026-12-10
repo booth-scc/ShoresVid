@@ -68,6 +68,21 @@ public class GuardLoggingTests
     }
 
     [Fact]
+    public async Task A_negative_nudge_is_logged_as_signed_counts_never_a_direction()
+    {
+        var fixture = new GuardFixture(live: 1, next: 3);
+
+        await fixture.Service.NudgeAsync(GuardFixture.Cam3, -120, -80);
+
+        var entry = Assert.Single(fixture.Log.Entries, item => item.EventName == "actuation.applied");
+        Assert.Equal("nudge pan=−120 tilt=−80 counts", entry.Fields!["command"]);
+        Assert.Contains("pan −120 counts", entry.Message);
+        Assert.Contains("tilt −80 counts", entry.Message);
+        Assert.DoesNotContain("left", entry.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("down", entry.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task A_stop_is_logged_even_when_the_switcher_is_unknown()
     {
         var fixture = new GuardFixture();

@@ -11,9 +11,17 @@ internal static class Program
     public static int Main(string[] args)
     {
         var paths = AppPaths.ForCurrentMachine();
-        var kioskArguments = KioskCommandLine.Parse(args);
-        var startup = AppBootstrap.Load(kioskArguments.Remaining, paths);
-        var kiosk = kioskArguments.Requested || (startup.Config?.Config?.Ui.Kiosk ?? false);
+        var displayArguments = KioskCommandLine.Parse(args);
+
+        if (displayArguments.Error is { } displayError)
+        {
+            // This runs before logging exists, so the failure is the nonzero exit and stderr.
+            Console.Error.WriteLine($"ShoresVid: {displayError}");
+            return 2;
+        }
+
+        var startup = AppBootstrap.Load(displayArguments.Remaining, paths);
+        var kiosk = displayArguments.Requested || (startup.Config?.Config?.Ui.Kiosk ?? false);
         var appVersion = GetAppVersion();
         var (log, warning) = CreateLog(startup, paths);
         OperatorSession? session = null;
@@ -43,7 +51,8 @@ internal static class Program
                 log.Information(
                     "kiosk.enabled",
                     "Kiosk mode: full screen with no window chrome",
-                    ("exit-gesture", KioskExit.GestureText));
+                    ("exit-gesture", KioskExit.GestureText),
+                    ("monitor", displayArguments.Monitor));
             }
 
             session = OperatorSession.Start(startup, log, appVersion: appVersion);
@@ -52,8 +61,8 @@ internal static class Program
                 log.Warning("startup.warning", warning);
             }
 
-            BuildAvaloniaApp(session.Screen, kiosk, log)
-                .StartWithClassicDesktopLifetime([.. kioskArguments.Remaining]);
+            BuildAvaloniaApp(session.Screen, kiosk, displayArguments.Monitor, log)
+                .StartWithClassicDesktopLifetime([.. displayArguments.Remaining]);
 
             log.Information("shutdown", "ShoresVid closed");
             return 0;
@@ -88,8 +97,12 @@ internal static class Program
             .WithInterFont()
             .LogToTrace();
 
-    public static AppBuilder BuildAvaloniaApp(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
-        => AppBuilder.Configure<App>(() => new App(screen, kiosk, log))
+    public static AppBuilder BuildAvaloniaApp(
+        OperatorScreenViewModel screen,
+        bool kiosk,
+        int? monitor,
+        IAppLog? log)
+        => AppBuilder.Configure<App>(() => new App(screen, kiosk, monitor, log))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();

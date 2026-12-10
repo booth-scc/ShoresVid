@@ -408,7 +408,7 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
             {
                 if (programMe == MixEffectOne)
                 {
-                    _state.ProgramInput(programSource);
+                    _state.LiveInput(programSource);
                 }
 
                 continue;
@@ -418,7 +418,7 @@ public sealed class AtemSwitcher : ISwitcherState, IAsyncDisposable
             {
                 if (previewMe == MixEffectOne)
                 {
-                    _state.PreviewInput(previewSource);
+                    _state.NextInput(previewSource);
                 }
 
                 continue;

@@ -24,7 +24,7 @@ public class AtemSwitcherTests
         Assert.Equal(SwitcherConnection.Connected, snapshot.Connection);
         Assert.Equal(3, snapshot.Live);
         Assert.Equal(4, snapshot.Next);
-        Assert.Equal([3], snapshot.OnAirInputs);
+        Assert.Equal([3], snapshot.LiveInputs);
         Assert.True(snapshot.IsUsable);
         Assert.Equal(1, simulator.HandshakeCount);
         Assert.True(log.Contains("switcher.connected", LogLevel.Information));
@@ -62,7 +62,7 @@ public class AtemSwitcherTests
             "the new program input");
 
         Assert.Equal(4, switcher.Current.Next);
-        Assert.Equal([5], switcher.Current.OnAirInputs);
+        Assert.Equal([5], switcher.Current.LiveInputs);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class AtemSwitcherTests
         var observed = await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(5, observed.Live);
         Assert.Equal(4, observed.Next);
-        Assert.Equal([5], observed.OnAirInputs);
+        Assert.Equal([5], observed.LiveInputs);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class AtemSwitcherTests
         await Eventually.Until(
             () => switcher.Current.Phase == SwitcherPhase.InTransition,
             "an in-transition state");
-        Assert.Equal([3, 4], switcher.Current.OnAirInputs);
+        Assert.Equal([3, 4], switcher.Current.LiveInputs);
 
         simulator.SendTransition(false);
         simulator.SendPreview(3);
@@ -115,7 +115,7 @@ public class AtemSwitcherTests
         await Eventually.Until(
             () => switcher.Current is { Phase: SwitcherPhase.Stable, Live: 4, Next: 3 },
             "the swapped inputs after the transition");
-        Assert.Equal([4], switcher.Current.OnAirInputs);
+        Assert.Equal([4], switcher.Current.LiveInputs);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class AtemSwitcherTests
 
         Assert.Null(silent.Live);
         Assert.Null(silent.Next);
-        Assert.Empty(silent.OnAirInputs);
+        Assert.Empty(silent.LiveInputs);
         Assert.False(silent.IsUsable);
         Assert.Equal(3, silent.LastKnown!.Live);
         Assert.Equal(4, silent.LastKnown.Next);
@@ -262,7 +262,7 @@ public class AtemSwitcherTests
         Assert.False(snapshot.IsUsable);
         Assert.Null(snapshot.Live);
         Assert.Null(snapshot.Next);
-        Assert.Empty(snapshot.OnAirInputs);
+        Assert.Empty(snapshot.LiveInputs);
     }
 
     [Fact]

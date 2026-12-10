@@ -21,13 +21,19 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private const int TiltStep = ControlsPanelViewModel.TiltStepCounts;
     private const int ZoomStep = ControlsPanelViewModel.ZoomStepCounts;
 
+    public const string ConfirmationOpenNotice = "Finish or cancel the Live confirmation first.";
+
+    public static readonly TimeSpan HoldRepeatInterval = TimeSpan.FromMilliseconds(200);
+    public static readonly TimeSpan HoldRenewInterval = TimeSpan.FromMilliseconds(100);
+
     private static readonly TimeSpan ConnectingGrace = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PreviewStaleAfter = TimeSpan.FromSeconds(2);
 
     private readonly string? _appVersion;
     private readonly string _configPath;
-    private readonly ShoresVidConfig? _config;
     private readonly IReadOnlyList<ConfigError> _configErrors;
+    private readonly IShotWriter? _shotWriter;
+    private ShoresVidConfig? _config;
     private readonly ISwitcherState _switcher;
     private readonly ICameraCommands? _commands;
     private readonly IReadOnlyDictionary<string, IPreviewSource> _previews;
@@ -51,6 +57,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private string _noticeText = "";
     private string? _nextCameraId;
 
+    // Written on the UI thread and cleared from the supervisor's thread when it stops the move.
+    // A single reference assignment is atomic; the timestamps are UI-thread only.
+    private volatile HoldState? _hold;
+    private DateTimeOffset _lastHoldNudgeAt;
+    private DateTimeOffset _lastHoldRenewAt;
+
     public OperatorScreenViewModel(
         string configPath,
         ShoresVidConfig? config,
@@ -61,7 +73,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         string? previewsUnavailable = null,
         TimeProvider? clock = null,
         string? appVersion = null,
-        ISafetyStops? safetyStops = null)
+        ISafetyStops? safetyStops = null,
+        IShotWriter? shotWriter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
@@ -78,6 +91,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _clock = clock ?? TimeProvider.System;
         _configValid = config is not null && configErrors.Count == 0;
         _safetyStops = safetyStops;
+        _shotWriter = shotWriter;
 
         if (safetyStops is not null)
         {
@@ -209,17 +223,187 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     public Task RecallAsync(string shotId) =>
         SendAsync((commands, cameraId) => commands.RecallAsync(cameraId, shotId));
 
-    public Task NudgeTiltUpAsync() => NudgeAsync(0, TiltStep);
+    public Task TiltPositiveAsync() => NudgeAsync(0, TiltStep);
 
-    public Task NudgeTiltDownAsync() => NudgeAsync(0, -TiltStep);
+    public Task TiltNegativeAsync() => NudgeAsync(0, -TiltStep);
 
-    public Task NudgePanLeftAsync() => NudgeAsync(-PanStep, 0);
+    public Task PanNegativeAsync() => NudgeAsync(-PanStep, 0);
 
-    public Task NudgePanRightAsync() => NudgeAsync(PanStep, 0);
+    public Task PanPositiveAsync() => NudgeAsync(PanStep, 0);
 
-    public Task ZoomInAsync() => ZoomAsync(ZoomStep);
+    public Task ZoomPositiveAsync() => ZoomAsync(ZoomStep);
 
-    public Task ZoomOutAsync() => ZoomAsync(-ZoomStep);
+    public Task ZoomNegativeAsync() => ZoomAsync(-ZoomStep);
+
+    // A press begins a hold: one absolute nudge now, another every HoldRepeatInterval while the
+    // pointer is down, and a lease renewal every HoldRenewInterval. The nudge is absolute and
+    // repeated, not a velocity command, so every repeat re-reads the reported position through the
+    // guard. A pointer-up, a lost capture, a disabled panel, or any safety stop ends it.
+
+    public Task BeginTiltPositiveHoldAsync() => BeginHoldAsync(0, TiltStep, 0);
+
+    public Task BeginTiltNegativeHoldAsync() => BeginHoldAsync(0, -TiltStep, 0);
+
+    public Task BeginPanNegativeHoldAsync() => BeginHoldAsync(-PanStep, 0, 0);
+
+    public Task BeginPanPositiveHoldAsync() => BeginHoldAsync(PanStep, 0, 0);
+
+    public Task BeginZoomPositiveHoldAsync() => BeginHoldAsync(0, 0, ZoomStep);
+
+    public Task BeginZoomNegativeHoldAsync() => BeginHoldAsync(0, 0, -ZoomStep);
+
+    /// <summary>Pointer-up or capture lost: release the lease, which stops the held move.</summary>
+    public async Task EndHoldAsync()
+    {
+        var hold = _hold;
+        if (hold is null)
+        {
+            return;
+        }
+
+        _hold = null;
+        if (_safetyStops is not null)
+        {
+            await _safetyStops.ReleaseAsync(hold.CameraId).ConfigureAwait(true);
+        }
+
+        Refresh();
+    }
+
+    /// <summary>
+    /// Called on the window's 50 ms timer. It renews the lease, repeats the absolute nudge on the
+    /// hold interval, and ends the hold if the screen can no longer act on that Camera.
+    /// </summary>
+    public async Task PumpHoldAsync()
+    {
+        var hold = _hold;
+        if (hold is null || _disposed)
+        {
+            return;
+        }
+
+        if (_commands is null || !Controls.IsEnabled || _nextCameraId != hold.CameraId)
+        {
+            await EndHoldAsync().ConfigureAwait(true);
+            return;
+        }
+
+        var now = _clock.GetUtcNow();
+
+        if (now - _lastHoldRenewAt >= HoldRenewInterval)
+        {
+            _lastHoldRenewAt = now;
+            if (_safetyStops is not null && !_safetyStops.Renew(hold.CameraId))
+            {
+                // The supervisor already ended this motion (for example LeaseLost); nothing is
+                // left to renew and a repeat now would start motion the lease no longer covers.
+                _hold = null;
+                return;
+            }
+        }
+
+        if (now - _lastHoldNudgeAt < HoldRepeatInterval || _hold is null)
+        {
+            return;
+        }
+
+        _lastHoldNudgeAt = now;
+        await SendHoldAsync(hold).ConfigureAwait(true);
+    }
+
+    private async Task BeginHoldAsync(int panCounts, int tiltCounts, int zoomCounts)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_pendingConfirmation is not null)
+        {
+            NoticeText = ConfirmationOpenNotice;
+            Refresh();
+            return;
+        }
+
+        if (_commands is null || _nextCameraId is not { } cameraId || !Controls.IsEnabled)
+        {
+            NoticeText = Controls.DisabledReason.Length > 0
+                ? Controls.DisabledReason
+                : "That control is not available.";
+            Refresh();
+            return;
+        }
+
+        if (_hold is not null)
+        {
+            await EndHoldAsync().ConfigureAwait(true);
+        }
+
+        _safetyStops?.BeginHold(cameraId);
+        var hold = new HoldState(cameraId, panCounts, tiltCounts, zoomCounts);
+        _hold = hold;
+        var now = _clock.GetUtcNow();
+        _lastHoldNudgeAt = now;
+        _lastHoldRenewAt = now;
+
+        await SendHoldAsync(hold).ConfigureAwait(true);
+    }
+
+    private async Task SendHoldAsync(HoldState hold)
+    {
+        if (_commands is null)
+        {
+            return;
+        }
+
+        CommandOutcome outcome;
+        try
+        {
+            outcome = hold.IsZoom
+                ? await _commands.ZoomAsync(hold.CameraId, hold.ZoomCounts).ConfigureAwait(true)
+                : await _commands.NudgeAsync(hold.CameraId, hold.PanCounts, hold.TiltCounts)
+                    .ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            AbandonHold();
+            NoticeText = $"The command failed: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        switch (outcome)
+        {
+            case CommandOutcome.Applied:
+                Accept(outcome);
+                Refresh();
+                break;
+
+            case CommandOutcome.NeedsConfirmation:
+                // One dialog for one press. Abandon (not release) because nothing moved, so no
+                // stop is sent and no lease is left to lapse into a second notice.
+                AbandonHold();
+                Accept(outcome);
+                Refresh();
+                break;
+
+            default:
+                AbandonHold();
+                Accept(outcome);
+                Refresh();
+                break;
+        }
+    }
+
+    private void AbandonHold()
+    {
+        var hold = _hold;
+        _hold = null;
+        if (hold is not null)
+        {
+            _safetyStops?.AbandonHold(hold.CameraId);
+        }
+    }
 
     /// <summary>Accepts the waiting confirmation and applies exactly the command it named.</summary>
     public async Task ConfirmAsync()
@@ -253,6 +437,82 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>
+    /// Saves the Camera on Next's current reported position as a named Shot. It writes the config
+    /// through <see cref="IShotWriter"/> and updates the grid in place; it sends no camera command.
+    /// </summary>
+    public async Task SaveShotAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await Task.Yield();
+
+        if (_pendingConfirmation is not null)
+        {
+            NoticeText = ConfirmationOpenNotice;
+            Refresh();
+            return;
+        }
+
+        if (_shotWriter is null || _config is null || _commands is null)
+        {
+            NoticeText = _config is null
+                ? "The config file is invalid, so nothing can be saved."
+                : "Saving shots is not available in this build.";
+            Refresh();
+            return;
+        }
+
+        if (_nextCameraId is not { } cameraId || !Controls.IsEnabled)
+        {
+            NoticeText = Controls.DisabledReason.Length > 0
+                ? Controls.DisabledReason
+                : "No camera is ready to save a shot from.";
+            Refresh();
+            return;
+        }
+
+        var cameraName = _config.Cameras
+            .FirstOrDefault(camera => string.Equals(camera.Id, cameraId, StringComparison.Ordinal))
+            ?.Name ?? cameraId;
+        var status = _commands.Status(cameraId);
+        if (status.State != CameraConnectionState.Online || status.LastPosition is not { } position)
+        {
+            NoticeText =
+                $"{cameraName} has not reported a current position, so there is nothing to save yet.";
+            Refresh();
+            return;
+        }
+
+        ShotSaveResult result;
+        try
+        {
+            result = _shotWriter.Save(_configPath, cameraId, Controls.NewShotName, position);
+        }
+        catch (Exception exception)
+        {
+            NoticeText = $"The shot was not saved: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        if (!result.Saved)
+        {
+            NoticeText = result.Message;
+            Refresh();
+            return;
+        }
+
+        _config = _config with { Shots = result.Shots };
+        _commands.ReloadShots(result.Shots);
+        Controls.NewShotName = "";
+        NoticeText = result.Message;
+        Refresh();
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -261,6 +521,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _hold = null;
 
         if (_safetyStops is not null)
         {
@@ -290,6 +551,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     {
         if (_pendingConfirmation is not null)
         {
+            NoticeText = ConfirmationOpenNotice;
+            Refresh();
             return;
         }
 
@@ -353,8 +616,19 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         NoticeText = "The confirmation expired — nothing moved. Ask for the move again.";
     }
 
-    private void OnSafetyStopped(object? sender, SafetyStopOutcome outcome) =>
+    private void OnSafetyStopped(object? sender, SafetyStopOutcome outcome)
+    {
+        var hold = _hold;
+        if (hold is not null &&
+            string.Equals(hold.CameraId, outcome.CameraId, StringComparison.Ordinal))
+        {
+            // The supervisor ended this motion (NextChanged, WentLive, LeaseLost, Released,
+            // Offline or Quit). Stop repeating immediately, before the next 50 ms pump.
+            _hold = null;
+        }
+
         _safetyNotices.Enqueue(outcome);
+    }
 
     /// <summary>
     /// Reports the supervisor's cause, not a cause inferred from the last button. A skipped stop
@@ -485,7 +759,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return new PreviewReading(
                 null,
                 IsFailure: true,
-                Placeholder: "No picture — previews are unavailable",
+                Placeholder: $"No picture — previews are unavailable for “{ndiName}”",
                 Detail: _previewsUnavailable,
                 StatusText: "previews unavailable");
         }
@@ -634,7 +908,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
         var inTransition = snapshot.Phase == SwitcherPhase.InTransition;
         var transitionNote = inTransition && other is not null
-            ? $"BOTH SOURCES ARE LIVE — {other.Name} is also on air until the transition finishes."
+            ? $"BOTH SOURCES ARE LIVE — {other.Name} is also Live until the transition finishes."
             : "";
 
         monitor.Apply(
@@ -671,7 +945,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             var camera = tile.Camera;
             var status = statuses.GetValueOrDefault(camera.Id);
             var reading = _readings.GetValueOrDefault(camera.Id);
-            var onAir = usable && snapshot.OnAirInputs.Contains(camera.SwitcherInput);
+            var isLive = usable && snapshot.LiveInputs.Contains(camera.SwitcherInput);
             var isNext = usable && snapshot.Next == camera.SwitcherInput;
             var isControlled = usable && nextCamera?.Id == camera.Id;
 
@@ -686,7 +960,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 };
 
             tile.Apply(
-                isLive: onAir,
+                isLive: isLive,
                 isNext: isNext,
                 isControlled: isControlled,
                 isOffline: status?.State == CameraConnectionState.Offline,
@@ -710,11 +984,11 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     {
         var status = nextCamera is null ? null : statuses.GetValueOrDefault(nextCamera.Id);
         var isFixed = nextCamera?.Kind == CameraKind.Fixed;
-        var onAir = nextCamera is not null && snapshot.OnAirInputs.Contains(nextCamera.SwitcherInput);
+        var isLive = nextCamera is not null && snapshot.LiveInputs.Contains(nextCamera.SwitcherInput);
 
         var role = !usable || nextCamera is null
             ? ""
-            : onAir
+            : isLive
                 ? snapshot.Phase == SwitcherPhase.InTransition
                     ? "LIVE — both sides of a transition"
                     : "LIVE"
@@ -847,7 +1121,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 _ => new FailureBanner(
                     FailureKind.SwitcherUnknown,
                     "Switcher disconnected — Live and Next are unknown",
-                    "The switcher is not responding, so ShoresVid will not guess what is on air.",
+                    "The switcher is not responding, so ShoresVid will not guess what is Live.",
                     "Use the Stream Deck. ShoresVid reconnects by itself when the switcher answers."),
             };
         }
@@ -859,7 +1133,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return new FailureBanner(
                 FailureKind.SwitcherTransition,
                 $"Switcher changing source — {from} and {to} are both Live",
-                "A transition is in progress. Both sources are on air until it finishes, " +
+                "A transition is in progress. Both sources are Live until it finishes, " +
                 "so every camera command asks for confirmation.",
                 "Wait for the transition to finish. If you move either camera, confirm it deliberately.",
                 IsWarning: true);
@@ -979,7 +1253,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     {
         if (isFixed)
         {
-            return "fixed wide shot — no pan, tilt or zoom";
+            return "fixed picture — no pan, tilt or zoom";
         }
 
         if (status?.LastPosition is not { } position)
@@ -1031,4 +1305,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         string Placeholder,
         string Detail,
         string StatusText);
+
+    private sealed record HoldState(string CameraId, int PanCounts, int TiltCounts, int ZoomCounts)
+    {
+        public bool IsZoom => ZoomCounts != 0;
+    }
 }

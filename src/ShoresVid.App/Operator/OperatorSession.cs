@@ -108,7 +108,8 @@ public sealed class OperatorSession : IAsyncDisposable
             previews.Availability.IsAvailable ? null : previews.Availability.Message,
             clock,
             appVersion,
-            new GuardedSafetyStops(safety));
+            new GuardedSafetyStops(safety),
+            new ConfigShotWriter());
 
         var session = new OperatorSession(screen, switcher, commands, safety, previews, sources, processExit);
         session.StartPreviewLoop(log);
@@ -244,7 +245,7 @@ public sealed class OperatorSession : IAsyncDisposable
             SwitcherPhase.Unknown,
             Live: null,
             Next: null,
-            OnAirInputs: [],
+            LiveInputs: [],
             LastKnown: null,
             UpdatedAt: null,
             Age: null);

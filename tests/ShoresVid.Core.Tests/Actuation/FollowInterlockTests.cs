@@ -43,6 +43,7 @@ public class FollowInterlockTests
         var applied = Assert.IsType<CommandOutcome.Applied>(outcome);
         Assert.Contains("Follow is still running on Cam-3", applied.Message);
         Assert.Contains("Wide", applied.Message);
+        Assert.Equal("wide-cam-3", fixture.Service.FollowShot(GuardFixture.Cam3));
 
         var steering = await fixture.Service.SteerFollowAsync(GuardFixture.Cam3, 10, 0);
         Assert.IsType<CommandOutcome.Applied>(steering);
@@ -142,5 +143,22 @@ public class FollowInterlockTests
 
         var steering = await fixture.Service.SteerFollowAsync(GuardFixture.Cam3, 10, 0);
         Assert.Contains("not following", Assert.IsType<CommandOutcome.Refused>(steering).Message);
+    }
+
+    [Fact]
+    public async Task A_Follow_pruned_by_a_Cut_is_logged_once_with_its_camera_and_reason()
+    {
+        var fixture = new GuardFixture(live: 1, next: 3);
+        await fixture.Service.StartFollowAsync(GuardFixture.Cam3);
+
+        fixture.Switcher.Stable(live: 1, next: 2);
+        await fixture.Service.NudgeAsync(GuardFixture.Cam1, 10, 0);
+
+        var entry = Assert.Single(
+            fixture.Log.Entries,
+            item => item.EventName == "actuation.follow.stopped");
+        Assert.Equal(GuardFixture.Cam3, entry.Fields!["camera"]);
+        Assert.Contains("no longer on Next or Live", (string)entry.Fields["reason"]!);
+        Assert.Equal("Stopped", entry.Fields["outcome"]);
     }
 }

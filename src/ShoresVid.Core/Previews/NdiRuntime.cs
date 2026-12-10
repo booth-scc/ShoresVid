@@ -101,10 +101,10 @@ public sealed class NdiRuntime : IDisposable
     }
 
     /// <summary>
-    /// Release the global runtime and the module handle. The NDI runtime is known to leave the
-    /// process unable to exit after this call (research §1), which is why
-    /// <see cref="PreviewEngine.Shutdown"/> tells the app to hard-exit rather than trust a clean
-    /// return from Main. Dispose is idempotent so a watchdog and a finally block can both call it.
+    /// Release the global runtime and the module handle. The NDI runtime can leave the process
+    /// unable to exit after this call (research §1), which is why <see cref="PreviewEngine.Shutdown"/>
+    /// waits for it on a bounded background thread and asks for the hard exit only when that wait
+    /// times out. Dispose is idempotent so a watchdog and a finally block can both call it.
     /// </summary>
     public void Dispose()
     {

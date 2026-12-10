@@ -25,7 +25,7 @@ no code-signing certificate. Nothing on this page is a claim that a production i
 | `Processing.NDI.Lib.Licenses.txt` | The NDI licence text, next to the DLL. The pack fails without it. |
 | `NOTICE` | The project's third-party credits, including NDI. |
 | `templates/config.example.json` | The commented config example. |
-| `templates/calibration/cameras.json` | The all-null calibration template. |
+| `templates/calibration/cameras.json` | The all-null calibration template, generated from `calibration/cameras.json` with every measured field reset. A calibrated repository still packs. |
 | `version.txt` | The SemVer version, one line. |
 | `manifest.json` | App name, publisher, version, NDI file version, and `sha256` for every other file. |
 
@@ -48,9 +48,14 @@ The pack checks before it publishes, and stops if any of these is wrong:
 - the NDI DLL is missing anywhere it looks (`-NdiSource`, then `vendor\ndi\`, then
   `C:\Program Files\NDI\NDI 6 Tools\Runtime`); when `-NdiSource` is given it is the only source used;
 - `Processing.NDI.Lib.Licenses.txt` is missing from the same folder;
-- `calibration/cameras.json` is no longer the all-null template (`measuredAt` is set);
-- `NOTICE`, the config example or the calibration template is missing;
+- `NOTICE`, the config example or `calibration/cameras.json` is missing;
+- the calibration template cannot be generated (the source is not the shared shape);
 - the finished folder has anything under `prototypes\`, `tools\` or `spike\`.
+
+The calibration template is **generated**, not copied: the pack keeps each camera's identity and
+vendor reference defaults, nulls every measured block, and writes `measuredAt: null`. So packing a
+calibrated checkout does not ship a booth calibration, and `install.ps1` still never overwrites an
+existing one.
 
 `vendor\ndi\` is git-ignored. See [`vendor/ndi/README.md`](../../vendor/ndi/README.md).
 
@@ -86,8 +91,9 @@ Autostart starts the app exactly as a person would: whatever `config.json` says,
 ## Kiosk
 
 Kiosk mode is requested by the config key `ui.kiosk` (already in the schema; see
-[`docs/config/schema.md`](../config/schema.md)) or by the `--kiosk` command-line flag. Either one
-starts the window full screen with no window chrome, on the monitor the window opens on, and logs:
+[`docs/config/schema.md`](../config/schema.md)) or by the `--kiosk` command-line flag. `--monitor <n>`
+(1-based) chooses the operator monitor on a multi-screen booth; an invalid number is a logged error
+and a nonzero exit. The window starts full screen with no window chrome and logs:
 
 ```
 kiosk.enabled: Kiosk mode: full screen with no window chrome exit-gesture="Ctrl+Shift+Q"
@@ -100,10 +106,9 @@ Kiosk changes presentation only. It does not disable the actuation guard or any 
 they run on the same shutdown path either way. The screen keeps reading the switcher and the camera
 links while kiosk is on; the exit key closes the window through the normal shutdown path.
 
-Two honest limitations: if `config.json` fails to load, the config's `ui.kiosk` cannot be read, so
-the error window appears normal unless `--kiosk` was passed; and there is no setting yet for *which*
-monitor is the operator monitor, so a multi-monitor booth needs the window to open on the right
-screen (a later ticket).
+One honest limitation: if `config.json` fails to load, the config's `ui.kiosk` cannot be read, so
+the error window appears normal unless `--kiosk` was passed. The monitor is chosen with
+`--monitor <n>`; it is not a config key, and it has not been exercised on the booth PC's displays.
 
 ## Network ports
 
@@ -145,7 +150,8 @@ The window's first line is `ShoresVid <version>`. On disk, `version.txt` and
   temporary folder, and `%ProgramData%\ShoresVid` was not created.
 - **The ports table is documentation, not measurement.** No ATEM, camera or NDI traffic has been
   sent by this build.
-- **Kiosk monitor placement** is the monitor the window opens on; there is no monitor setting.
+- **Kiosk monitor placement** uses `--monitor <n>`; it has not been run against the booth PC's
+  displays, and an invalid number exits nonzero.
 - **No silent auto-update**, by design. See [`updates.md`](updates.md).
 - **No Start Menu shortcut and no installer `.exe`.** "Installer" here is `install.ps1`; this is not
   an MSI or an Inno Setup package.

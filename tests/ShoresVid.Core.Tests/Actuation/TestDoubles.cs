@@ -59,7 +59,7 @@ internal static class SwitcherSnapshots
         SwitcherPhase.Unknown,
         Live: null,
         Next: null,
-        OnAirInputs: [],
+        LiveInputs: [],
         LastKnown: null,
         UpdatedAt: null,
         Age: null);

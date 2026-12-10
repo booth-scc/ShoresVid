@@ -12,6 +12,6 @@ public sealed record CameraStatus(
     CameraConnectionState? State,
     CameraPosition? LastPosition)
 {
-    /// <summary>False for the Maki and for any id that is not a configured PTZ Camera.</summary>
+    /// <summary>False for the Maki and for any id that is not a configured Camera.</summary>
     public bool HasControlLink => State is not null;
 }

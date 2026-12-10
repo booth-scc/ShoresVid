@@ -104,6 +104,27 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Ends a hold before any move was sent, without asking the camera to stop. Used when the guard
+    /// refuses or asks for confirmation on the press: nothing moved, so there is nothing to stop,
+    /// and no lease should be left to lapse later.
+    /// </summary>
+    public void AbandonHold(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
+
+        lock (_gate)
+        {
+            if (!_holds.TryGetValue(cameraId, out var hold) || !hold.Active)
+            {
+                return;
+            }
+
+            hold.Active = false;
+            hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
     /// <summary>Stops a held move now. Releasing a move that is already stopped sends nothing.</summary>
     public async Task<SafetyStopOutcome> ReleaseAsync(
         string cameraId,
@@ -286,12 +307,12 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
                 continue;
             }
 
-            var wasOnAir = previous.Live == input || previous.OnAirInputs.Contains(input);
-            var isOnAir = snapshot.Live == input || snapshot.OnAirInputs.Contains(input);
+            var wasLive = previous.Live == input || previous.LiveInputs.Contains(input);
+            var isLive = snapshot.Live == input || snapshot.LiveInputs.Contains(input);
 
             // ADR 0004: a Follow that was started deliberately carries on when its Camera goes
             // Live. It is the operator's manual move that must stop, not the Follow's steering.
-            if (!wasOnAir && isOnAir && !_commands.IsFollowing(cameraId))
+            if (!wasLive && isLive && !_commands.IsFollowing(cameraId))
             {
                 StopHeldInBackground(cameraId, SafetyStopCause.WentLive);
             }

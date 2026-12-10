@@ -6,7 +6,7 @@ namespace ShoresVid.Core.Cameras.Visca;
 /// <c>00 03 0E 08</c>. Whether a position space is signed or unsigned is unverified
 /// (research §1.2, §10.4), so the transport never interprets a count; it carries the raw value.
 /// </summary>
-public static class ViscaCommands
+internal static class ViscaCommands
 {
     public const byte Terminator = 0xFF;
     public const byte PanSpeedMin = 1;

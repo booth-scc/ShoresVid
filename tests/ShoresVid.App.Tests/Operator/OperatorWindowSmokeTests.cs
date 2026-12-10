@@ -29,7 +29,7 @@ public class OperatorWindowSmokeTests
             ],
             noConfig: true);
 
-        var errorWindow = new MainWindow(failed, kiosk: false, log: null);
+        var errorWindow = new MainWindow(failed, kiosk: false, monitor: null, log: null);
         errorWindow.Show();
         Dispatcher.UIThread.RunJobs();
 
@@ -44,7 +44,7 @@ public class OperatorWindowSmokeTests
             TestConfig.OnlineCommands(),
             ScreenFactory.HealthyPreviews());
 
-        var window = new MainWindow(screen, kiosk: false, log: null);
+        var window = new MainWindow(screen, kiosk: false, monitor: null, log: null);
         window.Show();
         Dispatcher.UIThread.RunJobs();
 

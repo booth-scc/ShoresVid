@@ -106,6 +106,45 @@ public class PreviewEngineTests
     }
 
     [Fact]
+    public void A_teardown_that_returns_inside_the_wait_needs_no_hard_exit()
+    {
+        using var directory = new TempDirectory();
+        var log = new RecordingLog();
+        using var engine = OpenWithoutRuntime(directory, log);
+        engine.TeardownProbe = () => { };
+
+        var report = engine.Shutdown(TimeSpan.FromSeconds(1));
+
+        Assert.True(report.Graceful);
+        Assert.False(report.TimedOut);
+        Assert.False(report.HardExitRequired);
+        Assert.DoesNotContain(
+            log.Events,
+            entry => entry.EventName == "ndi.shutdown.hard-exit-required");
+    }
+
+    [Fact]
+    public void A_teardown_that_times_out_requests_the_documented_hard_exit()
+    {
+        using var directory = new TempDirectory();
+        var log = new RecordingLog();
+        using var engine = OpenWithoutRuntime(directory, log);
+        using var gate = new ManualResetEventSlim(false);
+        engine.TeardownProbe = () => gate.Wait(TimeSpan.FromSeconds(5));
+
+        var report = engine.Shutdown(TimeSpan.FromMilliseconds(50));
+
+        Assert.False(report.Graceful);
+        Assert.True(report.TimedOut);
+        Assert.True(report.HardExitRequired);
+        Assert.Contains(
+            log.Events,
+            entry => entry.EventName == "ndi.shutdown.hard-exit-required");
+
+        gate.Set();
+    }
+
+    [Fact]
     public void Hard_exit_is_logged_and_delegated_to_the_process_seam()
     {
         using var directory = new TempDirectory();

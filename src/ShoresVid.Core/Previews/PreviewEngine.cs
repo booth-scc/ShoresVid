@@ -5,10 +5,11 @@ using ShoresVid.Core.Logging;
 namespace ShoresVid.Core.Previews;
 
 /// <summary>
-/// What happened while closing the preview module. <see cref="HardExitRequired"/> is true whenever
-/// the NDI runtime was opened: the runtime is known to leave the process unable to exit after its
-/// own teardown (research §1), so the app must log the report and then call
-/// <see cref="PreviewEngine.HardExit"/> rather than rely on returning from Main.
+/// What happened while closing the preview module. <see cref="HardExitRequired"/> is true only when
+/// the bounded teardown wait timed out: the runtime can leave the process unable to exit after a
+/// hanging <c>NDIlib_destroy</c> (research §1), so the app logs the report and then calls
+/// <see cref="PreviewEngine.HardExit"/> rather than rely on returning from Main. A teardown that
+/// returns inside the wait needs no hard exit, and the app finishes its normal shutdown.
 /// </summary>
 public sealed record ShutdownReport(
     bool RuntimeWasOpened,
@@ -38,6 +39,12 @@ public sealed class PreviewEngine : IDisposable
     private volatile NdiRuntime? _runtime;
     private ShutdownReport? _report;
     private bool _disposed;
+
+    /// <summary>
+    /// Test seam for the documented hang. Runs first on the teardown thread; the real path leaves
+    /// it null. It lets a test hold teardown past the wait without a native runtime.
+    /// </summary>
+    internal Action? TeardownProbe { get; set; }
 
     private PreviewEngine(IReadOnlyList<CameraConfig> cameras, int bandwidth, IAppLog log)
     {
@@ -197,8 +204,9 @@ public sealed class PreviewEngine : IDisposable
 
     /// <summary>
     /// Stop every receiver, destroy discovery and the runtime, then report what happened. Runs the
-    /// native teardown on its own background thread so a hang cannot stop the caller from getting a
-    /// report; the app calls <see cref="HardExit"/> after logging it.
+    /// native teardown on its own background thread and waits only for the bounded timeout; a
+    /// teardown that returns needs no hard exit, and one that does not is reported so the app can
+    /// log it and call <see cref="HardExit"/>.
     /// </summary>
     public ShutdownReport Shutdown(TimeSpan? timeout = null)
     {
@@ -232,6 +240,8 @@ public sealed class PreviewEngine : IDisposable
             {
                 try
                 {
+                    TeardownProbe?.Invoke();
+
                     foreach (var source in sources)
                     {
                         source.Dispose();
@@ -283,7 +293,7 @@ public sealed class PreviewEngine : IDisposable
 
             var graceful = joined && error is null;
             var timedOut = !joined;
-            var hardExitRequired = runtimeWasOpened;
+            var hardExitRequired = timedOut;
             var report = new ShutdownReport(
                 runtimeWasOpened,
                 graceful,

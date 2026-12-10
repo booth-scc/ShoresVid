@@ -1,5 +1,6 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Logging;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.Core.Actuation;
@@ -27,9 +28,10 @@ internal sealed class ActuationGuard
         "the switcher state is unknown, so no camera move is allowed. Check the switcher connection.";
 
     private readonly IReadOnlyDictionary<string, CameraConfig> _cameras;
-    private readonly IReadOnlyDictionary<string, ShotConfig> _shots;
+    private volatile IReadOnlyDictionary<string, ShotConfig> _shots;
     private readonly IReadOnlyDictionary<string, ICameraTransport> _transports;
     private readonly TimeProvider _time;
+    private readonly IAppLog _log;
     private readonly TimeSpan _confirmationLifetime;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, string?> _following = new(StringComparer.Ordinal);
@@ -40,12 +42,14 @@ internal sealed class ActuationGuard
         IReadOnlyList<ShotConfig> shots,
         IReadOnlyDictionary<string, ICameraTransport> transports,
         TimeProvider time,
-        TimeSpan confirmationLifetime)
+        TimeSpan confirmationLifetime,
+        IAppLog log)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(shots);
         ArgumentNullException.ThrowIfNull(transports);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(log);
 
         if (confirmationLifetime <= TimeSpan.Zero)
         {
@@ -58,6 +62,7 @@ internal sealed class ActuationGuard
         _shots = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
         _transports = transports;
         _time = time;
+        _log = log;
         _confirmationLifetime = confirmationLifetime;
     }
 
@@ -65,6 +70,21 @@ internal sealed class ActuationGuard
 
     public ShotConfig? Shot(string shotId) =>
         _shots.TryGetValue(shotId, out var shot) ? shot : null;
+
+    /// <summary>
+    /// Replaces the shot list after a save. It changes only what recall may name; every policy check
+    /// still runs on the next command. A caller cannot use it to move a camera.
+    /// </summary>
+    public void ReplaceShots(IReadOnlyList<ShotConfig> shots)
+    {
+        ArgumentNullException.ThrowIfNull(shots);
+
+        var next = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
+        lock (_gate)
+        {
+            _shots = next;
+        }
+    }
 
     /// <summary>Decides an operator command. <paramref name="liveAlreadyConfirmed"/> is true only when this call is the acceptance of a confirmation issued for a Live camera.</summary>
     public GuardDecision Evaluate(
@@ -251,6 +271,15 @@ internal sealed class ActuationGuard
         }
     }
 
+    /// <summary>The nearest saved Shot a following Camera now holds, or null when it holds none.</summary>
+    public string? FollowShot(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _following.TryGetValue(cameraId, out var shotId) ? shotId : null;
+        }
+    }
+
     public void BindFollow(string cameraId)
     {
         lock (_gate)
@@ -323,6 +352,15 @@ internal sealed class ActuationGuard
             foreach (var cameraId in leftBehind)
             {
                 _following.Remove(cameraId);
+                var name = _cameras.TryGetValue(cameraId, out var camera) ? camera.Name : cameraId;
+                _log.Information(
+                    "actuation.follow.stopped",
+                    $"{name} stopped following: it is no longer on Next or Live.",
+                    ("camera", cameraId),
+                    ("command", "follow"),
+                    ("switcher-phase", snapshot.Phase.ToString()),
+                    ("reason", "it is no longer on Next or Live after a Cut or staging change"),
+                    ("outcome", "Stopped"));
             }
         }
     }
@@ -425,8 +463,8 @@ internal sealed class ActuationGuard
         switch (command)
         {
             case PanTiltNudge nudge:
-                if (!InRange(position.PanCounts + (long)nudge.PanCounts) ||
-                    !InRange(position.TiltCounts + (long)nudge.TiltCounts))
+                if (!CameraRanges.InRange(position.PanCounts + (long)nudge.PanCounts) ||
+                    !CameraRanges.InRange(position.TiltCounts + (long)nudge.TiltCounts))
                 {
                     refusal =
                         "the nudge would move outside the position range the camera reports. Nothing was sent.";
@@ -436,8 +474,8 @@ internal sealed class ActuationGuard
                 break;
 
             case FollowSteer steer:
-                if (!InRange(position.PanCounts + (long)steer.PanCounts) ||
-                    !InRange(position.TiltCounts + (long)steer.TiltCounts))
+                if (!CameraRanges.InRange(position.PanCounts + (long)steer.PanCounts) ||
+                    !CameraRanges.InRange(position.TiltCounts + (long)steer.TiltCounts))
                 {
                     refusal =
                         "the steering would move outside the position range the camera reports. Nothing was sent.";
@@ -447,7 +485,7 @@ internal sealed class ActuationGuard
                 break;
 
             case ZoomStep zoom:
-                if (!InRange(position.ZoomCounts + (long)zoom.ZoomCounts))
+                if (!CameraRanges.InRange(position.ZoomCounts + (long)zoom.ZoomCounts))
                 {
                     refusal =
                         "the zoom step would move outside the position range the camera reports. Nothing was sent.";
@@ -461,11 +499,9 @@ internal sealed class ActuationGuard
         return true;
     }
 
-    private static bool InRange(long value) => value is >= 0 and <= ushort.MaxValue;
-
     private static bool IsOnLive(SwitcherSnapshot snapshot, int input) =>
         snapshot.Live == input ||
-        (snapshot.Phase == SwitcherPhase.InTransition && snapshot.OnAirInputs.Contains(input));
+        (snapshot.Phase == SwitcherPhase.InTransition && snapshot.LiveInputs.Contains(input));
 
     private static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
         IsOnLive(snapshot, input) || snapshot.Next == input;

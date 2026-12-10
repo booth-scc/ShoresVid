@@ -61,7 +61,7 @@ internal static class SwitcherSnapshots
         SwitcherPhase.Unknown,
         Live: null,
         Next: null,
-        OnAirInputs: [],
+        LiveInputs: [],
         LastKnown: null,
         UpdatedAt: null,
         Age: null);
@@ -71,7 +71,7 @@ internal static class SwitcherSnapshots
         SwitcherPhase.Unknown,
         Live: null,
         Next: null,
-        OnAirInputs: [],
+        LiveInputs: [],
         LastKnown: null,
         UpdatedAt: null,
         Age: null);
@@ -81,7 +81,7 @@ internal static class SwitcherSnapshots
         SwitcherPhase.Unknown,
         Live: null,
         Next: null,
-        OnAirInputs: [],
+        LiveInputs: [],
         LastKnown: null,
         UpdatedAt: null,
         Age: null);
@@ -138,6 +138,10 @@ internal sealed class FakeCameraCommands : ICameraCommands
         Statuses.TryGetValue(cameraId, out var status)
             ? status
             : new CameraStatus(cameraId, null, null);
+
+    public List<IReadOnlyList<ShotConfig>> ReloadedShots { get; } = [];
+
+    public void ReloadShots(IReadOnlyList<ShotConfig> shots) => ReloadedShots.Add(shots);
 
     private CommandOutcome Outcome(string cameraId, CameraCommand command)
     {
@@ -209,9 +213,65 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by) => Now += by;
 }
 
+internal sealed class FakeShotWriter : IShotWriter
+{
+    public List<string> Calls { get; } = [];
+
+    public ShotSaveResult? Result { get; set; }
+
+    public ShotSaveResult Save(
+        string configPath,
+        string cameraId,
+        string name,
+        CameraPosition? position)
+    {
+        Calls.Add(
+            $"{configPath}|{cameraId}|{name}|" +
+            (position is { } value ? $"{value.PanCounts},{value.TiltCounts},{value.ZoomCounts}" : "null"));
+
+        return Result ?? new ShotSaveResult(
+            ShotSaveStatus.Saved,
+            $"Saved “{name}” on {cameraId}.",
+            new ShotConfig($"{cameraId}-new", cameraId, name, 1, 2, 3),
+            []);
+    }
+}
+
 internal sealed class FakeSafetyStops : ISafetyStops
 {
     public event EventHandler<SafetyStopOutcome>? Stopped;
+
+    public List<string> Begins { get; } = [];
+
+    public List<string> Renews { get; } = [];
+
+    public List<string> Abandons { get; } = [];
+
+    public List<string> Releases { get; } = [];
+
+    public bool RenewResult { get; set; } = true;
+
+    public void BeginHold(string cameraId) => Begins.Add(cameraId);
+
+    public bool Renew(string cameraId)
+    {
+        Renews.Add(cameraId);
+        return RenewResult;
+    }
+
+    public void AbandonHold(string cameraId) => Abandons.Add(cameraId);
+
+    public Task<SafetyStopOutcome> ReleaseAsync(
+        string cameraId,
+        CancellationToken cancellationToken = default)
+    {
+        Releases.Add(cameraId);
+        return Task.FromResult(new SafetyStopOutcome(
+            cameraId,
+            SafetyStopCause.Released,
+            SafetyStopDelivery.Delivered,
+            "the fake camera acknowledged the stop"));
+    }
 
     public void Raise(
         SafetyStopCause cause,
@@ -236,7 +296,8 @@ internal static class ScreenFactory
         ShoresVidConfig? config = null,
         IReadOnlyList<ConfigError>? errors = null,
         bool noConfig = false,
-        ISafetyStops? safetyStops = null)
+        ISafetyStops? safetyStops = null,
+        IShotWriter? shotWriter = null)
     {
         return new OperatorScreenViewModel(
             ConfigPath,
@@ -247,7 +308,8 @@ internal static class ScreenFactory
             previews ?? [],
             previewsUnavailable,
             clock ?? new FakeClock(),
-            safetyStops: safetyStops);
+            safetyStops: safetyStops,
+            shotWriter: shotWriter);
     }
 
     public static FakeClock HealthyClock() => new();

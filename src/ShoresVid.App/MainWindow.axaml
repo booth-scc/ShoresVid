@@ -227,7 +227,7 @@
                 <TextBlock Text="{Binding Next.Picture.DetailText}" FontSize="11"
                            Foreground="#7FA8CC" TextWrapping="Wrap" TextAlignment="Center"
                            HorizontalAlignment="Center" />
-                <TextBlock Text="Staged on Next. The congregation does not see this yet."
+                <TextBlock Text="The switcher has this source on Next. The congregation does not see it yet."
                            FontSize="11" Foreground="#607D8B" TextAlignment="Center" />
               </StackPanel>
               <Border IsVisible="{Binding Next.ShowTransitionNote}" VerticalAlignment="Bottom"
@@ -335,33 +335,51 @@
             <Grid ColumnDefinitions="124,124,124" RowDefinitions="54,54,54"
                   ColumnSpacing="8" RowSpacing="8" VerticalAlignment="Top">
               <Button Grid.Row="0" Grid.Column="1" Classes="pad"
-                      Content="{Binding Controls.TiltUpLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltUpClick" />
+                      Content="{Binding Controls.TiltPositiveLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnTiltPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Button Grid.Row="1" Grid.Column="0" Classes="pad"
-                      Content="{Binding Controls.PanLeftLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanLeftClick" />
+                      Content="{Binding Controls.PanNegativeLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnPanNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Border Grid.Row="1" Grid.Column="1" Background="#0A0E13"
                       BorderBrush="#223041" BorderThickness="1" CornerRadius="6">
                 <TextBlock Text="PAN / TILT" FontSize="10" Foreground="#8A94A3"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <Button Grid.Row="1" Grid.Column="2" Classes="pad"
-                      Content="{Binding Controls.PanRightLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnPanRightClick" />
+                      Content="{Binding Controls.PanPositiveLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnPanPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <Button Grid.Row="2" Grid.Column="1" Classes="pad"
-                      Content="{Binding Controls.TiltDownLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnTiltDownClick" />
+                      Content="{Binding Controls.TiltNegativeLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnTiltNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
             </Grid>
 
             <StackPanel Grid.Column="1" Spacing="8">
               <TextBlock Text="{Binding Controls.PositionText}" FontSize="13" FontWeight="Bold"
                          Foreground="#C8D0D8" TextWrapping="Wrap" />
-              <Button Content="{Binding Controls.ZoomOutLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomOutClick" />
-              <Button Content="{Binding Controls.ZoomInLabel}"
-                      IsEnabled="{Binding Controls.IsEnabled}" Click="OnZoomInClick" />
+              <Button Content="{Binding Controls.ZoomNegativeLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnZoomNegativePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
+              <Button Content="{Binding Controls.ZoomPositiveLabel}"
+                      IsEnabled="{Binding Controls.IsEnabled}"
+                      PointerPressed="OnZoomPositivePressed"
+                      PointerReleased="OnHoldReleased"
+                      PointerCaptureLost="OnHoldCaptureLost" />
               <TextBlock FontSize="10" Foreground="#6F7B89" TextWrapping="Wrap"
-                         Text="Raw transport counts. Sign and direction are unverified, so the buttons name counts, not left or right." />
+                         Text="Raw transport counts. Sign and direction are unverified, so the buttons name counts, not a direction." />
             </StackPanel>
 
             <StackPanel Grid.Column="2" Spacing="6">
@@ -384,6 +402,14 @@
               <TextBlock Text="No saved shots for this camera."
                          IsVisible="{Binding !Controls.HasShots}" FontSize="11"
                          Foreground="#6F7B89" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox Width="240" PlaceholderText="Shot name"
+                         Text="{Binding Controls.NewShotName, Mode=TwoWay}"
+                         IsEnabled="{Binding Controls.IsEnabled}" />
+                <Button Content="Save shot"
+                        IsEnabled="{Binding Controls.IsEnabled}"
+                        Click="OnSaveShotClick" />
+              </StackPanel>
             </StackPanel>
           </Grid>
 

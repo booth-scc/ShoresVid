@@ -22,6 +22,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
     private bool _hasTarget;
     private string _fixedSourceText = "";
     private string _positionText = "position not reported";
+    private string _newShotName = "";
     private IReadOnlyList<ShotViewModel> _shots = [];
 
     public string Heading
@@ -97,6 +98,12 @@ public sealed class ControlsPanelViewModel : ObservableObject
         private set => Set(ref _positionText, value);
     }
 
+    public string NewShotName
+    {
+        get => _newShotName;
+        set => Set(ref _newShotName, value);
+    }
+
     public IReadOnlyList<ShotViewModel> Shots
     {
         get => _shots;
@@ -111,12 +118,14 @@ public sealed class ControlsPanelViewModel : ObservableObject
 
     public bool HasShots => Shots.Count > 0;
 
-    public string PanLeftLabel => $"pan −{PanStepCounts}";
-    public string PanRightLabel => $"pan +{PanStepCounts}";
-    public string TiltUpLabel => $"tilt +{TiltStepCounts}";
-    public string TiltDownLabel => $"tilt −{TiltStepCounts}";
-    public string ZoomInLabel => $"zoom +{ZoomStepCounts} counts";
-    public string ZoomOutLabel => $"zoom −{ZoomStepCounts} counts";
+    // The axis signs are unverified, so every visible name is the raw signed count. No label may
+    // say left, right, up, down, in or out: that would be an invented hardware fact.
+    public string PanNegativeLabel => $"pan −{PanStepCounts} counts";
+    public string PanPositiveLabel => $"pan +{PanStepCounts} counts";
+    public string TiltPositiveLabel => $"tilt +{TiltStepCounts} counts";
+    public string TiltNegativeLabel => $"tilt −{TiltStepCounts} counts";
+    public string ZoomPositiveLabel => $"zoom +{ZoomStepCounts} counts";
+    public string ZoomNegativeLabel => $"zoom −{ZoomStepCounts} counts";
 
     internal void Apply(
         string heading,

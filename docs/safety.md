@@ -64,10 +64,11 @@ the camera answered, not that a motor has finished decelerating. A camera moved 
 controller (Companion, the BirdDog web UI, another VISCA client) is invisible here. No camera was
 moved for this ticket; all of it is exercised against fake transports and a manual clock.
 
-The screen's pad and zoom buttons are single commands, not held moves. The safety supervisor still
-reports `Offline` and the `Quit` stop at shutdown, and the screen shows those causes in its notice
-line. `NextChanged`, `WentLive`, `LeaseLost` and `Released` need a control that holds a move; they
-are tested in Core and will appear on this screen when that control exists.
+The screen's pad and zoom buttons are **press-and-hold** controls, so every cause above has a product
+path. Pointer-down calls `BeginHold`, the screen repeats an absolute nudge every 200 ms and renews
+the lease at 10 Hz, and pointer-up or a lost capture calls `ReleaseAsync`. `NextChanged`, `WentLive`,
+`LeaseLost`, `Released` and `Offline` therefore all reach the screen's notice line. The 200 ms repeat
+interval is uncalibrated: no camera was moved, and it is a placeholder for the first rehearsal.
 
 ## What is not here
 

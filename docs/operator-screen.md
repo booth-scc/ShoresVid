@@ -26,7 +26,7 @@ its findings may change the layout and the confirmation model.
   model, a mount label, its switcher input, a Preview (or a labelled placeholder), `LIVE`/`NEXT`
   badges and the camera link state. The tile the controls are bound to carries
   `THESE CONTROLS MOVE THIS CAMERA`; a fixed source carries
-  `THIS SOURCE IS SELECTED — FIXED PICTURE` instead, so the Maki is never labelled as movable.
+  `NO CONTROLS — FIXED PICTURE` instead, so the Maki is never labelled as movable or as selected.
 - **Controls panel** — the heading names the Camera the controls move (`· NEXT`, `· LIVE`, or
   `· LIVE — both sides of a transition`), with pan/tilt, zoom and the Shot grid from config.
 - **Follow space, reserved** — a panel that says Follow is not in this build. There is no Follow
@@ -49,13 +49,28 @@ reference. A Live command is not special-cased in the screen: the guard returns
 `NeedsConfirmation` and the dialog is rendered from the guard's own `ConfirmationRequest` text.
 
 Nudges and zooms are **raw transport counts** — pan ±120, tilt ±80, zoom ±80 — not degrees and not
-directions. The research leaves pan sign, tilt inversion and zoom direction unverified, so the
-buttons say `pan +120`, never *right*, and the confirmation follows the guard's wording. The step
-sizes are provisional; nothing here is calibrated.
+directions. The research leaves pan sign, tilt inversion and zoom direction unverified, so every
+visible label and log says `pan −120 counts`, `pan +120 counts`, `tilt +80 counts`,
+`tilt −80 counts`, `zoom +80 counts` or `zoom −80 counts`, never *left*, *right*, *up*, *down*,
+*in* or *out*. The handlers and identifiers use the same signs (`PanNegative`, `PanPositive`,
+`TiltPositive`, `TiltNegative`, `ZoomPositive`, `ZoomNegative`). The confirmation follows the
+guard's wording. The step sizes are provisional; nothing here is calibrated. Arrow glyphs, if the
+layout ever draws them, are decoration: the docs say the spatial direction is unverified, so the
+words must not claim one.
 
 Shots come from `shots[]` in config, filtered to the Camera on Next. A Shot with a null count is
 shown as `Name — not saved yet` and cannot be pressed. The Maki has no shots because the type is
 `fixed` and the screen filters by camera id.
+
+**Saving a Shot.** The Shot grid has a name field and a `Save shot` button for the Camera on Next.
+It writes the reported pan/tilt/zoom into the config's `shots[]` through
+[`ShotStore`](../src/ShoresVid.Core/Configuration/ShotStore.cs): a temp file in the same folder,
+then a replace, so a failed write leaves the old config untouched and preserves every other field
+(including unknown keys). It refuses a blank or duplicate name, a fixed source, and a camera with
+no current reported position. It sends **no camera command** — the Actuation guard is not involved.
+The grid and the guard's shot list update in place, so the new Shot can be recalled without a
+restart. A Shot is saved from the camera's *current* position, so it is only meaningful after the
+camera has answered its position inquiry.
 
 ## What this ticket changed from the prototype
 
@@ -71,8 +86,10 @@ its amber takeover marker; the controls simply follow Next.
 asks on every pan, tilt, zoom, Shot recall and Follow start on a Live camera, which is the stricter
 reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the exact
 command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
-screen can promise *nothing moved*. During a transition, both on-air sources are treated as Live,
-so a command on either raises the confirmation.
+screen can promise *nothing moved*. During a transition, both Live sources are treated as Live,
+so a command on either raises the confirmation. While a confirmation is open, pressing any control
+(including a hold or `Save shot`) does not act and says *Finish or cancel the Live confirmation
+first.*; it never silently does nothing.
 
 **Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
 Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
@@ -92,10 +109,20 @@ panel's notice line with the supervisor's cause, never a cause inferred from the
 > Cam-3 stopped: the camera went Live. The stop was not confirmed: no reply to stop.
 
 A stop whose delivery is `Skipped` (nothing was in flight) is not shown, because nothing changed; it
-is still in the safety log. The screen's pad and zoom buttons are single commands, not held moves, so
-the screen does not open a hold lease: `NextChanged`, `WentLive`, `LeaseLost` and `Released` are the
-Core supervisor's tested behaviour, waiting for a screen control that holds a move. `Offline` and the
-`Quit` stop at shutdown happen in this build, and both are visible here.
+is still in the safety log.
+
+The pad and zoom buttons are **press-and-hold**, and that is the product path for the held-move
+lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, repeats it every
+**200 ms** while held, and renews the lease every **100 ms** (10 Hz). The window's 50 ms timer pumps
+both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
+`WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`) ends the hold; the supervisor's stop is shown
+with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
+moved, so no stop is sent — and shows one dialog, never one per repeat.
+
+The 200 ms repeat interval is **uncalibrated**: no camera was moved, and 200 ms is a placeholder for
+the first rehearsal, not a measured safe rate. A held move is a **sequence of absolute nudges**, not
+a velocity command: each repeat re-reads the reported position and asks the guard again, so a
+refusal, a changed Next or a camera going offline ends the sequence rather than streaming motion.
 
 ## Rendering previews
 
@@ -126,15 +153,20 @@ dotnet run --project src\ShoresVid.App -- --config "$env:ProgramData\ShoresVid\c
 
 A valid config starts the ATEM reader, the guarded camera service and the NDI preview engine. A
 config error starts none of them: the screen opens on the config banner and refuses every command.
-`ui.kiosk` or `--kiosk` still opens full screen with no chrome, and `Ctrl+Shift+Q` still leaves it
-(see [`docs/distribution/README.md`](distribution/README.md#kiosk)).
+`ui.kiosk` or `--kiosk` still opens full screen with no chrome, and `Ctrl+Shift+Q` still leaves it.
+`--monitor <n>` (1-based) opens the window on that attached monitor, so a multi-screen booth can put
+the operator screen where the volunteer stands; a number that names no monitor is a logged error and
+a nonzero exit, never a quiet wrong-screen start (see
+[`docs/distribution/install.md`](distribution/install.md#kiosk-and-the-operator-monitor)).
 
 The window refreshes every 50 ms: it re-reads the switcher snapshot, each camera's link state, the
 preview sources, the pending confirmation's expiry and any safety-stop notices. Recovery is therefore
 visible without a refresh button. A background loop refreshes NDI discovery and restarts stopped
 receivers every five seconds. Shutdown unsubscribes the screen, disposes the safety supervisor (one
 `Quit` stop per Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service,
-shuts the preview engine down, and uses the documented NDI hard exit when the runtime was opened.
+shuts the preview engine down inside its bounded teardown wait, and uses the documented NDI hard
+exit only when that wait times out. A normal teardown returns through the app's own shutdown and log
+flush.
 
 ## What is tested offline
 
@@ -149,6 +181,14 @@ shuts the preview engine down, and uses the documented NDI hard exit when the ru
   the named command, expiry, Shot recall through the port, and a disabled panel never reaching it.
 - a safety stop reported with the supervisor's cause and delivery, an undelivered stop carrying the
   transport reason, and a skipped stop staying silent.
+- a held move: one immediate absolute nudge, a repeat on the 200 ms interval, a 10 Hz lease renewal,
+  release on pointer-up, and no repeat after `LeaseLost`, `NextChanged` or `WentLive`; a Live press
+  raising one confirmation and no repeat.
+- a Shot save using the reported position, the grid and the guard's shot list reloading in place, a
+  writer refusal shown rather than swallowed, and no save when the position is unavailable or the
+  panel is disabled.
+- a control pressed while a confirmation is open showing the "finish or cancel" notice.
+- every control label being a signed raw count and never a direction.
 - recovery clearing each banner when its port reports healthy, and a stale picture being removed.
 - the window building headlessly with an unavailable config and with four tiles.
 

@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using ShoresVid.App.Operator;
@@ -15,7 +18,7 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
-    public MainWindow(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
+    public MainWindow(OperatorScreenViewModel screen, bool kiosk, int? monitor, IAppLog? log)
         : this()
     {
         ArgumentNullException.ThrowIfNull(screen);
@@ -26,9 +29,18 @@ public partial class MainWindow : Window
         // camera links and preview frames. A timer is what makes recovery visible with no refresh
         // button. The preview receiver itself is pumped by the session on its own thread.
         _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _refresh.Tick += (_, _) => screen.Refresh();
+        _refresh.Tick += async (_, _) =>
+        {
+            await screen.PumpHoldAsync();
+            screen.Refresh();
+        };
         _refresh.Start();
         Closed += (_, _) => _refresh?.Stop();
+
+        if (kiosk || monitor is not null)
+        {
+            Opened += (_, _) => PlaceWindow(kiosk, monitor, log);
+        }
 
         if (!kiosk)
         {
@@ -39,7 +51,6 @@ public partial class MainWindow : Window
         // closing this way is the same shutdown path as the window's close button.
         KioskHint.IsVisible = true;
         WindowDecorations = Avalonia.Controls.WindowDecorations.None;
-        WindowState = Avalonia.Controls.WindowState.FullScreen;
 
         KeyDown += (_, eventArgs) =>
         {
@@ -59,51 +70,96 @@ public partial class MainWindow : Window
 
     private OperatorScreenViewModel? Screen => DataContext as OperatorScreenViewModel;
 
-    private async void OnTiltUpClick(object? sender, RoutedEventArgs e)
+    private void PlaceWindow(bool kiosk, int? monitor, IAppLog? log)
     {
-        if (Screen is { } screen)
+        if (monitor is { } requested)
         {
-            await screen.NudgeTiltUpAsync();
+            var screens = Screens.All;
+            if (!MonitorSelection.TryResolve(requested, screens.Count, out var index, out var error))
+            {
+                log?.Error(
+                    "kiosk.monitor.invalid",
+                    error,
+                    ("monitor", requested),
+                    ("monitors", screens.Count));
+                Close();
+
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                {
+                    desktop.Shutdown(2);
+                }
+
+                return;
+            }
+
+            var target = screens[index];
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = target.Bounds.Position;
+            log?.Information(
+                "kiosk.monitor",
+                "Opening on the requested monitor",
+                ("monitor", requested),
+                ("bounds", target.Bounds.ToString()));
+        }
+
+        if (kiosk)
+        {
+            WindowState = WindowState.FullScreen;
         }
     }
 
-    private async void OnTiltDownClick(object? sender, RoutedEventArgs e)
+    private void OnTiltPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginTiltPositiveHoldAsync());
+
+    private void OnTiltNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginTiltNegativeHoldAsync());
+
+    private void OnPanNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginPanNegativeHoldAsync());
+
+    private void OnPanPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginPanPositiveHoldAsync());
+
+    private void OnZoomPositivePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginZoomPositiveHoldAsync());
+
+    private void OnZoomNegativePressed(object? sender, PointerPressedEventArgs e) =>
+        BeginHold(sender, e, screen => screen.BeginZoomNegativeHoldAsync());
+
+    private void BeginHold(
+        object? sender,
+        PointerPressedEventArgs e,
+        Func<OperatorScreenViewModel, Task> begin)
     {
+        if (sender is not Control control ||
+            !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        // Capture so a pointer-up outside the button still releases the held move.
+        e.Pointer.Capture(control);
+
         if (Screen is { } screen)
         {
-            await screen.NudgeTiltDownAsync();
+            _ = begin(screen);
         }
     }
 
-    private async void OnPanLeftClick(object? sender, RoutedEventArgs e)
+    private async void OnHoldReleased(object? sender, PointerReleasedEventArgs e)
     {
+        e.Pointer.Capture(null);
         if (Screen is { } screen)
         {
-            await screen.NudgePanLeftAsync();
+            await screen.EndHoldAsync();
         }
     }
 
-    private async void OnPanRightClick(object? sender, RoutedEventArgs e)
+    private async void OnHoldCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         if (Screen is { } screen)
         {
-            await screen.NudgePanRightAsync();
-        }
-    }
-
-    private async void OnZoomInClick(object? sender, RoutedEventArgs e)
-    {
-        if (Screen is { } screen)
-        {
-            await screen.ZoomInAsync();
-        }
-    }
-
-    private async void OnZoomOutClick(object? sender, RoutedEventArgs e)
-    {
-        if (Screen is { } screen)
-        {
-            await screen.ZoomOutAsync();
+            await screen.EndHoldAsync();
         }
     }
 
@@ -113,6 +169,14 @@ public partial class MainWindow : Window
             sender is Button { DataContext: ShotViewModel shot })
         {
             await screen.RecallAsync(shot.Id);
+        }
+    }
+
+    private async void OnSaveShotClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.SaveShotAsync();
         }
     }
 

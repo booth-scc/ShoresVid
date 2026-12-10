@@ -4,7 +4,7 @@ namespace ShoresVid.Core.Tests.Actuation;
 
 /// <summary>
 /// The screen needs the camera link state without seeing a transport. These tests pin the one
-/// public status seam: what it reports for a PTZ Camera, for a fixed source, and after an offline.
+/// public status seam: what it reports for a Camera, for a fixed source, and after an offline.
 /// </summary>
 public class CameraStatusTests
 {

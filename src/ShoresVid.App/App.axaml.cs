@@ -10,16 +10,18 @@ public partial class App : Application
 {
     private readonly OperatorScreenViewModel? _screen;
     private readonly bool _kiosk;
+    private readonly int? _monitor;
     private readonly IAppLog? _log;
 
     public App()
     {
     }
 
-    public App(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
+    public App(OperatorScreenViewModel screen, bool kiosk, int? monitor, IAppLog? log)
     {
         _screen = screen;
         _kiosk = kiosk;
+        _monitor = monitor;
         _log = log;
     }
 
@@ -34,7 +36,7 @@ public partial class App : Application
         {
             desktop.MainWindow = _screen is null
                 ? new MainWindow()
-                : new MainWindow(_screen, _kiosk, _log);
+                : new MainWindow(_screen, _kiosk, _monitor, _log);
         }
 
         base.OnFrameworkInitializationCompleted();

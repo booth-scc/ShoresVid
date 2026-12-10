@@ -56,7 +56,7 @@ public class NdiRuntimeIntegrationTests
     }
 
     [NdiRuntimeFact]
-    public void After_a_real_runtime_session_shutdown_requires_the_documented_hard_exit()
+    public void A_real_runtime_session_that_tears_down_in_time_needs_no_hard_exit()
     {
         var log = new RecordingLog();
         var engine = PreviewEngine.Open([], new PreviewsConfig(0), log);
@@ -67,11 +67,11 @@ public class NdiRuntimeIntegrationTests
 
         Assert.True(report.Graceful, string.Join("; ", report.Steps));
         Assert.False(report.TimedOut);
-        Assert.True(report.HardExitRequired);
-        Assert.Contains(log.Events, entry => entry.EventName == "ndi.shutdown.hard-exit-required");
+        Assert.False(report.HardExitRequired);
+        Assert.DoesNotContain(
+            log.Events,
+            entry => entry.EventName == "ndi.shutdown.hard-exit-required");
 
-        // Deliberately not calling HardExit: it would kill the test host. The app's shutdown
-        // ticket wires HardExit after this report.
         engine.Dispose();
     }
 

@@ -21,7 +21,8 @@
     Per-user Startup folder used by -Autostart. Defaults to the current user's Startup folder.
 
 .PARAMETER Force
-    Remove -Root even when it has no manifest.json (that is, when install.ps1 did not install it).
+    Remove -Root even when it has no manifest.json, but only when install-state.json names that
+    exact root as an install this installer made. It refuses a folder it cannot prove it installed.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File build\uninstall.ps1 -WhatIf
@@ -184,9 +185,23 @@ if (-not (Test-Path -Path $Root -PathType Container)) {
         }
     }
 } elseif ($Force) {
-    if ($PSCmdlet.ShouldProcess($Root, 'Remove the folder even though it has no manifest (-Force)')) {
+    $stateRoot = [string](Get-StateValue -State $state -Name 'root' -Default '')
+    $stateNamesThisRoot = $stateRoot -and [string]::Equals(
+        [System.IO.Path]::GetFullPath($stateRoot),
+        $Root,
+        [System.StringComparison]::OrdinalIgnoreCase)
+
+    if (-not $stateNamesThisRoot) {
+        Fail (
+            "Refusing to remove '$Root' recursively: no install-state.json in '$DataRoot' names it as " +
+            "an install. -Force only removes a folder this installer recorded. Remove it by hand if " +
+            "that is truly what you mean."
+        )
+    }
+
+    if ($PSCmdlet.ShouldProcess($Root, 'Remove the recorded install folder even though it has no manifest (-Force)')) {
         Remove-Item -Path $Root -Recurse -Force
-        Write-Host "uninstall: removed $Root (-Force)"
+        Write-Host "uninstall: removed $Root (-Force, recorded by install-state.json)"
     }
 } else {
     Fail "No manifest.json in '$Root', so install.ps1 did not install it. Pass -Force to remove it anyway."

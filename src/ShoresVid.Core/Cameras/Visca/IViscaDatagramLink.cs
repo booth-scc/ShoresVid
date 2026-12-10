@@ -8,7 +8,7 @@ namespace ShoresVid.Core.Cameras.Visca;
 /// transport's pacing, correlation and offline logic can be tested without a camera, and so the
 /// real implementation can be swapped for a UDP loopback server.
 /// </summary>
-public interface IViscaDatagramLink : IDisposable
+internal interface IViscaDatagramLink : IDisposable
 {
     /// <summary>Resolves the camera and opens the socket. Called once; may throw, and does.</summary>
     Task OpenAsync(CancellationToken cancellationToken);
@@ -31,7 +31,7 @@ public interface IViscaDatagramLink : IDisposable
 /// Resolution and socket creation happen in <see cref="OpenAsync"/> so a missing camera is a
 /// state transition, never a constructor exception.
 /// </summary>
-public sealed class UdpViscaDatagramLink : IViscaDatagramLink
+internal sealed class UdpViscaDatagramLink : IViscaDatagramLink
 {
     public const int ViscaPort = 52381;
 

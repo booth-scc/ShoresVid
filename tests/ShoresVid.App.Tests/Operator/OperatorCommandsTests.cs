@@ -16,7 +16,7 @@ public class OperatorCommandsTests
         var commands = TestConfig.OnlineCommands();
         var screen = ScreenFactory.Create(Stable(1, 3), commands, ScreenFactory.HealthyPreviews());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
 
         Assert.Equal(["nudge cam-3 120 0"], commands.Calls);
         Assert.True(screen.HasNotice);
@@ -55,7 +55,7 @@ public class OperatorCommandsTests
 
         var screen = ScreenFactory.Create(switcher, commands, ScreenFactory.HealthyPreviews(), clock: clock);
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
 
         Assert.True(screen.HasPendingConfirmation);
         var pending = screen.PendingConfirmation!;
@@ -79,7 +79,7 @@ public class OperatorCommandsTests
             ScreenFactory.HealthyPreviews(),
             clock: new FakeClock());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
         var token = screen.PendingConfirmation!.Token;
 
         screen.Cancel();
@@ -104,7 +104,7 @@ public class OperatorCommandsTests
             ScreenFactory.HealthyPreviews(),
             clock: new FakeClock());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
         var pending = screen.PendingConfirmation!;
         await screen.ConfirmAsync();
 
@@ -134,7 +134,7 @@ public class OperatorCommandsTests
             ScreenFactory.HealthyPreviews(),
             clock: clock);
 
-        await screen.ZoomInAsync();
+        await screen.ZoomPositiveAsync();
         Assert.True(screen.HasPendingConfirmation);
 
         clock.Advance(TimeSpan.FromSeconds(6));
@@ -159,7 +159,7 @@ public class OperatorCommandsTests
             ScreenFactory.HealthyPreviews(),
             clock: new FakeClock());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
 
         Assert.True(screen.HasPendingConfirmation);
         Assert.Contains("both", screen.Controls.RoleText, StringComparison.OrdinalIgnoreCase);
@@ -176,8 +176,8 @@ public class OperatorCommandsTests
             new CameraPosition(400, 500, 600));
         var screen = ScreenFactory.Create(Stable(1, 3), commands, ScreenFactory.HealthyPreviews());
 
-        await screen.NudgePanRightAsync();
-        await screen.ZoomInAsync();
+        await screen.PanPositiveAsync();
+        await screen.ZoomPositiveAsync();
         await screen.RecallAsync("cam-3-waist");
 
         Assert.Empty(commands.Calls);
@@ -190,7 +190,7 @@ public class OperatorCommandsTests
         var commands = TestConfig.OnlineCommands();
         var screen = ScreenFactory.Create(Stable(1, 2), commands, ScreenFactory.HealthyPreviews());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
         await screen.RecallAsync("cam-3-waist");
 
         Assert.Empty(commands.Calls);
@@ -205,10 +205,32 @@ public class OperatorCommandsTests
         commands.Refusal = _ => "Refused: Cam-3 is not on Next. Nothing was sent.";
         var screen = ScreenFactory.Create(switcher, commands, ScreenFactory.HealthyPreviews());
 
-        await screen.NudgePanRightAsync();
+        await screen.PanPositiveAsync();
 
         Assert.Equal("Refused: Cam-3 is not on Next. Nothing was sent.", screen.NoticeText);
         Assert.Null(screen.PendingConfirmation);
+    }
+
+    [Fact]
+    public async Task Pressing_another_control_while_a_confirmation_is_open_says_so()
+    {
+        var commands = TestConfig.OnlineCommands();
+        commands.LiveCameras.Add(TestConfig.Cam3);
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            commands,
+            ScreenFactory.HealthyPreviews(),
+            clock: new FakeClock());
+
+        await screen.PanPositiveAsync();
+        Assert.True(screen.HasPendingConfirmation);
+        var calls = commands.Calls.Count;
+
+        await screen.ZoomPositiveAsync();
+
+        Assert.Equal(calls, commands.Calls.Count);
+        Assert.Equal(OperatorScreenViewModel.ConfirmationOpenNotice, screen.NoticeText);
+        Assert.True(screen.HasPendingConfirmation);
     }
 
     private static FakeSwitcher Stable(int live, int next)

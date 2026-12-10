@@ -5,10 +5,12 @@ using ShoresVid.Core.Logging;
 namespace ShoresVid.Core.Previews;
 
 /// <summary>
-/// One NDI receiver, one Camera. The receiver is created with <c>bandwidth=lowest</c> (from
-/// <c>previews.bandwidth</c>) and <c>colour=BGRX_BGRA</c>, so the preview is the 640x360 proxy the
-/// research measured. Frames are copied out of the native buffer before the capture call returns;
-/// nothing above this class ever sees an NDI pointer.
+/// One NDI receiver, one Camera. The receiver is created with the configured
+/// <c>previews.bandwidth</c> value (the example and the documented budget use <c>0</c>, the lowest
+/// proxy) and <c>colour=BGRX_BGRA</c>. At the lowest setting the preview is the 640x360 proxy the
+/// research measured; at higher settings it is whatever the sender provides. Frames are copied out
+/// of the native buffer before the capture call returns; nothing above this class ever sees an NDI
+/// pointer.
 /// </summary>
 internal sealed class NdiPreviewSource : IPreviewSource
 {

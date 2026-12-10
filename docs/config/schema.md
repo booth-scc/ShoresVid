@@ -17,7 +17,7 @@ adds. A `null` shot count means "not yet saved", never zero or "about right".
 | `switcher` | object | yes | The ATEM. See below. |
 | `cameras` | array | yes | At least one camera. Ids and switcher inputs must be unique. |
 | `calibrationFile` | string | yes | The per-camera calibration file. See "Path resolution". |
-| `shots` | array | yes | May be empty. Each entry names a saved framing of a PTZ camera. |
+| `shots` | array | yes | May be empty. Each entry names a saved framing of a Camera. |
 | `previews` | object | yes | NDI preview settings. |
 | `ui` | object | yes | Window settings. |
 | `logging` | object | yes | Log level. |
@@ -75,6 +75,11 @@ directory containing the config file, so `"calibration/cameras.json"` next to
 count is not a complete framing. No example shot carries numbers: none has been measured, and a
 fabricated count would be a false calibration claim.
 
+The operator screen can append a shot to this array with its `Save shot` control. It writes the
+Camera on Next's current reported counts, refuses a blank or duplicate name, and replaces the file
+atomically so every other field stays as it was. That is the only write the app makes to
+`config.json`; it is a config edit, not a camera command.
+
 ## `previews`
 
 | Key | Type | Meaning |
@@ -85,7 +90,7 @@ fabricated count would be a false calibration claim.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `kiosk` | boolean | Requested kiosk mode. The operator screen starts full screen with no window chrome; `Ctrl+Shift+Q` leaves it. |
+| `kiosk` | boolean | Kiosk mode is **enforced**: `true` starts the window full screen with no window chrome, and `Ctrl+Shift+Q` leaves it. `--kiosk` also requests it, and `--monitor <n>` (a CLI flag, not a key here) picks the attached monitor; an invalid monitor exits nonzero. |
 
 ## `logging`
 

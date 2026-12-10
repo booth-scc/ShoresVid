@@ -37,7 +37,7 @@ public sealed record SwitcherSnapshot(
     SwitcherPhase Phase,
     int? Live,
     int? Next,
-    IReadOnlyList<int> OnAirInputs,
+    IReadOnlyList<int> LiveInputs,
     SwitcherLastKnown? LastKnown,
     DateTimeOffset? UpdatedAt,
     TimeSpan? Age)

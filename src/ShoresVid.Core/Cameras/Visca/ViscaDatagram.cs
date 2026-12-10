@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace ShoresVid.Core.Cameras.Visca;
 
 /// <summary>The three VISCA-over-IP packet types the transport uses.</summary>
-public enum ViscaPacketType : byte
+internal enum ViscaPacketType : byte
 {
     Command = 0x00,
     Inquiry = 0x10,
@@ -14,7 +14,7 @@ public enum ViscaPacketType : byte
 /// The 8-byte VISCA-over-IP header: version <c>01</c>, packet type, big-endian payload length
 /// (excluding the header) and the 32-bit sequence number the camera echoes in every reply.
 /// </summary>
-public static class ViscaDatagram
+internal static class ViscaDatagram
 {
     public const int HeaderLength = 8;
     public const byte Version = 0x01;

@@ -81,6 +81,33 @@ public class OperatorScreenLayoutTests
     }
 
     [Fact]
+    public void Every_control_label_names_a_signed_raw_count_and_never_a_direction()
+    {
+        var switcher = new FakeSwitcher();
+        switcher.Stable(live: 1, next: 3);
+        var screen = Create(switcher);
+
+        var labels = new[]
+        {
+            screen.Controls.PanNegativeLabel,
+            screen.Controls.PanPositiveLabel,
+            screen.Controls.TiltPositiveLabel,
+            screen.Controls.TiltNegativeLabel,
+            screen.Controls.ZoomPositiveLabel,
+            screen.Controls.ZoomNegativeLabel,
+        };
+
+        Assert.All(labels, label => Assert.Contains(" counts", label));
+        Assert.DoesNotContain(labels, label =>
+            label.Contains("left", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains("right", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains("up", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains("down", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains(" in", StringComparison.OrdinalIgnoreCase) ||
+            label.Contains(" out", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void The_maki_is_a_fixed_source_with_no_controls_and_no_shots()
     {
         var switcher = new FakeSwitcher();
@@ -97,7 +124,8 @@ public class OperatorScreenLayoutTests
         Assert.True(maki.IsFixed);
         Assert.True(maki.IsControlled);
         Assert.DoesNotContain("MOVE THIS CAMERA", maki.ControlMarker);
-        Assert.Contains("FIXED", maki.ControlMarker);
+        Assert.Contains("NO CONTROLS", maki.ControlMarker);
+        Assert.Contains("FIXED PICTURE", maki.ControlMarker);
     }
 
     [Fact]
