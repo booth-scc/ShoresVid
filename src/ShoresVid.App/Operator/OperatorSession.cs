@@ -245,7 +245,7 @@ public sealed class OperatorSession : IAsyncDisposable
             SwitcherPhase.Unknown,
             Live: null,
             Next: null,
-            OnAirInputs: [],
+            LiveInputs: [],
             LastKnown: null,
             UpdatedAt: null,
             Age: null);

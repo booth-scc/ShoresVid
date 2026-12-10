@@ -58,7 +58,8 @@ public sealed class CameraCommandService : IAsyncDisposable
             shots,
             transports,
             timeProvider ?? TimeProvider.System,
-            confirmationLifetime ?? ActuationGuard.DefaultConfirmationLifetime);
+            confirmationLifetime ?? ActuationGuard.DefaultConfirmationLifetime,
+            log);
     }
 
     /// <summary>The transports and guard bindings the safety supervisor shares; never public.</summary>
@@ -67,6 +68,8 @@ public sealed class CameraCommandService : IAsyncDisposable
     internal CameraConfig Camera(string cameraId) => _guard.Camera(cameraId);
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
+
+    internal string? FollowShot(string cameraId) => _guard.FollowShot(cameraId);
 
     /// <summary>
     /// Tells the guard about a Shot that was just saved, so recall works without a restart. It
@@ -446,16 +449,15 @@ public sealed class CameraCommandService : IAsyncDisposable
             return false;
         }
 
-        var pan = position.PanCounts + (long)panCounts;
-        var tilt = position.TiltCounts + (long)tiltCounts;
-        if (pan is < 0 or > ushort.MaxValue || tilt is < 0 or > ushort.MaxValue)
+        if (!CameraRanges.TryAdd(position.PanCounts, panCounts, out var pan) ||
+            !CameraRanges.TryAdd(position.TiltCounts, tiltCounts, out var tilt))
         {
             return false;
         }
 
         results.Add(await transport.MoveToAsync(
-            (ushort)pan,
-            (ushort)tilt,
+            pan,
+            tilt,
             cancellationToken: cancellationToken).ConfigureAwait(false));
         return true;
     }
@@ -471,14 +473,13 @@ public sealed class CameraCommandService : IAsyncDisposable
             return false;
         }
 
-        var zoom = position.ZoomCounts + (long)zoomCounts;
-        if (zoom is < 0 or > ushort.MaxValue)
+        if (!CameraRanges.TryAdd(position.ZoomCounts, zoomCounts, out var zoom))
         {
             return false;
         }
 
         results.Add(await transport.ZoomToAsync(
-            (ushort)zoom,
+            zoom,
             cancellationToken).ConfigureAwait(false));
         return true;
     }

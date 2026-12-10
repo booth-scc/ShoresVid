@@ -12,11 +12,11 @@ public sealed class SwitcherStateMachine
     private readonly TimeProvider _timeProvider;
 
     private SwitcherConnection _connection = SwitcherConnection.Disconnected;
-    private int? _program;
-    private int? _preview;
+    private int? _live;
+    private int? _next;
     private bool _inTransition;
-    private bool _awaitingProgramAfterTransition;
-    private bool _awaitingPreviewAfterTransition;
+    private bool _awaitingLiveAfterTransition;
+    private bool _awaitingNextAfterTransition;
     private SwitcherLastKnown? _lastKnown;
     private DateTimeOffset? _lastContact;
     private DateTimeOffset? _updatedAt;
@@ -40,11 +40,11 @@ public sealed class SwitcherStateMachine
         lock (_gate)
         {
             _connection = SwitcherConnection.Connecting;
-            _program = null;
-            _preview = null;
+            _live = null;
+            _next = null;
             _inTransition = false;
-            _awaitingProgramAfterTransition = false;
-            _awaitingPreviewAfterTransition = false;
+            _awaitingLiveAfterTransition = false;
+            _awaitingNextAfterTransition = false;
             _lastKnown = null;
             _lastContact = null;
             _updatedAt = null;
@@ -73,7 +73,7 @@ public sealed class SwitcherStateMachine
         }
     }
 
-    public void ProgramInput(int source)
+    public void LiveInput(int source)
     {
         lock (_gate)
         {
@@ -82,13 +82,13 @@ public sealed class SwitcherStateMachine
                 return;
             }
 
-            _program = source;
-            _awaitingProgramAfterTransition = false;
+            _live = source;
+            _awaitingLiveAfterTransition = false;
             MarkUpdate();
         }
     }
 
-    public void PreviewInput(int source)
+    public void NextInput(int source)
     {
         lock (_gate)
         {
@@ -97,8 +97,8 @@ public sealed class SwitcherStateMachine
                 return;
             }
 
-            _preview = source;
-            _awaitingPreviewAfterTransition = false;
+            _next = source;
+            _awaitingNextAfterTransition = false;
             MarkUpdate();
         }
     }
@@ -121,14 +121,14 @@ public sealed class SwitcherStateMachine
             if (inTransition)
             {
                 _inTransition = true;
-                _awaitingProgramAfterTransition = false;
-                _awaitingPreviewAfterTransition = false;
+                _awaitingLiveAfterTransition = false;
+                _awaitingNextAfterTransition = false;
             }
             else if (_inTransition)
             {
                 _inTransition = false;
-                _awaitingProgramAfterTransition = true;
-                _awaitingPreviewAfterTransition = true;
+                _awaitingLiveAfterTransition = true;
+                _awaitingNextAfterTransition = true;
             }
 
             MarkUpdate();
@@ -142,11 +142,11 @@ public sealed class SwitcherStateMachine
         {
             RetainLastKnown();
             _connection = SwitcherConnection.Disconnected;
-            _program = null;
-            _preview = null;
+            _live = null;
+            _next = null;
             _inTransition = false;
-            _awaitingProgramAfterTransition = false;
-            _awaitingPreviewAfterTransition = false;
+            _awaitingLiveAfterTransition = false;
+            _awaitingNextAfterTransition = false;
             _lastContact = null;
         }
     }
@@ -164,18 +164,18 @@ public sealed class SwitcherStateMachine
             {
                 RetainLastKnown();
                 _connection = SwitcherConnection.Disconnected;
-                _program = null;
-                _preview = null;
+                _live = null;
+                _next = null;
                 _inTransition = false;
-                _awaitingProgramAfterTransition = false;
-                _awaitingPreviewAfterTransition = false;
+                _awaitingLiveAfterTransition = false;
+                _awaitingNextAfterTransition = false;
                 _lastContact = null;
             }
 
             var now = _timeProvider.GetUtcNow();
             var phase = PhaseLocked();
-            var live = phase == SwitcherPhase.Unknown ? null : _program;
-            var next = phase == SwitcherPhase.Unknown ? null : _preview;
+            var live = phase == SwitcherPhase.Unknown ? null : _live;
+            var next = phase == SwitcherPhase.Unknown ? null : _next;
 
             return new SwitcherSnapshot(
                 _connection,
@@ -196,12 +196,12 @@ public sealed class SwitcherStateMachine
 
     private SwitcherPhase PhaseLocked()
     {
-        if (_connection != SwitcherConnection.Connected || _program is null || _preview is null)
+        if (_connection != SwitcherConnection.Connected || _live is null || _next is null)
         {
             return SwitcherPhase.Unknown;
         }
 
-        return _inTransition || _awaitingProgramAfterTransition || _awaitingPreviewAfterTransition
+        return _inTransition || _awaitingLiveAfterTransition || _awaitingNextAfterTransition
             ? SwitcherPhase.InTransition
             : SwitcherPhase.Stable;
     }
@@ -227,9 +227,9 @@ public sealed class SwitcherStateMachine
 
     private void RetainLastKnown()
     {
-        if (_program is { } program && _preview is { } preview)
+        if (_live is { } live && _next is { } next)
         {
-            _lastKnown = new SwitcherLastKnown(program, preview, _updatedAt ?? _timeProvider.GetUtcNow());
+            _lastKnown = new SwitcherLastKnown(live, next, _updatedAt ?? _timeProvider.GetUtcNow());
         }
     }
 }

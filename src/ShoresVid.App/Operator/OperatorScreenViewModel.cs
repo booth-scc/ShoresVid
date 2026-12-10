@@ -945,7 +945,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             var camera = tile.Camera;
             var status = statuses.GetValueOrDefault(camera.Id);
             var reading = _readings.GetValueOrDefault(camera.Id);
-            var onAir = usable && snapshot.OnAirInputs.Contains(camera.SwitcherInput);
+            var isLive = usable && snapshot.LiveInputs.Contains(camera.SwitcherInput);
             var isNext = usable && snapshot.Next == camera.SwitcherInput;
             var isControlled = usable && nextCamera?.Id == camera.Id;
 
@@ -960,7 +960,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 };
 
             tile.Apply(
-                isLive: onAir,
+                isLive: isLive,
                 isNext: isNext,
                 isControlled: isControlled,
                 isOffline: status?.State == CameraConnectionState.Offline,
@@ -984,11 +984,11 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     {
         var status = nextCamera is null ? null : statuses.GetValueOrDefault(nextCamera.Id);
         var isFixed = nextCamera?.Kind == CameraKind.Fixed;
-        var onAir = nextCamera is not null && snapshot.OnAirInputs.Contains(nextCamera.SwitcherInput);
+        var isLive = nextCamera is not null && snapshot.LiveInputs.Contains(nextCamera.SwitcherInput);
 
         var role = !usable || nextCamera is null
             ? ""
-            : onAir
+            : isLive
                 ? snapshot.Phase == SwitcherPhase.InTransition
                     ? "LIVE — both sides of a transition"
                     : "LIVE"
@@ -1253,7 +1253,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     {
         if (isFixed)
         {
-            return "fixed wide shot — no pan, tilt or zoom";
+            return "fixed picture — no pan, tilt or zoom";
         }
 
         if (status?.LastPosition is not { } position)

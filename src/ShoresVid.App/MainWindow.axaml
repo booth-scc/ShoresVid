@@ -227,7 +227,7 @@
                 <TextBlock Text="{Binding Next.Picture.DetailText}" FontSize="11"
                            Foreground="#7FA8CC" TextWrapping="Wrap" TextAlignment="Center"
                            HorizontalAlignment="Center" />
-                <TextBlock Text="Staged on Next. The congregation does not see this yet."
+                <TextBlock Text="The switcher has this source on Next. The congregation does not see it yet."
                            FontSize="11" Foreground="#607D8B" TextAlignment="Center" />
               </StackPanel>
               <Border IsVisible="{Binding Next.ShowTransitionNote}" VerticalAlignment="Bottom"

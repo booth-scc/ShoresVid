@@ -18,7 +18,7 @@ public class SwitcherStateMachineTests
         Assert.Equal(SwitcherPhase.Unknown, snapshot.Phase);
         Assert.Null(snapshot.Live);
         Assert.Null(snapshot.Next);
-        Assert.Empty(snapshot.OnAirInputs);
+        Assert.Empty(snapshot.LiveInputs);
         Assert.Null(snapshot.LastKnown);
         Assert.Null(snapshot.UpdatedAt);
         Assert.Null(snapshot.Age);
@@ -62,7 +62,7 @@ public class SwitcherStateMachineTests
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
 
-        machine.ProgramInput(3);
+        machine.LiveInput(3);
 
         var snapshot = machine.Snapshot();
         Assert.Equal(SwitcherPhase.Unknown, snapshot.Phase);
@@ -76,15 +76,15 @@ public class SwitcherStateMachineTests
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
 
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
         var snapshot = machine.Snapshot();
 
         Assert.Equal(SwitcherConnection.Connected, snapshot.Connection);
         Assert.Equal(SwitcherPhase.Stable, snapshot.Phase);
         Assert.Equal(3, snapshot.Live);
         Assert.Equal(4, snapshot.Next);
-        Assert.Equal([3], snapshot.OnAirInputs);
+        Assert.Equal([3], snapshot.LiveInputs);
         Assert.Equal(clock.Now, snapshot.UpdatedAt);
         Assert.Equal(TimeSpan.Zero, snapshot.Age);
         Assert.True(snapshot.IsUsable);
@@ -96,8 +96,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
 
         machine.TransitionPosition(inTransition: true);
         var snapshot = machine.Snapshot();
@@ -105,7 +105,7 @@ public class SwitcherStateMachineTests
         Assert.Equal(SwitcherPhase.InTransition, snapshot.Phase);
         Assert.Equal(3, snapshot.Live);
         Assert.Equal(4, snapshot.Next);
-        Assert.Equal([3, 4], snapshot.OnAirInputs);
+        Assert.Equal([3, 4], snapshot.LiveInputs);
         Assert.True(snapshot.IsUsable);
     }
 
@@ -114,17 +114,17 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
         machine.TransitionPosition(inTransition: true);
 
         machine.TransitionPosition(inTransition: false);
         Assert.Equal(SwitcherPhase.InTransition, machine.Snapshot().Phase);
 
-        machine.PreviewInput(3);
+        machine.NextInput(3);
         Assert.Equal(SwitcherPhase.InTransition, machine.Snapshot().Phase);
 
-        machine.ProgramInput(4);
+        machine.LiveInput(4);
         var snapshot = machine.Snapshot();
         Assert.Equal(SwitcherPhase.Stable, snapshot.Phase);
         Assert.Equal(4, snapshot.Live);
@@ -136,8 +136,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
         var knownAt = clock.Now;
 
         clock.Advance(Silence + TimeSpan.FromSeconds(1));
@@ -147,7 +147,7 @@ public class SwitcherStateMachineTests
         Assert.Equal(SwitcherConnection.Disconnected, snapshot.Connection);
         Assert.Null(snapshot.Live);
         Assert.Null(snapshot.Next);
-        Assert.Empty(snapshot.OnAirInputs);
+        Assert.Empty(snapshot.LiveInputs);
         Assert.False(snapshot.IsUsable);
         var lastKnown = Assert.IsType<SwitcherLastKnown>(snapshot.LastKnown);
         Assert.Equal(3, lastKnown.Live);
@@ -161,8 +161,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
 
         clock.Advance(Silence - TimeSpan.FromSeconds(1));
         machine.ObservePacket();
@@ -178,8 +178,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
 
         machine.Disconnected();
         var snapshot = machine.Snapshot();
@@ -197,8 +197,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
         machine.Disconnected();
 
         machine.BeginConnection();
@@ -209,7 +209,7 @@ public class SwitcherStateMachineTests
         Assert.Null(connecting.UpdatedAt);
 
         machine.HandshakeAccepted();
-        machine.ProgramInput(3);
+        machine.LiveInput(3);
         var afterHandshake = machine.Snapshot();
         Assert.Equal(SwitcherPhase.Unknown, afterHandshake.Phase);
         Assert.Null(afterHandshake.Live);
@@ -222,15 +222,15 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
 
-        machine.PreviewInput(5);
+        machine.NextInput(5);
         var snapshot = machine.Snapshot();
 
         Assert.Equal(3, snapshot.Live);
         Assert.Equal(5, snapshot.Next);
-        Assert.Equal([3], snapshot.OnAirInputs);
+        Assert.Equal([3], snapshot.LiveInputs);
     }
 
     [Fact]
@@ -238,8 +238,8 @@ public class SwitcherStateMachineTests
     {
         var clock = new ManualTime();
         var machine = ConnectedMachine(clock);
-        machine.ProgramInput(3);
-        machine.PreviewInput(4);
+        machine.LiveInput(3);
+        machine.NextInput(4);
 
         clock.Advance(TimeSpan.FromSeconds(2));
         var snapshot = machine.Snapshot();

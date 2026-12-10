@@ -124,7 +124,8 @@ public class OperatorScreenLayoutTests
         Assert.True(maki.IsFixed);
         Assert.True(maki.IsControlled);
         Assert.DoesNotContain("MOVE THIS CAMERA", maki.ControlMarker);
-        Assert.Contains("FIXED", maki.ControlMarker);
+        Assert.Contains("NO CONTROLS", maki.ControlMarker);
+        Assert.Contains("FIXED PICTURE", maki.ControlMarker);
     }
 
     [Fact]

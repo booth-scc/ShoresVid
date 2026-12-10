@@ -34,7 +34,7 @@ public sealed class SourceTileViewModel : ObservableObject
         Id = camera.Id;
         Name = camera.Name;
         IsFixed = camera.Kind == CameraKind.Fixed;
-        KindText = IsFixed ? "fixed source" : "PTZ camera";
+        KindText = IsFixed ? "fixed source" : "Camera";
         MountText = Mounts.TryGetValue(camera.Id, out var mount)
             ? $"{camera.Model} · {mount}"
             : camera.Model;
@@ -60,7 +60,7 @@ public sealed class SourceTileViewModel : ObservableObject
 
     /// <summary>The tile marker for the source the controls are bound to.</summary>
     public string ControlMarker => IsFixed
-        ? "THIS SOURCE IS SELECTED — FIXED PICTURE"
+        ? "NO CONTROLS — FIXED PICTURE"
         : "THESE CONTROLS MOVE THIS CAMERA";
 
     public bool IsLive
