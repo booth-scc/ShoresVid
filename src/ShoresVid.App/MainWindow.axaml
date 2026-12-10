@@ -1,0 +1,111 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="using:ShoresVid.Core.Shell"
+        x:Class="ShoresVid.App.MainWindow"
+        x:DataType="shell:ShellModel"
+        Title="ShoresVid"
+        Width="980"
+        Height="720"
+        Background="#101418">
+
+  <ScrollViewer>
+    <StackPanel Margin="32" Spacing="20">
+
+      <TextBlock Text="{Binding VersionText}"
+                 FontSize="30"
+                 FontWeight="SemiBold"
+                 Foreground="#F2F4F6" />
+
+      <TextBlock Text="{Binding ConfigPathText}"
+                 Foreground="#9AA4AE"
+                 TextWrapping="Wrap" />
+
+      <Border IsVisible="{Binding HasConfigErrors}"
+              Background="#2AFF0000"
+              BorderBrush="#FFFF5555"
+              BorderThickness="1"
+              Padding="16">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Configuration errors — the app cannot run from this file"
+                     FontWeight="SemiBold"
+                     Foreground="#FFFFB0B0"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ConfigErrorText}"
+                     Foreground="#FFFFE0E0"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Border IsVisible="{Binding HasWarnings}"
+              Background="#2AFFB300"
+              BorderBrush="#FFFFB300"
+              BorderThickness="1"
+              Padding="16">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Startup warning"
+                     FontWeight="SemiBold"
+                     Foreground="#FFFFD180" />
+          <TextBlock Text="{Binding WarningText}"
+                     Foreground="#FFFFE6B3"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
+        <Border Grid.Column="0"
+                Background="#24FF0000"
+                BorderBrush="#FFFF0000"
+                BorderThickness="3"
+                Padding="20">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Live"
+                       FontSize="24"
+                       FontWeight="Bold"
+                       Foreground="#FFFF5555" />
+            <TextBlock Text="{Binding LiveText}"
+                       FontSize="16"
+                       Foreground="#F2F4F6"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1"
+                Background="#24007BFF"
+                BorderBrush="#FF007BFF"
+                BorderThickness="2"
+                Padding="20">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Next"
+                       FontSize="24"
+                       FontWeight="Bold"
+                       Foreground="#FF62AFFF" />
+            <TextBlock Text="{Binding NextText}"
+                       FontSize="16"
+                       Foreground="#F2F4F6"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <StackPanel Spacing="8">
+        <TextBlock Text="Cameras"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="#F2F4F6" />
+        <ItemsControl ItemsSource="{Binding Cameras}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="shell:ShellCamera">
+              <TextBlock Text="{Binding Summary}"
+                         Margin="0,3"
+                         Foreground="#C8D0D8" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="No cameras are configured."
+                   IsVisible="{Binding HasNoCameras}"
+                   Foreground="#FFFFB0B0" />
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</Window>

@@ -5,5 +5,13 @@ obj/
 *.suo
 .vs/
 
+# Publish output
+publish/
+artifacts/
+
+# Local logs (the app normally writes to %LocalAppData%\ShoresVid\logs)
+logs/
+*.log
+
 # Downloaded ONNX models (see spike/README.md for the URLs)
 spike/models/
