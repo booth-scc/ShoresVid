@@ -12,6 +12,9 @@ decisions. The artifacts so far:
   [`calibration/schema.md`](calibration/schema.md) — per-camera units and angles, and the file the app
   reads.
 - [`tools/ShoresVid.Calibration`](tools/ShoresVid.Calibration/) — the measuring tool.
+- [`docs/pilot/runbook.md`](docs/pilot/runbook.md) and
+  [`docs/pilot/observation-sheet.md`](docs/pilot/observation-sheet.md) — the Thursday rehearsal and the
+  early Sunday, what is observed, and what counts as fit to switch a real Sunday. A plan; not yet run.
 - [`prototypes/framing-controller`](prototypes/framing-controller/),
   [`prototypes/operator-screen`](prototypes/operator-screen/) — throwaway prototypes, not the app.
 - [`spike/`](spike/) — NDI and pose spikes.

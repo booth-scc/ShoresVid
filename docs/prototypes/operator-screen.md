@@ -163,6 +163,13 @@ at the Cut; the volunteer cannot find the Maki explanation or keeps looking for 
 first wording or layout that misled them. A misread screen is a useful answer; do not coach them
 through it to make the demo look good.
 
+This protocol is the precursor of the Pilot's task 5. The
+[pilot runbook](../pilot/runbook.md) runs the same three routes into the guard — a Cut then a nudge, a
+Live-camera recall, and the deliberate mistake — at the real switcher, with the same observer rules,
+the same "0 unconfirmed moves" test and the same question list; its observation sheet is what gets
+signed. This prototype's window is where the *wording* is answered; the runbook is where the *service*
+is. Neither has been run with a volunteer.
+
 ## Unverified — needs a volunteer
 
 Everything about human perception here is a judgement made on paper, not evidence:
