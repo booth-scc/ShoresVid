@@ -22,7 +22,7 @@ internal interface ICameraTransport : IAsyncDisposable
 
     Task<CameraMoveResult> MoveToAsync(ushort pan, ushort tilt, byte panSpeed = 10, byte tiltSpeed = 10, ...);
     Task<CameraMoveResult> ZoomToAsync(ushort zoom, ...);
-    Task StopAsync(...);
+    Task<CameraMoveResult> StopAsync(...);   // says whether the camera acknowledged it
     Task<CameraPosition?> PollPositionAsync(...);
 }
 ```
@@ -55,7 +55,7 @@ internal interface ICameraTransport : IAsyncDisposable
 | One idempotent retry, absolute moves only | `MaxAttemptsPerMove = 2`; inquiries are not retried; the port exposes no relative move | `A_lost_command_is_retried_once...`, `A_lost_completion_is_retried_once...`, `An_unanswered_heartbeat_inquiry_is_not_retried` |
 | Errors surfaced, not swallowed | `90 60 03` → `BufferFull`; other codes → `Rejected`; both logged | `Buffer_full_is_surfaced_and_never_retried`, `A_camera_error_is_surfaced_and_never_retried` |
 | Explicit stop preempts and clears the queue | stop is sent now, queued moves complete `Preempted` | `A_stop_is_sent_now_and_drops_every_queued_move` |
-| Stop is idempotent | repeat calls are safe and still send the stop | `Repeating_a_stop_is_safe_and_still_sends_the_stop` |
+| Stop is idempotent and reports delivery | repeat calls are safe and still send the stop; the result says whether the camera acknowledged it | `Repeating_a_stop_is_safe_and_still_sends_the_stop` |
 | Dispose stops best effort and logs | bounded stop budget, success/failure log | `Dispose_sends_the_stop_best_effort_and_logs_the_outcome`, `Dispose_abandons_queued_moves...` |
 | 10 Hz poll cap, one inquiry outstanding | interval gate in `PollCoreAsync` | `Polling_never_exceeds_the_configured_interval`, `One_outstanding_inquiry_is_enforced...` |
 | Poll reply validated before use | both replies must parse; position only then published | `A_poll_returns_the_cameras_position_and_publishes_it` |
