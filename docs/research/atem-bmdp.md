@@ -369,7 +369,7 @@ measured fixtures, replacing the hand-built ones where they differ.
 ### Appendix — the byte fixtures in the tests
 
 The codec tests use hand-written datagrams, not encoder output, so an encoder bug cannot make
-them pass. The four fixtures that matter:
+them pass. The five fixtures that matter:
 
 ```
 handshake     10 14 13 37 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00
