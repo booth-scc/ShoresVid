@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using ShoresVid.App.Operator;
 using ShoresVid.Core.Logging;
-using ShoresVid.Core.Shell;
 
 namespace ShoresVid.App;
 
 public partial class App : Application
 {
-    private readonly ShellModel? _shell;
+    private readonly OperatorScreenViewModel? _screen;
     private readonly bool _kiosk;
     private readonly IAppLog? _log;
 
@@ -16,9 +16,9 @@ public partial class App : Application
     {
     }
 
-    public App(ShellModel shell, bool kiosk, IAppLog? log)
+    public App(OperatorScreenViewModel screen, bool kiosk, IAppLog? log)
     {
-        _shell = shell;
+        _screen = screen;
         _kiosk = kiosk;
         _log = log;
     }
@@ -32,9 +32,9 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = _shell is null
+            desktop.MainWindow = _screen is null
                 ? new MainWindow()
-                : new MainWindow(_shell, _kiosk, _log);
+                : new MainWindow(_screen, _kiosk, _log);
         }
 
         base.OnFrameworkInitializationCompleted();

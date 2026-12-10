@@ -391,7 +391,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
             if (fresh is not null)
             {
-                if (fresh.FourCC is NdiFourCC.Bgra or NdiFourCC.Bgrx)
+                if (PreviewBitmap.Supports(fresh))
                 {
                     ReplaceFrame(camera.Id, fresh);
                     _lastFrameAt[camera.Id] = now;
