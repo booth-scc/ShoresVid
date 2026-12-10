@@ -17,7 +17,7 @@ internal static class Program
         {
             // This runs before logging exists, so the failure is the nonzero exit and stderr.
             Console.Error.WriteLine($"ShoresVid: {displayError}");
-            return 2;
+            return AppShutdown.InvalidMonitorExitCode;
         }
 
         var startup = AppBootstrap.Load(displayArguments.Remaining, paths);

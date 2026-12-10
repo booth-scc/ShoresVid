@@ -15,7 +15,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
     private string _heading = "These controls move no camera";
     private string _roleText = "";
     private string _subheading =
-        "Only the Camera on Next. A move on the Live camera asks for confirmation first.";
+        "Only the Camera on Next. If it is also on Live, a move asks for confirmation first.";
     private bool _isEnabled;
     private string _disabledReason = "The switcher's Live and Next are unknown.";
     private bool _isFixedSource;

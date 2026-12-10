@@ -34,6 +34,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private readonly string _configPath;
     private readonly IReadOnlyList<ConfigError> _configErrors;
     private readonly IShotWriter? _shotWriter;
+    private readonly SwitcherInputMap? _inputMap;
+    private readonly IReadOnlyDictionary<string, CameraConfig> _camerasById;
     private ShoresVidConfig? _config;
     private readonly ISwitcherState _switcher;
     private readonly ICameraCommands? _commands;
@@ -92,6 +94,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _appVersion = appVersion;
         _config = config;
         _configErrors = configErrors;
+        // Resolved once, at load: the input-to-camera link is a snapshot, and the live snapshot is
+        // looked up by id so a later config edit cannot silently re-point a camera.
+        _inputMap = config is null ? null : SwitcherInputMap.FromCameras(config.Cameras);
+        _camerasById = config is null
+            ? new Dictionary<string, CameraConfig>(StringComparer.Ordinal)
+            : config.Cameras.ToDictionary(camera => camera.Id, StringComparer.Ordinal);
         _switcher = switcher;
         _commands = commands;
         _previews = previews ?? new Dictionary<string, IPreviewSource>(StringComparer.Ordinal);
@@ -1234,8 +1242,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 FailureKind.SwitcherTransition,
                 $"Switcher changing source — {from} and {to} are both Live",
                 "A transition is in progress. Both sources are Live until it finishes, " +
-                "so every camera command asks for confirmation.",
-                "Wait for the transition to finish. If you move either camera, confirm it deliberately.",
+                "so a command on the incoming Camera asks for confirmation.",
+                "Wait for the transition to finish, or confirm the move deliberately.",
                 IsWarning: true);
         }
 
@@ -1344,10 +1352,17 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         }
     }
 
-    private CameraConfig? FindCamera(int? switcherInput) =>
-        switcherInput is { } input
-            ? _config?.Cameras.FirstOrDefault(camera => camera.SwitcherInput == input)
+    private CameraConfig? FindCamera(int? switcherInput)
+    {
+        if (switcherInput is not { } input || _inputMap is null)
+        {
+            return null;
+        }
+
+        return _inputMap.TryGetCameraId(input, out var cameraId) && cameraId is not null
+            ? _camerasById.GetValueOrDefault(cameraId)
             : null;
+    }
 
     private static string PositionText(CameraStatus? status, bool isFixed)
     {

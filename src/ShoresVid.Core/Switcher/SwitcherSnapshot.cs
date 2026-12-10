@@ -17,7 +17,7 @@ public enum SwitcherPhase
     /// <summary>Live and Next are known and no transition is in progress.</summary>
     Stable,
 
-    /// <summary>A transition is in progress; the outgoing and incoming inputs are both on air.</summary>
+    /// <summary>A transition is in progress; the outgoing and incoming inputs are both Live.</summary>
     InTransition,
 }
 

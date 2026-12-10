@@ -1,6 +1,6 @@
 # ShoresVid
 
-The Windows control surface for a church livestream: the switcher's Next and Live, the PTZ cameras'
+The Windows control surface for a church livestream: the switcher's Next and Live, the cameras'
 pictures, saved shots, and a camera that follows the speaker — so one volunteer can run a service
 with no camera operator. A clean-room C#/.NET implementation; see `docs/adr/`.
 

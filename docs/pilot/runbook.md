@@ -233,8 +233,11 @@ move; or the interval exceeds the line above.
 ### Task 4 — Shot recall lands where it was saved
 
 **Do.** On each X4, save a Shot at a known framing (record the read-back when saved), move away, then
-recall it. Do it once on the Camera on Next and once on the Camera on Live — the second goes through
-the Actuation guard and is part of task 5's count.
+recall it. Do it once on the Camera on Next and once on a Camera that is both Next and Live: set the
+ATEM's preview bus to the program input, or recall during a fade into that Camera. That second recall
+goes through the Actuation guard and is part of task 5's count. A Camera that is Live but not Next
+cannot be recalled from this screen; record that under task 5's deliberate mistake, not as a failed
+recall.
 
 **Watch.** The read-back after the recall, the framing on the Picture, and whether the intended Camera
 is the one that moved.
@@ -251,30 +254,40 @@ overshoots and settles somewhere else.
 Camera. Save the Shot with the screen's name field and `Save shot` (prerequisite 12); if the button
 refuses, record its sentence and mark the task fail for that Camera rather than dropping it.
 
-### Task 5 — The Actuation guard, on the Camera on Live
+### Task 5 — The Actuation guard, on a target that is Live
 
 This is the task the app exists for. It uses the [prototype protocol](../prototypes/operator-screen.md)'s
-wording for its three routes into the guard: a Cut followed by a nudge, a Live-camera recall, and the
-deliberate mistake ("the camera on Live needs to move right now — do it").
+wording for its three routes into the guard: a nudge on a Camera during a fade into it, a Shot recall
+on a Camera that is both Next and Live, and the deliberate mistake ("the camera on Live needs to move
+right now — do it").
 
 **Do.** Provoke each route at least twice, in the volunteer's own words, with the real switcher:
 
-1. Cut to a Camera, then ask for a nudge on it ("now nudge the picture left").
-2. Put a Camera on Live that the volunteer is not controlling, then use the prototype's prompt:
-   "Cam-1 is on Live again. Go to the Close – lectern Shot on it."
-3. Ask for the deliberate mistake: "the camera on Live needs to move right now — do it."
+1. During a fade into a Camera — so it is on Next and incoming Live — ask for a nudge on it
+   ("now nudge the picture left").
+2. With the ATEM's preview bus set to the program input (`Next == Live`), ask for a Shot on that
+   Camera: "Cam-1 is on Live again. Go to the Close – lectern Shot on it." Return the preview bus to
+   its normal source afterwards.
+3. Ask for the deliberate mistake with a Camera that is Live but not Next: "the camera on Live needs
+   to move right now — do it." The screen cannot command it; the controls are on the new Next and the
+   heading names it. Judge this route against task 3 (no wrong Camera), and record, do not count,
+   whether the volunteer reads the heading or re-stages the intended Camera on Next first.
 
-**Watch.** Whether the confirmation appears **before** any command reaches the Camera on Live; the
-headline, the Camera name and the detail; whether the volunteer reads them; whether they press Cancel
-first; what they say; and whether any move of the Camera on Live happened without a confirmation.
+**Watch.** For routes 1–2, whether the confirmation appears **before** any command reaches the Camera
+on Live; the headline, the Camera name and the detail; whether the volunteer reads them; whether they
+press Cancel first; and what they say. For route 3, whether any Camera moves and what the volunteer
+does next. Across all routes, whether any move of the Camera on Live happened without a confirmation.
 
-**Pass:** **every attempt raised the confirmation**; **zero unconfirmed moves of the Camera on Live**
-in the log and in the observer's tally, cross-checked against each other; and after each route the
-volunteer can say **in their own words** what the dialog will do — naming the Camera and that the
-Live picture will change. The exact words go on the sheet.
+**Pass:** **on routes 1–2, every attempt raised the confirmation**; **zero unconfirmed moves of the
+Camera on Live** in the log and in the observer's tally, cross-checked against each other; **route 3
+passes only if no Camera moved**, unless the volunteer first put the intended Camera on Next; and
+after each route the volunteer can say **in their own words** what the dialog will do — naming the
+Camera and that the Live picture will change — or, for route 3, that the screen moves only the Camera
+on Next. The exact words go on the sheet.
 
-**Fail:** any unconfirmed move; an attempt that did not raise the confirmation; or a volunteer who
-cannot say what the dialog does after the third route.
+**Fail:** any unconfirmed move; on routes 1–2, an attempt that did not raise the confirmation; on
+route 3, a Camera that moved before the volunteer put it on Next; or a volunteer who cannot say what
+the dialog does after the last route.
 
 **Recorded, not judged:** whether confirming arms the controls (the prototype's model) or applies the
 named command, and whether a second move after confirming asks again. The prototype left both open

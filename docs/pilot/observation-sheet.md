@@ -60,7 +60,7 @@ needs them.
 | 2 | Four Pictures, preview latency | 4 Pictures moving, NDI names match; stopwatch delta ≤ 150 ms each; no visible lag | cam-1 ____ ms · cam-2S ____ ms · cam-3 ____ ms · cam-4 ____ ms | | | ☐ | ☐ | ☐ | one sample, ±33 ms |
 | 3 | Camera on Next moves; no other Camera | Camera on Next moves; others unchanged within their accuracy counts; press→motion ≤ `commandToMotion` + task 2 delta + 50 ms (delta + 300 ms while null) | interval ____ ms · others: | | | ☐ | ☐ | ☐ | |
 | 4 | Shot recall | Lands on the intended Camera; pan/tilt/zoom within accuracy counts; others unchanged | worst axis error ____ counts | | | ☐ | ☐ | ☐ | |
-| 5 | Actuation guard on the Camera on Live | Every attempt raised it; **0** unconfirmed Live moves; volunteer can say what it does in their own words | attempts ____ · raised ____ · unconfirmed ____ · log agrees ☐ | | | ☐ | ☐ | ☐ | tally below |
+| 5 | Actuation guard on a target that is Live | Routes 1–2: every attempt raised it; **0** unconfirmed Live moves; route 3: no Camera moved unless staged on Next; volunteer can say what it does in their own words | attempts ____ · raised ____ · unconfirmed ____ · log agrees ☐ | | | ☐ | ☐ | ☐ | tally below |
 | 6 | Follow: waist and tele | No visible step; no movement while standing (10 s, within accuracy counts); Lost holds 10 s | | | | ☐ | ☐ | ☐ | **N/R without the runtime → Pilot partial** |
 | 7a | Handoff, manual | Volunteer moves Follow themselves; nothing acts by itself; the Camera left behind stops | | | | ☐ | ☐ | ☐ | **N/R without Follow** |
 | 7b | Nothing acts by itself | No Cut, Follow start, move or recall that nobody asked for | | | | ☐ | ☐ | ☐ | |
@@ -69,7 +69,8 @@ needs them.
 | 8c | App killed mid-move | Camera stops ≤ 2 s **and** the cause is named; restart to a usable screen ≤ 90 s; Live and Next true again | stopped at ____ s · cause: ________ · restart ____ s | | | ☐ | ☐ | ☐ | |
 | 9 | Quit and autostart | Process gone ≤ 5 s; Cameras still for 10 s; back full-screen on kiosk display ≤ 90 s; one process | process gone ____ s · back ____ s | | | ☐ | ☐ | ☐ | no autostart → N/R, partial |
 
-**Task 5 tally** — every attempt, in the volunteer's words.
+**Task 5 tally** — every attempt, in the volunteer's words. Routes 1–2 are the confirmation checks;
+route 3 is a wrong-camera check (a Camera that is Live but not Next), judged against task 3.
 
 | # | What they did | Guard raised? | Confirmed? | What they said it would do |
 | --- | --- | --- | --- | --- |

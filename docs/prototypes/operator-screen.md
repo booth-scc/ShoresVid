@@ -67,7 +67,9 @@ One window, 1440 × 940 by default:
    it does not move anything by itself — and leaves a red warning banner and `· LIVE` in the heading
    until the volunteer presses **Return controls to NEXT** or cuts.
 3. After a Cut, Next and Live are the same camera, so every nudge, zoom and recall on it also raises the
-   confirmation. That is the second, more common route into the guard.
+   confirmation. That is the second, more common route into the guard. (A real ATEM swaps program and
+   preview on a cut, so the production screen rebinds to the new Next; this prototype keeps its own
+   model. See [`operator-screen.md`](../operator-screen.md).)
 4. Starting Follow on the Live camera raises the confirmation, but confirming starts Follow only — it
    does not arm manual moves on that camera. Follow steering is exempt from the guard, per ADR 0004.
 5. **The Follow interlock** (ADR 0004, issue #5). On a following camera:
@@ -170,11 +172,11 @@ first wording or layout that misled them. A misread screen is a useful answer; d
 through it to make the demo look good.
 
 This protocol is the precursor of the Pilot's task 5. The
-[pilot runbook](../pilot/runbook.md) runs the same three routes into the guard — a Cut then a nudge, a
-Live-camera recall, and the deliberate mistake — at the real switcher, with the same observer rules,
-the same "0 unconfirmed moves" test and the same question list; its observation sheet is what gets
-signed. This prototype's window is where the *wording* is answered; the runbook is where the *service*
-is. Neither has been run with a volunteer.
+[pilot runbook](../pilot/runbook.md) runs three routes into the guard — a nudge during a fade into a
+Camera, a Shot recall on a Camera that is both Next and Live, and the deliberate mistake — at the real
+switcher, with the same observer rules, the same "0 unconfirmed moves" test and the same question
+list; its observation sheet is what gets signed. This prototype's window is where the *wording* is
+answered; the runbook is where the *service* is. Neither has been run with a volunteer.
 
 ## Unverified — needs a volunteer
 

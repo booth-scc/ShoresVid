@@ -89,18 +89,18 @@ tiles LIVE and says so on both monitors.
 
 > **Switcher changing source — Cam-1 and Cam-3 are both Live**
 >
-> A transition is in progress. Both sources are Live until it finishes, so every camera command
-> asks for confirmation.
+> A transition is in progress. Both sources are Live until it finishes, so a command on the incoming
+> Camera asks for confirmation.
 >
-> **Wait for the transition to finish. If you move either camera, confirm it deliberately.**
+> **Wait for the transition to finish, or confirm the move deliberately.**
 
 Each monitor carries an amber note: *BOTH SOURCES ARE LIVE — Cam-3 is also Live until the
 transition finishes.*
 
 The controls stay enabled during a transition, unlike the loss-of-truth states: the guard treats
-both Live sources as Live, so a command on either raises its confirmation rather than being
-silently blocked. This is the ticket's "both sources are treated as Live" rule; the prototype's
-one-confirmation takeover is not used.
+both Live sources as Live, so a command on the incoming Camera (the one on Next) raises its
+confirmation rather than being silently blocked. This is the ticket's "both sources are treated as
+Live" rule; the prototype's one-confirmation takeover is not used.
 
 **Clears.** When the switcher reports the transition finished and has re-sent both inputs.
 

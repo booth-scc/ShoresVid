@@ -167,6 +167,40 @@ public class OperatorCommandsTests
     }
 
     [Fact]
+    public async Task After_a_cut_the_controls_follow_the_new_Next_and_never_command_the_camera_that_just_went_Live()
+    {
+        // A cut swaps program and preview: Cam-3 is Live, Cam-1 is the new Next. The controls bind
+        // to Next, so a nudge moves Cam-1 and never the Camera that just went Live.
+        var commands = TestConfig.OnlineCommands();
+        var screen = ScreenFactory.Create(Stable(live: 3, next: 1), commands, ScreenFactory.HealthyPreviews());
+
+        await screen.PanPositiveAsync();
+
+        Assert.Equal(["nudge cam-1 120 0"], commands.Calls);
+        Assert.DoesNotContain(commands.Calls, call => call.Contains("cam-3", StringComparison.Ordinal));
+        Assert.Contains("Cam-1", screen.Controls.Heading);
+        Assert.Contains("NEXT", screen.Controls.Heading);
+    }
+
+    [Fact]
+    public async Task When_Next_and_Live_are_the_same_camera_a_move_asks_the_guard()
+    {
+        // The ATEM's preview is set to the program input, so the target is both Next and Live.
+        var commands = TestConfig.OnlineCommands();
+        commands.LiveCameras.Add(TestConfig.Cam3);
+        var screen = ScreenFactory.Create(Stable(live: 3, next: 3), commands, ScreenFactory.HealthyPreviews());
+
+        await screen.PanPositiveAsync();
+
+        Assert.True(screen.HasPendingConfirmation);
+        Assert.Equal("LIVE", screen.Controls.RoleText);
+        // The fake records the one call that reached the guard; the guard answered with its
+        // confirmation, so nothing was confirmed and no camera was commanded.
+        Assert.Equal(["nudge cam-3 120 0"], commands.Calls);
+        Assert.Empty(commands.ConfirmedTokens);
+    }
+
+    [Fact]
     public async Task An_offline_camera_never_reaches_the_command_port()
     {
         var commands = TestConfig.OnlineCommands();

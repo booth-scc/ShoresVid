@@ -42,8 +42,11 @@ whole point: a guessed tally is worse than an honest unknown.
 
 The controls act on the **Camera on Next**. There is no joystick anywhere else and the Live monitor
 has no controls. A camera that is on Live but not on Next cannot be moved from this screen: put it on
-Next on the Stream Deck first. After a cut, Next and Live are the same camera, so its controls raise
-the confirmation rather than acting directly. The panel sends every command through
+Next on the Stream Deck first. The guard's confirmation is reachable when the command target is both
+Next and Live: during a transition (the incoming Camera is Next and Live), or when the ATEM's preview
+is set to the program input (`Next == Live`). A cut swaps program and preview, so the panel rebinds to
+the new Next, and the camera just cut to cannot be nudged until it is back on Next. That is the
+deliberate consequence of #13 and #16, and it is #8's question. The panel sends every command through
 `CameraCommandService` (through the App's `ICameraCommands` adapter); the view has no transport
 reference. A Live command is not special-cased in the screen: the guard returns
 `NeedsConfirmation` and the dialog is rendered from the guard's own `ConfirmationRequest` text.
@@ -83,13 +86,13 @@ and moves the camera that is on it. That also removes the prototype's "take the 
 its amber takeover marker; the controls simply follow Next.
 
 **A confirmation on every Live command.** The prototype asked once per Live takeover. This build
-asks on every pan, tilt, zoom, Shot recall and Follow start on a Live camera, which is the stricter
-reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the exact
-command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
-screen can promise *nothing moved*. During a transition, both Live sources are treated as Live,
-so a command on either raises the confirmation. While a confirmation is open, pressing any control
-(including a hold or `Save shot`) does not act and says *Finish or cancel the Live confirmation
-first.*; it never silently does nothing.
+asks on every pan, tilt, zoom, Shot recall and Follow start on a target that is Live, which is the
+stricter reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the
+exact command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
+screen can promise *nothing moved*. During a transition the incoming Camera is both Next and Live, so
+a command on it asks for confirmation; the screen never targets the outgoing camera. While a
+confirmation is open, pressing any control (including a hold or `Save shot`) does not act and says
+*Finish or cancel the Live confirmation first.*; it never silently does nothing.
 
 **Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
 Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
@@ -183,6 +186,9 @@ own (research §1). Without a runtime, a normal close returns the lifetime's 0.
 - banner precedence (config > switcher unknown > transition > camera offline > preview missing),
   the exact wording of each state, tile and controls reasons, `last known` labels.
 - transitions marking both sources Live and leaving commands to the guard's confirmation.
+- a cut rebinding the controls to the new Next, so a command never reaches the camera that just went
+  Live.
+- a stable `Next == Live` target raising the guard's confirmation.
 - a Live command raising the guard's dialog verbatim, Cancel as a no-op, Confirm applying exactly
   the named command, expiry, Shot recall through the port, and a disabled panel never reaching it.
 - a safety stop reported with the supervisor's cause and delivery, an undelivered stop carrying the

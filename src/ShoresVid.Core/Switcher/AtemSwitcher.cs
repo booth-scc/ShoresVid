@@ -6,7 +6,7 @@ namespace ShoresVid.Core.Switcher;
 
 /// <summary>
 /// Reads Live and Next from a Blackmagic ATEM over the BMDP protocol on UDP 9910. It only
-/// reads: it never puts an input on air and it never transitions. A dropped packet, a failed
+/// reads: it never puts an input on Live and it never transitions. A dropped packet, a failed
 /// handshake or silence past <see cref="AtemSwitcherOptions.SilenceTimeout"/> moves the snapshot
 /// to <see cref="SwitcherPhase.Unknown"/>; the last values survive only as
 /// <see cref="SwitcherSnapshot.LastKnown"/>.
