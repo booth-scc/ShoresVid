@@ -84,6 +84,45 @@ public class OnePathTests
     }
 
     [Fact]
+    public void Every_type_in_the_VISCA_namespace_is_internal_except_the_options_type()
+    {
+        // Listing the seven known wire types by hand was the hole: a new public encoder or link
+        // would pass the old checks. Scan the whole namespace instead, with one justified
+        // allow-list entry — ViscaCameraOptions is configuration, not wire code, and the transport
+        // factory needs callers to be able to construct it.
+        Type[] publicOptions = [typeof(ViscaCameraOptions)];
+
+        var viscaTypes = typeof(CameraCommandService).Assembly
+            .GetTypes()
+            .Where(type => type.Namespace == "ShoresVid.Core.Cameras.Visca")
+            .ToArray();
+
+        Assert.NotEmpty(viscaTypes);
+
+        foreach (var type in viscaTypes)
+        {
+            if (publicOptions.Contains(type))
+            {
+                continue;
+            }
+
+            Assert.False(
+                type.IsVisible,
+                $"{type.FullName} is visible outside ShoresVid.Core; only the options type may be public.");
+        }
+
+        // The allow-list itself must stay a configuration type, not an encoder or a link.
+        var allowed = Assert.Single(publicOptions);
+        Assert.Equal(nameof(ViscaCameraOptions), allowed.Name);
+        Assert.DoesNotContain(
+            viscaTypes.Where(type => type.IsVisible),
+            type => type.Name.Contains("Command", StringComparison.Ordinal) ||
+                    type.Name.Contains("Datagram", StringComparison.Ordinal) ||
+                    type.Name.Contains("Link", StringComparison.Ordinal) ||
+                    type.Name.Contains("Encoder", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void No_public_Core_api_exposes_a_raw_VISCA_datagram_link_or_encoder()
     {
         var wireTypes = new[]
