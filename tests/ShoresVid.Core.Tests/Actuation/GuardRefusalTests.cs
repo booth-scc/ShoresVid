@@ -238,7 +238,7 @@ public class GuardRefusalTests
     }
 
     [Fact]
-    public async Task A_wrong_camera_token_does_not_disturb_the_waiting_confirmation_for_a_different_token()
+    public async Task A_wrong_token_leaves_the_waiting_confirmation_alone()
     {
         var fixture = new GuardFixture(live: 1, next: 3);
         var request = await NudgeOnLive(fixture);

@@ -129,6 +129,19 @@ public class ConfirmationTests
         Assert.Empty(fixture.Cam1Transport.Moves);
     }
 
+    [Fact]
+    public async Task Confirming_is_refused_when_the_camera_left_Next_and_Live()
+    {
+        var fixture = new GuardFixture(live: 1, next: 3);
+        var request = await NudgeOnLive(fixture);
+
+        fixture.Switcher.Stable(live: 3, next: 2);
+        var outcome = await fixture.Service.ConfirmAsync(request.Token, request.CameraId, request.Command);
+
+        Assert.IsType<CommandOutcome.Refused>(outcome);
+        Assert.Empty(fixture.Cam1Transport.Moves);
+    }
+
     private static async Task<ConfirmationRequest> NudgeOnLive(GuardFixture fixture)
     {
         var outcome = await fixture.Service.NudgeAsync(GuardFixture.Cam1, panCounts: 100, tiltCounts: 0);
