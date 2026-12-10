@@ -18,4 +18,10 @@
     <ProjectReference Include="..\..\src\ShoresVid.Core\ShoresVid.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\docs\config\example.json"
+          Link="docs\config\example.json"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using ShoresVid.Core.Logging;
 
@@ -180,7 +179,7 @@ public static class ConfigLoader
         {
             errors.Add(new ConfigError(
                 ConfigErrorCodes.FieldInvalid,
-                "cameras must contain at least one camera. Add the Cameras from docs/config/example.json."));
+                "cameras must contain at least one camera. Copy the cameras from docs/config/example.json."));
             return valid;
         }
 

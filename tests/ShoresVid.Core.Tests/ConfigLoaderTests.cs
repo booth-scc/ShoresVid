@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Logging;
 
@@ -76,6 +78,25 @@ public class ConfigLoaderTests
         Assert.Equal(0, config.Previews.Bandwidth);
         Assert.True(config.Ui.Kiosk);
         Assert.Equal(LogLevel.Information, config.Logging.Level);
+    }
+
+    [Fact]
+    public void The_shipped_example_is_a_valid_config()
+    {
+        using var fixture = new ConfigFixture();
+        var examplePath = Path.Combine(AppContext.BaseDirectory, "docs", "config", "example.json");
+        var example = JsonNode.Parse(File.ReadAllText(examplePath))!.AsObject();
+        example["calibrationFile"] = fixture.CalibrationPath;
+        fixture.WriteConfig(example.ToJsonString());
+
+        var result = ConfigLoader.Load(fixture.ConfigPath);
+
+        Assert.True(result.IsValid, result.DescribeErrors());
+        var config = Assert.IsType<ShoresVidConfig>(result.Config);
+        Assert.Equal(4, config.Cameras.Count);
+        Assert.Equal(2, config.Shots.Count);
+        Assert.All(config.Shots, shot =>
+            Assert.Equal(CameraKind.Ptz, config.Cameras.Single(camera => camera.Id == shot.CameraId).Kind));
     }
 
     [Fact]
