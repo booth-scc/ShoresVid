@@ -24,8 +24,9 @@ its findings may change the layout and the confirmation model.
   size, wording and area, not a tint.
 - **Four source tiles** — `Cam-1`, `Cam-2S Maki`, `Cam-3`, `Cam-4`, in config order, each with its
   model, a mount label, its switcher input, a Preview (or a labelled placeholder), `LIVE`/`NEXT`
-  badges and the camera link state. The tile the controls move carries
-  `THESE CONTROLS MOVE THIS CAMERA`.
+  badges and the camera link state. The tile the controls are bound to carries
+  `THESE CONTROLS MOVE THIS CAMERA`; a fixed source carries
+  `THIS SOURCE IS SELECTED — FIXED PICTURE` instead, so the Maki is never labelled as movable.
 - **Controls panel** — the heading names the Camera the controls move (`· NEXT`, `· LIVE`, or
   `· LIVE — both sides of a transition`), with pan/tilt, zoom and the Shot grid from config.
 - **Follow space, reserved** — a panel that says Follow is not in this build. There is no Follow
