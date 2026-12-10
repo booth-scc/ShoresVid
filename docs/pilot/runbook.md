@@ -83,6 +83,7 @@ sheet; "checked" without a value is not evidence.
 | 9 | **The stream is fed from the ATEM's program output** or from an aux that follows it. If the stream can be switched independently, "match the stream" cannot be tested ([gaps.md](../companion/gaps.md) G8). | Which output feeds the stream, written down |
 | 10 | **People present and named:** the volunteer, the observer, the safety person, and the booth lead (or a delegate named in writing). | Four names on the sheet |
 | 11 | **The volunteer stands where they stand on Sunday**, 1.5–2 m back from the screen, as in the [prototype protocol](../prototypes/operator-screen.md). | Distance, once |
+| 12 | **Shots can be saved before the rehearsal.** In the app's Shot grid, name the Camera on Next's current framing and press `Save shot`; the name appears in `config.json`'s `shots[]` and can be recalled. This is a prerequisite for task 4, which needs saved shots on the real Cameras. | The shot name, Camera, counts and the config line |
 
 Lines 1, 2 and 7 are **not met today**: every calibration field is null, the Companion lock is
 documented but unapplied, ADR 0001 is not in force, and there is no production app in this
@@ -246,7 +247,8 @@ overshoots and settles somewhere else.
 
 **Number:** `absolutePositionAccuracyCounts` is measured per Camera by the calibration tool
 ([`schema.md`](../../calibration/schema.md)), so this task has a real number only on a `calibrated`
-Camera. If the build cannot save a Shot, the task is **not run** and the Pilot is **partial**.
+Camera. Save the Shot with the screen's name field and `Save shot` (prerequisite 12); if the button
+refuses, record its sentence and mark the task fail for that Camera rather than dropping it.
 
 ### Task 5 — The Actuation guard, on the Camera on Live
 

@@ -31,8 +31,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     private readonly string? _appVersion;
     private readonly string _configPath;
-    private readonly ShoresVidConfig? _config;
     private readonly IReadOnlyList<ConfigError> _configErrors;
+    private readonly IShotWriter? _shotWriter;
+    private ShoresVidConfig? _config;
     private readonly ISwitcherState _switcher;
     private readonly ICameraCommands? _commands;
     private readonly IReadOnlyDictionary<string, IPreviewSource> _previews;
@@ -72,7 +73,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         string? previewsUnavailable = null,
         TimeProvider? clock = null,
         string? appVersion = null,
-        ISafetyStops? safetyStops = null)
+        ISafetyStops? safetyStops = null,
+        IShotWriter? shotWriter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
@@ -89,6 +91,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _clock = clock ?? TimeProvider.System;
         _configValid = config is not null && configErrors.Count == 0;
         _safetyStops = safetyStops;
+        _shotWriter = shotWriter;
 
         if (safetyStops is not null)
         {
@@ -431,6 +434,82 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _commands?.Cancel(pending.Token);
         PendingConfirmation = null;
         NoticeText = "Cancelled — nothing moved.";
+        Refresh();
+    }
+
+    /// <summary>
+    /// Saves the Camera on Next's current reported position as a named Shot. It writes the config
+    /// through <see cref="IShotWriter"/> and updates the grid in place; it sends no camera command.
+    /// </summary>
+    public async Task SaveShotAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await Task.Yield();
+
+        if (_pendingConfirmation is not null)
+        {
+            NoticeText = ConfirmationOpenNotice;
+            Refresh();
+            return;
+        }
+
+        if (_shotWriter is null || _config is null || _commands is null)
+        {
+            NoticeText = _config is null
+                ? "The config file is invalid, so nothing can be saved."
+                : "Saving shots is not available in this build.";
+            Refresh();
+            return;
+        }
+
+        if (_nextCameraId is not { } cameraId || !Controls.IsEnabled)
+        {
+            NoticeText = Controls.DisabledReason.Length > 0
+                ? Controls.DisabledReason
+                : "No camera is ready to save a shot from.";
+            Refresh();
+            return;
+        }
+
+        var cameraName = _config.Cameras
+            .FirstOrDefault(camera => string.Equals(camera.Id, cameraId, StringComparison.Ordinal))
+            ?.Name ?? cameraId;
+        var status = _commands.Status(cameraId);
+        if (status.State != CameraConnectionState.Online || status.LastPosition is not { } position)
+        {
+            NoticeText =
+                $"{cameraName} has not reported a current position, so there is nothing to save yet.";
+            Refresh();
+            return;
+        }
+
+        ShotSaveResult result;
+        try
+        {
+            result = _shotWriter.Save(_configPath, cameraId, Controls.NewShotName, position);
+        }
+        catch (Exception exception)
+        {
+            NoticeText = $"The shot was not saved: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        if (!result.Saved)
+        {
+            NoticeText = result.Message;
+            Refresh();
+            return;
+        }
+
+        _config = _config with { Shots = result.Shots };
+        _commands.ReloadShots(result.Shots);
+        Controls.NewShotName = "";
+        NoticeText = result.Message;
         Refresh();
     }
 

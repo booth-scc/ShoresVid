@@ -22,6 +22,7 @@ public sealed class ControlsPanelViewModel : ObservableObject
     private bool _hasTarget;
     private string _fixedSourceText = "";
     private string _positionText = "position not reported";
+    private string _newShotName = "";
     private IReadOnlyList<ShotViewModel> _shots = [];
 
     public string Heading
@@ -95,6 +96,12 @@ public sealed class ControlsPanelViewModel : ObservableObject
     {
         get => _positionText;
         private set => Set(ref _positionText, value);
+    }
+
+    public string NewShotName
+    {
+        get => _newShotName;
+        set => Set(ref _newShotName, value);
     }
 
     public IReadOnlyList<ShotViewModel> Shots

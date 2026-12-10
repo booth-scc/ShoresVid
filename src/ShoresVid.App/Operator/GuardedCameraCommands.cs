@@ -1,4 +1,5 @@
 using ShoresVid.Core.Actuation;
+using ShoresVid.Core.Configuration;
 
 namespace ShoresVid.App.Operator;
 
@@ -26,4 +27,6 @@ public sealed class GuardedCameraCommands(CameraCommandService service) : ICamer
     public void Cancel(string token) => _service.Cancel(token);
 
     public CameraStatus Status(string cameraId) => _service.Status(cameraId);
+
+    public void ReloadShots(IReadOnlyList<ShotConfig> shots) => _service.ReloadShots(shots);
 }

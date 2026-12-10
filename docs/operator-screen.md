@@ -62,6 +62,16 @@ Shots come from `shots[]` in config, filtered to the Camera on Next. A Shot with
 shown as `Name — not saved yet` and cannot be pressed. The Maki has no shots because the type is
 `fixed` and the screen filters by camera id.
 
+**Saving a Shot.** The Shot grid has a name field and a `Save shot` button for the Camera on Next.
+It writes the reported pan/tilt/zoom into the config's `shots[]` through
+[`ShotStore`](../src/ShoresVid.Core/Configuration/ShotStore.cs): a temp file in the same folder,
+then a replace, so a failed write leaves the old config untouched and preserves every other field
+(including unknown keys). It refuses a blank or duplicate name, a fixed source, and a camera with
+no current reported position. It sends **no camera command** — the Actuation guard is not involved.
+The grid and the guard's shot list update in place, so the new Shot can be recalled without a
+restart. A Shot is saved from the camera's *current* position, so it is only meaningful after the
+camera has answered its position inquiry.
+
 ## What this ticket changed from the prototype
 
 **No staging and no cutting.** Companion keeps the switcher (ADR 0001: one owner per camera; the

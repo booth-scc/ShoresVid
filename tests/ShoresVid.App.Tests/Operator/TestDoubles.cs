@@ -139,6 +139,10 @@ internal sealed class FakeCameraCommands : ICameraCommands
             ? status
             : new CameraStatus(cameraId, null, null);
 
+    public List<IReadOnlyList<ShotConfig>> ReloadedShots { get; } = [];
+
+    public void ReloadShots(IReadOnlyList<ShotConfig> shots) => ReloadedShots.Add(shots);
+
     private CommandOutcome Outcome(string cameraId, CameraCommand command)
     {
         if (Refusal?.Invoke(command) is { } reason)
@@ -209,6 +213,30 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by) => Now += by;
 }
 
+internal sealed class FakeShotWriter : IShotWriter
+{
+    public List<string> Calls { get; } = [];
+
+    public ShotSaveResult? Result { get; set; }
+
+    public ShotSaveResult Save(
+        string configPath,
+        string cameraId,
+        string name,
+        CameraPosition? position)
+    {
+        Calls.Add(
+            $"{configPath}|{cameraId}|{name}|" +
+            (position is { } value ? $"{value.PanCounts},{value.TiltCounts},{value.ZoomCounts}" : "null"));
+
+        return Result ?? new ShotSaveResult(
+            ShotSaveStatus.Saved,
+            $"Saved “{name}” on {cameraId}.",
+            new ShotConfig($"{cameraId}-new", cameraId, name, 1, 2, 3),
+            []);
+    }
+}
+
 internal sealed class FakeSafetyStops : ISafetyStops
 {
     public event EventHandler<SafetyStopOutcome>? Stopped;
@@ -268,7 +296,8 @@ internal static class ScreenFactory
         ShoresVidConfig? config = null,
         IReadOnlyList<ConfigError>? errors = null,
         bool noConfig = false,
-        ISafetyStops? safetyStops = null)
+        ISafetyStops? safetyStops = null,
+        IShotWriter? shotWriter = null)
     {
         return new OperatorScreenViewModel(
             ConfigPath,
@@ -279,7 +308,8 @@ internal static class ScreenFactory
             previews ?? [],
             previewsUnavailable,
             clock ?? new FakeClock(),
-            safetyStops: safetyStops);
+            safetyStops: safetyStops,
+            shotWriter: shotWriter);
     }
 
     public static FakeClock HealthyClock() => new();

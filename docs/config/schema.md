@@ -75,6 +75,11 @@ directory containing the config file, so `"calibration/cameras.json"` next to
 count is not a complete framing. No example shot carries numbers: none has been measured, and a
 fabricated count would be a false calibration claim.
 
+The operator screen can append a shot to this array with its `Save shot` control. It writes the
+Camera on Next's current reported counts, refuses a blank or duplicate name, and replaces the file
+atomically so every other field stays as it was. That is the only write the app makes to
+`config.json`; it is a config edit, not a camera command.
+
 ## `previews`
 
 | Key | Type | Meaning |

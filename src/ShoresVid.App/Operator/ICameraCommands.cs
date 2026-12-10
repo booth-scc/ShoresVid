@@ -1,4 +1,5 @@
 using ShoresVid.Core.Actuation;
+using ShoresVid.Core.Configuration;
 
 namespace ShoresVid.App.Operator;
 
@@ -21,4 +22,7 @@ public interface ICameraCommands
     void Cancel(string token);
 
     CameraStatus Status(string cameraId);
+
+    /// <summary>A saved Shot becomes recallable without a restart; it moves nothing by itself.</summary>
+    void ReloadShots(IReadOnlyList<ShotConfig> shots);
 }

@@ -27,7 +27,7 @@ internal sealed class ActuationGuard
         "the switcher state is unknown, so no camera move is allowed. Check the switcher connection.";
 
     private readonly IReadOnlyDictionary<string, CameraConfig> _cameras;
-    private readonly IReadOnlyDictionary<string, ShotConfig> _shots;
+    private volatile IReadOnlyDictionary<string, ShotConfig> _shots;
     private readonly IReadOnlyDictionary<string, ICameraTransport> _transports;
     private readonly TimeProvider _time;
     private readonly TimeSpan _confirmationLifetime;
@@ -65,6 +65,21 @@ internal sealed class ActuationGuard
 
     public ShotConfig? Shot(string shotId) =>
         _shots.TryGetValue(shotId, out var shot) ? shot : null;
+
+    /// <summary>
+    /// Replaces the shot list after a save. It changes only what recall may name; every policy check
+    /// still runs on the next command. A caller cannot use it to move a camera.
+    /// </summary>
+    public void ReplaceShots(IReadOnlyList<ShotConfig> shots)
+    {
+        ArgumentNullException.ThrowIfNull(shots);
+
+        var next = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
+        lock (_gate)
+        {
+            _shots = next;
+        }
+    }
 
     /// <summary>Decides an operator command. <paramref name="liveAlreadyConfirmed"/> is true only when this call is the acceptance of a confirmation issued for a Live camera.</summary>
     public GuardDecision Evaluate(

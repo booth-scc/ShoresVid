@@ -128,6 +128,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnSaveShotClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.SaveShotAsync();
+        }
+    }
+
     private async void OnConfirmClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)

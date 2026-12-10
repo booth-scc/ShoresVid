@@ -68,6 +68,12 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
 
+    /// <summary>
+    /// Tells the guard about a Shot that was just saved, so recall works without a restart. It
+    /// moves no camera and bypasses no policy: the next recall is still evaluated normally.
+    /// </summary>
+    public void ReloadShots(IReadOnlyList<ShotConfig> shots) => _guard.ReplaceShots(shots);
+
     public Task<CommandOutcome> NudgeAsync(
         string cameraId,
         int panCounts,

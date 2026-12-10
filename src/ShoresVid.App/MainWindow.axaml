@@ -402,6 +402,14 @@
               <TextBlock Text="No saved shots for this camera."
                          IsVisible="{Binding !Controls.HasShots}" FontSize="11"
                          Foreground="#6F7B89" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox Width="240" PlaceholderText="Shot name"
+                         Text="{Binding Controls.NewShotName, Mode=TwoWay}"
+                         IsEnabled="{Binding Controls.IsEnabled}" />
+                <Button Content="Save shot"
+                        IsEnabled="{Binding Controls.IsEnabled}"
+                        Click="OnSaveShotClick" />
+              </StackPanel>
             </StackPanel>
           </Grid>
 
