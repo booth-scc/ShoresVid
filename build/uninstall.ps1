@@ -22,7 +22,9 @@
 
 .PARAMETER Force
     Remove -Root even when it has no manifest.json, but only when install-state.json names that
-    exact root as an install this installer made. It refuses a folder it cannot prove it installed.
+    exact root as an install this installer made. The supplied -Root, -DataRoot and (when given)
+    -StartupDirectory must match the normalised paths in that record; it refuses a folder or a
+    shortcut it cannot prove it installed, and never deletes a path the record does not name.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File build\uninstall.ps1 -WhatIf
@@ -57,6 +59,25 @@ $DataRoot = [System.IO.Path]::GetFullPath($DataRoot)
 function Fail([string]$Message) {
     Write-Host "uninstall: FAILED: $Message" -ForegroundColor Red
     exit 1
+}
+
+function Normalize-Path([string]$Path) {
+    if (-not $Path) {
+        return ''
+    }
+
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd([char[]]@('\', '/'))
+}
+
+function Test-SamePath([string]$Left, [string]$Right) {
+    if (-not $Left -or -not $Right) {
+        return $false
+    }
+
+    return [string]::Equals(
+        (Normalize-Path $Left),
+        (Normalize-Path $Right),
+        [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 function Test-Administrator {
@@ -120,20 +141,49 @@ if (Test-Path -Path $statePath -PathType Leaf) {
     Write-Host "uninstall: no install-state.json at $statePath; falling back to what is on disk."
 }
 
-# --- opt-in startup shortcut ---------------------------------------------------------------
+# --- the supplied paths must be the recorded install ----------------------------------------
 
-$shortcutPath = [string](Get-StateValue -State $state -Name 'autostartShortcut' -Default '')
+$recordedRoot = [string](Get-StateValue -State $state -Name 'root' -Default '')
+$recordedDataRoot = [string](Get-StateValue -State $state -Name 'dataRoot' -Default '')
+$recordedShortcut = [string](Get-StateValue -State $state -Name 'autostartShortcut' -Default '')
 
-if (-not $shortcutPath -and $StartupDirectory) {
-    $candidate = Join-Path $StartupDirectory 'ShoresVid.lnk'
-    if (Test-Path -Path $candidate -PathType Leaf) {
-        if ($Force) {
-            $shortcutPath = $candidate
-        } else {
-            Write-Host "uninstall: leaving $candidate in place: no install record proves install.ps1 made it. Pass -Force to remove it."
+if ($null -ne $state) {
+    if (-not $recordedRoot) {
+        Fail "install-state.json at $statePath does not record a root; refusing to remove anything."
+    }
+
+    if (-not (Test-SamePath $recordedRoot $Root)) {
+        Fail (
+            "Refusing '$Root': install-state.json at '$statePath' records the install root as " +
+            "'$recordedRoot'. Pass that root, or remove the folder by hand if that is truly what you mean."
+        )
+    }
+
+    if (-not $recordedDataRoot) {
+        Fail "install-state.json at $statePath does not record a data root; refusing to remove anything."
+    }
+
+    if (-not (Test-SamePath $recordedDataRoot $DataRoot)) {
+        Fail (
+            "Refusing data root '$DataRoot': install-state.json at '$statePath' records it as " +
+            "'$recordedDataRoot'. Pass the recorded data root; do not let a forged state file point at another folder."
+        )
+    }
+
+    if ($PSBoundParameters.ContainsKey('StartupDirectory') -and $recordedShortcut) {
+        $suppliedShortcut = Join-Path $StartupDirectory 'ShoresVid.lnk'
+        if (-not (Test-SamePath $recordedShortcut $suppliedShortcut)) {
+            Fail (
+                "Refusing startup folder '$StartupDirectory': install-state.json records the shortcut as " +
+                "'$recordedShortcut'. Pass its recorded folder; uninstall deletes only the path it recorded."
+            )
         }
     }
 }
+
+# --- opt-in startup shortcut ---------------------------------------------------------------
+
+$shortcutPath = $recordedShortcut
 
 if ($shortcutPath -and (Test-Path -Path $shortcutPath -PathType Leaf)) {
     if ($PSCmdlet.ShouldProcess($shortcutPath, 'Remove the startup shortcut')) {
@@ -185,13 +235,7 @@ if (-not (Test-Path -Path $Root -PathType Container)) {
         }
     }
 } elseif ($Force) {
-    $stateRoot = [string](Get-StateValue -State $state -Name 'root' -Default '')
-    $stateNamesThisRoot = $stateRoot -and [string]::Equals(
-        [System.IO.Path]::GetFullPath($stateRoot),
-        $Root,
-        [System.StringComparison]::OrdinalIgnoreCase)
-
-    if (-not $stateNamesThisRoot) {
+    if (-not (Test-SamePath $recordedRoot $Root)) {
         Fail (
             "Refusing to remove '$Root' recursively: no install-state.json in '$DataRoot' names it as " +
             "an install. -Force only removes a folder this installer recorded. Remove it by hand if " +
