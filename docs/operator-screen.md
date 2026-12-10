@@ -86,7 +86,7 @@ its amber takeover marker; the controls simply follow Next.
 asks on every pan, tilt, zoom, Shot recall and Follow start on a Live camera, which is the stricter
 reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the exact
 command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
-screen can promise *nothing moved*. During a transition, both on-air sources are treated as Live,
+screen can promise *nothing moved*. During a transition, both Live sources are treated as Live,
 so a command on either raises the confirmation. While a confirmation is open, pressing any control
 (including a hold or `Save shot`) does not act and says *Finish or cancel the Live confirmation
 first.*; it never silently does nothing.

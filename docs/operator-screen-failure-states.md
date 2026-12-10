@@ -61,7 +61,7 @@ connected` on both monitors and remove every LIVE/NEXT badge.
 
 > **Switcher disconnected — Live and Next are unknown**
 >
-> The switcher is not responding, so ShoresVid will not guess what is on air.
+> The switcher is not responding, so ShoresVid will not guess what is Live.
 >
 > **Use the Stream Deck. ShoresVid reconnects by itself when the switcher answers.**
 
@@ -82,23 +82,23 @@ re-reads every 50 ms.
 
 ## 3. Switcher transition
 
-During a fade or a cut in progress the ATEM reports two inputs on air. The screen marks **both**
+During a fade or a cut in progress the ATEM reports two inputs Live. The screen marks **both**
 tiles LIVE and says so on both monitors.
 
 **Banner**
 
 > **Switcher changing source — Cam-1 and Cam-3 are both Live**
 >
-> A transition is in progress. Both sources are on air until it finishes, so every camera command
+> A transition is in progress. Both sources are Live until it finishes, so every camera command
 > asks for confirmation.
 >
 > **Wait for the transition to finish. If you move either camera, confirm it deliberately.**
 
-Each monitor carries an amber note: *BOTH SOURCES ARE LIVE — Cam-3 is also on air until the
+Each monitor carries an amber note: *BOTH SOURCES ARE LIVE — Cam-3 is also Live until the
 transition finishes.*
 
 The controls stay enabled during a transition, unlike the loss-of-truth states: the guard treats
-both on-air sources as Live, so a command on either raises its confirmation rather than being
+both Live sources as Live, so a command on either raises its confirmation rather than being
 silently blocked. This is the ticket's "both sources are treated as Live" rule; the prototype's
 one-confirmation takeover is not used.
 

@@ -908,7 +908,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
         var inTransition = snapshot.Phase == SwitcherPhase.InTransition;
         var transitionNote = inTransition && other is not null
-            ? $"BOTH SOURCES ARE LIVE — {other.Name} is also on air until the transition finishes."
+            ? $"BOTH SOURCES ARE LIVE — {other.Name} is also Live until the transition finishes."
             : "";
 
         monitor.Apply(
@@ -1121,7 +1121,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
                 _ => new FailureBanner(
                     FailureKind.SwitcherUnknown,
                     "Switcher disconnected — Live and Next are unknown",
-                    "The switcher is not responding, so ShoresVid will not guess what is on air.",
+                    "The switcher is not responding, so ShoresVid will not guess what is Live.",
                     "Use the Stream Deck. ShoresVid reconnects by itself when the switcher answers."),
             };
         }
@@ -1133,7 +1133,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return new FailureBanner(
                 FailureKind.SwitcherTransition,
                 $"Switcher changing source — {from} and {to} are both Live",
-                "A transition is in progress. Both sources are on air until it finishes, " +
+                "A transition is in progress. Both sources are Live until it finishes, " +
                 "so every camera command asks for confirmation.",
                 "Wait for the transition to finish. If you move either camera, confirm it deliberately.",
                 IsWarning: true);
