@@ -117,7 +117,10 @@ lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, rep
 both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
 `WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`) ends the hold; the supervisor's stop is shown
 with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
-moved, so no stop is sent — and shows one dialog, never one per repeat.
+moved, so no stop is sent — and shows one dialog, never one per repeat. If a supervisor stop
+arrives while a nudge is in flight, that generation of the hold is finished: the screen starts no
+further nudge and never sends a `Released` stop over the supervisor's cause. It logs
+`actuation.hold.stopped` with the cause it received (for example `NextChanged`).
 
 The 200 ms repeat interval is **uncalibrated**: no camera was moved, and 200 ms is a placeholder for
 the first rehearsal, not a measured safe rate. A held move is a **sequence of absolute nudges**, not
@@ -156,17 +159,20 @@ config error starts none of them: the screen opens on the config banner and refu
 `ui.kiosk` or `--kiosk` still opens full screen with no chrome, and `Ctrl+Shift+Q` still leaves it.
 `--monitor <n>` (1-based) opens the window on that attached monitor, so a multi-screen booth can put
 the operator screen where the volunteer stands; a number that names no monitor is a logged error and
-a nonzero exit, never a quiet wrong-screen start (see
-[`docs/distribution/install.md`](distribution/install.md#kiosk-and-the-operator-monitor)).
+exit code **2**, never a quiet wrong-screen start (see
+[`docs/distribution/install.md`](distribution/install.md#kiosk-and-the-operator-monitor)). A syntax
+error in `--monitor` also exits 2 before the app starts. A normal close logs `shutdown` and exits
+with the lifetime's code, normally 0.
 
 The window refreshes every 50 ms: it re-reads the switcher snapshot, each camera's link state, the
 preview sources, the pending confirmation's expiry and any safety-stop notices. Recovery is therefore
 visible without a refresh button. A background loop refreshes NDI discovery and restarts stopped
 receivers every five seconds. Shutdown unsubscribes the screen, disposes the safety supervisor (one
 `Quit` stop per Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service,
-shuts the preview engine down inside its bounded teardown wait, and uses the documented NDI hard
-exit only when that wait times out. A normal teardown returns through the app's own shutdown and log
-flush.
+and shuts the preview engine down inside its bounded teardown wait. If an NDI runtime session was
+opened, the app then exits the process with `Environment.Exit` **after** the log is flushed — even
+when every destroy call returned — because the runtime can leave the process unable to exit on its
+own (research §1). Without a runtime, a normal close returns the lifetime's 0.
 
 ## What is tested offline
 
@@ -182,8 +188,9 @@ flush.
 - a safety stop reported with the supervisor's cause and delivery, an undelivered stop carrying the
   transport reason, and a skipped stop staying silent.
 - a held move: one immediate absolute nudge, a repeat on the 200 ms interval, a 10 Hz lease renewal,
-  release on pointer-up, and no repeat after `LeaseLost`, `NextChanged` or `WentLive`; a Live press
-  raising one confirmation and no repeat.
+  release on pointer-up, and no repeat after `LeaseLost`, `NextChanged` or `WentLive`; a stop that
+  arrives during a nudge wins over release (no `Released` stop, logged cause) and sends nothing
+  further; a Live press raising one confirmation and no repeat.
 - a Shot save using the reported position, the grid and the guard's shot list reloading in place, a
   writer refusal shown rather than swallowed, and no save when the position is unavailable or the
   panel is disabled.

@@ -106,9 +106,13 @@ internal sealed class FakeCameraCommands : ICameraCommands
 
     public CommandOutcome? ConfirmOutcome { get; set; }
 
+    /// <summary>Lets a test raise a supervisor stop from inside a command, deterministically.</summary>
+    public Action? DuringNudge { get; set; }
+
     public Task<CommandOutcome> NudgeAsync(string cameraId, int panCounts, int tiltCounts)
     {
         Calls.Add($"nudge {cameraId} {panCounts} {tiltCounts}");
+        DuringNudge?.Invoke();
         return Task.FromResult(Outcome(cameraId, CameraCommand.Nudge(panCounts, tiltCounts)));
     }
 
@@ -204,6 +208,20 @@ internal sealed class FakePreviewSource : IPreviewSource
     }
 }
 
+internal sealed class RecordingLog : ShoresVid.Core.Logging.IAppLog
+{
+    public List<(ShoresVid.Core.Logging.LogLevel Level, string EventName, string Message)> Events { get; } = [];
+
+    public bool IsEnabled(ShoresVid.Core.Logging.LogLevel level) => true;
+
+    public void Write(
+        ShoresVid.Core.Logging.LogLevel level,
+        string eventName,
+        string message,
+        IReadOnlyDictionary<string, object?>? fields = null) =>
+        Events.Add((level, eventName, message));
+}
+
 internal sealed class FakeClock : TimeProvider
 {
     public DateTimeOffset Now { get; private set; } = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
@@ -297,7 +315,8 @@ internal static class ScreenFactory
         IReadOnlyList<ConfigError>? errors = null,
         bool noConfig = false,
         ISafetyStops? safetyStops = null,
-        IShotWriter? shotWriter = null)
+        IShotWriter? shotWriter = null,
+        ShoresVid.Core.Logging.IAppLog? log = null)
     {
         return new OperatorScreenViewModel(
             ConfigPath,
@@ -309,7 +328,8 @@ internal static class ScreenFactory
             previewsUnavailable,
             clock ?? new FakeClock(),
             safetyStops: safetyStops,
-            shotWriter: shotWriter);
+            shotWriter: shotWriter,
+            log: log);
     }
 
     public static FakeClock HealthyClock() => new();
