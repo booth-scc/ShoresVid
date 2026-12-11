@@ -31,6 +31,28 @@ public class AtemSwitcherTests
     }
 
     [Fact]
+    public async Task A_cut_swaps_Live_and_Next()
+    {
+        // A Cut puts Next on Live and the outgoing Live on Next. The operator screen binds its
+        // controls to Next, so this swap is the fact that makes the Live confirmation reachable
+        // only while Next and Live name the same Camera (see GLOSSARY: Cut).
+        await using var simulator = new SimulatedAtem();
+        await using var switcher = new AtemSwitcher(Options(simulator.Port), new RecordingLog());
+        switcher.Start();
+        await Eventually.Until(
+            () => switcher.Current is { Phase: SwitcherPhase.Stable, Live: 3, Next: 4 },
+            "the initial Live and Next");
+
+        simulator.SendProgram(4);
+        simulator.SendPreview(3);
+
+        await Eventually.Until(
+            () => switcher.Current is { Phase: SwitcherPhase.Stable, Live: 4, Next: 3 },
+            "the swapped buses after a Cut");
+        Assert.Equal([4], switcher.Current.LiveInputs);
+    }
+
+    [Fact]
     public async Task Adopts_the_session_id_from_the_first_state_packet_when_the_hello_echoes_the_temporary_id()
     {
         await using var simulator = new SimulatedAtem { EchoTemporarySessionIdInHello = true };

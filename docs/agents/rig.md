@@ -8,7 +8,8 @@ scripts/rig-status.ps1 -Json    # machine-readable
 ```
 
 It checks cameras by ICMP, `http://<ip>:8080` and a VISCA-over-IP position inquiry, the ATEM by
-TCP `9910`, Companion by HTTP `:8000` and websocket `:16622`, and the NDI runtime by file path.
+sending one BMDP handshake over UDP `9910` and waiting for a reply (the session is never completed),
+Companion by HTTP `:8000` and websocket `:16622`, and the NDI runtime by file path.
 It sends nothing that moves a camera: the only VISCA packet is the pan/tilt position inquiry.
 
 ## Devices
@@ -28,7 +29,8 @@ It sends nothing that moves a camera: the only VISCA packet is the pan/tilt posi
 - Camera HTTP/API: `:8080` (`/about`, `/birddogptzcontrol`).
 - VISCA over IP: **UDP 52381**. There is no lock: a second controller contends for the camera's two
   command sockets and can move the lens. Disable Companion's BirdDog connections before calibrating.
-- ATEM control: TCP `9910`.
+- ATEM control: UDP `9910` (BMDP). The rig check sends one handshake and waits for a reply; it
+  sends no command.
 - Companion: HTTP `:8000` bound to `192.168.10.101`, websocket `:16622`.
 
 ## Companion 4.2 facts

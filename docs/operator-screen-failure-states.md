@@ -100,7 +100,7 @@ transition finishes.*
 The controls stay enabled during a transition, unlike the loss-of-truth states: the guard treats
 both Live sources as Live, so a command on the incoming Camera (the one on Next) raises its
 confirmation rather than being silently blocked. This is the ticket's "both sources are treated as
-Live" rule; the prototype's one-confirmation takeover is not used.
+Live" rule; the prototype's one-confirmation Live move is not used.
 
 **Clears.** When the switcher reports the transition finished and has re-sent both inputs.
 

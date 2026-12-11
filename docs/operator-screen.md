@@ -83,9 +83,9 @@ handler, no `Stage`, no `Cut` and no command that sets Next. The prototype's *cl
 it on Next* model is gone because two apps writing the switcher would repeat the two-controller
 problem ADR 0001 rejects. The volunteer stages and cuts on the Stream Deck; this screen reads Next
 and moves the camera that is on it. That also removes the prototype's "take the controls" state and
-its amber takeover marker; the controls simply follow Next.
+its amber marker that said the controls had been taken; the controls simply follow Next.
 
-**A confirmation on every Live command.** The prototype asked once per Live takeover. This build
+**A confirmation on every Live command.** The prototype asked once per Live move. This build
 asks on every pan, tilt, zoom, Shot recall and Follow start on a target that is Live, which is the
 stricter reading in [`actuation-guard.md`](actuation-guard.md). The dialog names the camera, the
 exact command, the effect on the Live picture, and offers Cancel; Cancel is the guard's no-op, so the
