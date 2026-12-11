@@ -87,7 +87,7 @@ reads them.
 | `pan.countsPerDegree` | number \| null | counts/° | Derived from the pan sweep. |
 | `pan.minCounts` | integer \| null | counts | Lowest pan read-back visited at the end stops. |
 | `pan.maxCounts` | integer \| null | counts | Highest pan read-back visited at the end stops. |
-| `pan.linearAtExtremes` | boolean \| null | — | True when the worst fit residual ≤ 0.5° (operator method) or the mid-travel read-back is within 2 % of the end-stop midpoint (range method). |
+| `pan.linearAtExtremes` | boolean \| null | — | True when the worst operator-fit residual ≤ 0.5°. **Null in range mode**, which assumes linearity and cannot test it. |
 | `tilt.*` | same as `pan.*` | | Tilt equivalents. |
 | `zoom.maxPosition` | integer \| null | counts | Highest zoom position read back. The vendor range is 0–0x4000 (16384), but it is only recorded when observed. |
 | `zoom.hfovDegrees` | array of `{ position, hfov }` | counts, ° | The measured 9-point (or partial) zoom → horizontal angle-of-view table. Empty until measured. |
@@ -109,8 +109,8 @@ These describe how a number was obtained and are safe for the app to ignore:
 | --- | --- |
 | `pan.derivation` / `tilt.derivation` | `operator-protractor least-squares fit` or `mechanical-range: … linearity assumed`. |
 | `pan.maxResidualDegrees` / `tilt.maxResidualDegrees` | Worst residual of the operator fit (null in range mode). |
-| `pan.samples` / `tilt.samples` | Number of usable sweep points. |
-| `speed.method` | How °/s was measured. The tool times an absolute move of at least 20° at speed code 10 from send to completion, reads the position either side, and that includes acceleration and command latency. |
+| `pan.samples` / `tilt.samples` | Number of usable operator sweep points; null in range mode. |
+| `speed.method` | How °/s was measured. The tool times an absolute move of at least 20° at speed code 10 from the first observed motion to the last position change, polling the position either side; that includes acceleration but excludes command latency and the final settle. |
 | `speed.speedCode` | Speed code used for the measurement (10). |
 | `latencyMs.commandToMotionMethod` | Why `commandToMotion` is null and what the poll figure is, e.g. `NOT a command-to-motion measurement. …`. |
 | `latencyMs.positionPollIntervalMs` | Poll interval used for the lower bound (10 ms). |
@@ -127,15 +127,17 @@ These describe how a number was obtained and are safe for the app to ignore:
   in degrees; `linearAtExtremes` is false when the worst one exceeds 0.5°.
 - **Counts/degree, range method (fallback):** command the mechanical end stops in the settled
   position space, read the clamped span, and divide by the vendor mechanical range (pan 340°,
-  tilt 120°). This assumes the encoder is linear across the travel and is labelled as such.
+  tilt 120°). This assumes the encoder is linear across the travel and is labelled as such;
+  `linearAtExtremes` and `samples` stay null so the file does not claim a test it did not run.
 - **HFOV:** tape a target of measured width `W` at measured distance `D`; the tool computes
   `2·atan(W / (2D))`. Store the read-back zoom position with each point. Interpolate the table and
   `f_px = (W_px/2) / tan(hfov/2)` in the app; do not assume 60° or 3.5°.
 - **Speed:** `Δangle / elapsed`, with `Δangle = Δcounts / countsPerDegree`. The move must be at least
   20° of travel and at least 300 ms: a ~30-count move is dominated by the command delay and the
   acceleration ramp, so it measures latency rather than speed. Shorter moves are discarded and the
-  field stays null. The elapsed interval is send-to-completion, so it still includes acceleration
-  and command latency; that is stated in `speed.method`.
+  field stays null. The interval starts at the first observed motion and ends at the last position
+  change, so it includes acceleration but excludes command latency and the final settle; that is
+  stated in `speed.method`.
 - **Command-to-motion:** the tool cannot measure this. It polls pan/tilt every 10 ms after a small
   absolute move and records the first read-back difference in `latencyMs.positionPollLowerBoundMs`,
   with the resolution (poll interval + inquiry round trip) written into

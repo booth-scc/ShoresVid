@@ -26,7 +26,25 @@ public sealed record RunOptions(
     TimeSpan InquiryTimeout,
     int Attempts)
 {
-    public TimeSpan MoveTimeout { get; init; } = TimeSpan.FromSeconds(12);
+    /// <summary>How long to wait for a move's ACK/completion before polling the position instead.</summary>
+    public TimeSpan MoveAcceptanceTimeout { get; init; } = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>How long the observed position may take to stop changing after a move.</summary>
+    public TimeSpan SettleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan SettlePollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Consecutive unchanged observations that count as "the head has stopped".</summary>
+    public int SettleStableReads { get; init; } = 3;
+
+    /// <summary>Poll interval while timing a speed move's motion window.</summary>
+    public TimeSpan SpeedPollInterval { get; init; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>
+    /// Observe for at least this long before accepting stability: a move does not start within
+    /// one poll interval, so the unchanged pre-move position would otherwise look settled.
+    /// </summary>
+    public TimeSpan SettleMinimum { get; init; } = TimeSpan.FromSeconds(2);
 
     public bool ProbeNetwork { get; init; } = true;
 
@@ -64,6 +82,10 @@ public sealed class CalibrationRunner
     private readonly TextWriter _out;
     private readonly TextWriter _error;
     private readonly Func<string, string?> _prompt;
+
+    /// <summary>Set per camera: how this run observes that the head has actually stopped.</summary>
+    private Func<CancellationToken, Task<PtzSample>> _observe = _ =>
+        Task.FromException<PtzSample>(new InvalidOperationException("No position observer is configured."));
 
     public CalibrationRunner(TextWriter output, TextWriter error, Func<string, string?> prompt)
     {
@@ -105,6 +127,9 @@ public sealed class CalibrationRunner
 
             CalibrationStore.Upsert(file, camera);
             file.MeasuredAt = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture);
+            file.Notes =
+                "Measured by tools/ShoresVid.Calibration. Null fields were not measured; " +
+                "referenceDefaults are vendor values, not measurements.";
             CalibrationStore.Save(options.OutputPath, file);
             measured++;
             _out.WriteLine($"   wrote {spec.Id} to {options.OutputPath}");
@@ -141,6 +166,13 @@ public sealed class CalibrationRunner
             transport,
             timeout: options.InquiryTimeout,
             attempts: options.Attempts);
+
+        _observe = async observeToken =>
+        {
+            var panTilt = await session.ReadPanTiltAsync(observeToken).ConfigureAwait(false);
+            var zoom = await session.ReadZoomAsync(observeToken).ConfigureAwait(false);
+            return new PtzSample(panTilt.PanCounts, panTilt.TiltCounts, zoom);
+        };
 
         try
         {
@@ -201,8 +233,8 @@ public sealed class CalibrationRunner
             {
                 Method =
                     $"absolute move of at least {CalibrationMath.MinimumSpeedTravelDegrees:0} deg at " +
-                    $"speed code {SpeedCode}, timed send-to-completion with the position read back " +
-                    "before and after; includes acceleration and command latency",
+                    $"speed code {SpeedCode}, timed from the first observed motion to the last " +
+                    "position change by polling; excludes command latency and the final settle",
                 SpeedCode = SpeedCode,
             },
             ReferenceDefaults = new ReferenceDefaults(),
@@ -224,6 +256,20 @@ public sealed class CalibrationRunner
         var tiltRange = RangeFrom(endStopResults, "tilt", space);
         _out.WriteLine(
             $"   visited pan {panRange.Min}-{panRange.Max}, tilt {tiltRange.Min}-{tiltRange.Max}");
+
+        // A camera that was still moving when the end stops were read can produce an inverted or
+        // collapsed range. Refuse it explicitly rather than letting the sweep arithmetic fail.
+        foreach (var (axis, range) in new[] { ("pan", panRange), ("tilt", tiltRange) })
+        {
+            if (range.Min >= range.Max)
+            {
+                throw new ViscaFailure(
+                    ViscaFailureKind.Measurement,
+                    spec.Ip,
+                    $"The {axis} end stops did not separate (min {range.Min}, max {range.Max} counts). " +
+                    "The camera was still moving or the position read-back is stale; nothing was written.");
+            }
+        }
 
         var assumptions = new SweepAssumptions(space, panRange, tiltRange);
         var plan = CalibrationPlan.Build(spec, assumptions);
@@ -310,14 +356,16 @@ public sealed class CalibrationRunner
         measured.Pan.CountsPerDegree ??= previous.Pan.CountsPerDegree;
         measured.Pan.MinCounts ??= previous.Pan.MinCounts;
         measured.Pan.MaxCounts ??= previous.Pan.MaxCounts;
-        measured.Pan.LinearAtExtremes ??= previous.Pan.LinearAtExtremes;
         measured.Pan.Derivation ??= previous.Pan.Derivation;
 
         measured.Tilt.CountsPerDegree ??= previous.Tilt.CountsPerDegree;
         measured.Tilt.MinCounts ??= previous.Tilt.MinCounts;
         measured.Tilt.MaxCounts ??= previous.Tilt.MaxCounts;
-        measured.Tilt.LinearAtExtremes ??= previous.Tilt.LinearAtExtremes;
         measured.Tilt.Derivation ??= previous.Tilt.Derivation;
+
+        // LinearAtExtremes is deliberately not carried forward: a range run overwrites the
+        // counts-per-degree with a value derived by assuming linearity, so a flag from an earlier
+        // operator fit would claim a test this run did not perform.
     }
 
     /// <summary>Executes exactly the datagrams the plan names, one per step, collecting read-backs.</summary>
@@ -570,11 +618,14 @@ public sealed class CalibrationRunner
             mechanicalSpanDegrees);
         calibration.Derivation =
             "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed";
-        var span = calibration.MaxCounts.Value - calibration.MinCounts.Value;
-        var midpointTolerance = Math.Max(50, span * 0.02);
-        calibration.LinearAtExtremes =
-            Math.Abs(range.Mid - (calibration.MinCounts.Value + calibration.MaxCounts.Value) / 2.0)
-            <= midpointTolerance;
+
+        // This method cannot test linearity: it assumes it. Leaving the flag null says so; a
+        // midpoint comparison would instead claim a linearity test that never happened (and would
+        // report "non-linear" for a mount whose zero is not the middle of its travel, as on tilt).
+        calibration.LinearAtExtremes = null;
+
+        // The nine sweep points exist only to carry operator readings; this run has none.
+        calibration.Samples = null;
         _out.WriteLine(
             $"   {axis} range: {calibration.CountsPerDegree:0.###} counts/deg from " +
             $"{calibration.MinCounts}..{calibration.MaxCounts} over {mechanicalSpanDegrees} deg");
@@ -664,30 +715,86 @@ public sealed class CalibrationRunner
             SpeedCode,
             SpeedCode);
 
-        var stopwatch = Stopwatch.StartNew();
-        var reply = await session
-            .SendCommandAsync(payload, options.MoveTimeout, cancellationToken)
+        await session
+            .SendMoveAsync(payload, options.MoveAcceptanceTimeout, cancellationToken)
             .ConfigureAwait(false);
-        stopwatch.Stop();
-        EnsureCompletion(reply, "speed move");
 
-        await Task.Delay(150, cancellationToken).ConfigureAwait(false);
-        var end = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-        var endCounts = ToCounts(pan ? end.PanCounts : end.TiltCounts, space);
+        // Time the motion window from the first changed position to the last changed position.
+        // The completion reply cannot time it: it is not dependable on this firmware.
+        var window = await MeasureMotionWindowAsync(
+                session, pan, current, space, options, cancellationToken)
+            .ConfigureAwait(false);
+        if (window is null)
+        {
+            _out.WriteLine(
+                $"   speed ({(pan ? "pan" : "tilt")}): discarded, no motion window could be observed.");
+            return null;
+        }
 
         var speed = CalibrationMath.SpeedFromReadBacks(
-            current, endCounts, countsPerDegree, stopwatch.Elapsed);
+            current, window.Value.EndCounts, countsPerDegree, window.Value.Duration);
         if (speed is null)
         {
             _out.WriteLine(
                 $"   speed ({(pan ? "pan" : "tilt")}): discarded, the move took " +
-                $"{stopwatch.Elapsed.TotalMilliseconds:0} ms over " +
-                $"{Math.Abs(endCounts - current) / countsPerDegree:0.#} deg, which is too short to " +
-                "separate from command latency.");
+                $"{window.Value.Duration.TotalMilliseconds:0} ms over " +
+                $"{Math.Abs(window.Value.EndCounts - current) / countsPerDegree:0.#} deg, " +
+                "which is too short to separate from command latency.");
             return null;
         }
 
         return speed.DegreesPerSecond;
+    }
+
+    /// <summary>
+    /// Times the part of a move where the axis is actually changing, by polling until the position
+    /// first moves and then until it stops. This excludes command latency and the final settle,
+    /// neither of which belongs in a degrees-per-second figure.
+    /// </summary>
+    private async Task<(int EndCounts, TimeSpan Duration)?> MeasureMotionWindowAsync(
+        ViscaSession session,
+        bool pan,
+        int startCounts,
+        PositionSpace space,
+        RunOptions options,
+        CancellationToken cancellationToken)
+    {
+        var elapsed = Stopwatch.StartNew();
+        var last = startCounts;
+        var stableReads = 0;
+        TimeSpan? firstMotion = null;
+
+        while (elapsed.Elapsed < options.SettleTimeout)
+        {
+            await Task.Delay(options.SpeedPollInterval, cancellationToken).ConfigureAwait(false);
+            var position = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
+            var counts = ToCounts(pan ? position.PanCounts : position.TiltCounts, space);
+
+            if (firstMotion is null)
+            {
+                if (counts != startCounts)
+                {
+                    firstMotion = elapsed.Elapsed;
+                    last = counts;
+                }
+
+                continue;
+            }
+
+            stableReads = counts == last ? stableReads + 1 : 0;
+            last = counts;
+            if (stableReads >= options.SettleStableReads)
+            {
+                // The motion stopped somewhere before the stability tail was confirmed; subtract
+                // the tail so the window ends at the last observed change, not at the third equal read.
+                var tail = TimeSpan.FromTicks(
+                    options.SpeedPollInterval.Ticks * (options.SettleStableReads - 1));
+                var duration = elapsed.Elapsed - firstMotion.Value - tail;
+                return (counts, duration < TimeSpan.Zero ? TimeSpan.Zero : duration);
+            }
+        }
+
+        return null;
     }
 
     private async Task MeasureLatencyAndAccuracyAsync(
@@ -800,11 +907,10 @@ public sealed class CalibrationRunner
         RunOptions options,
         CancellationToken cancellationToken)
     {
-        var reply = await session
-            .SendCommandAsync(payload, options.MoveTimeout, cancellationToken)
+        await session
+            .SendMoveAsync(payload, options.MoveAcceptanceTimeout, cancellationToken)
             .ConfigureAwait(false);
-        EnsureCompletion(reply, "pan/tilt move");
-        await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+        await SettleAsync(options, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task MoveZoomAsync(
@@ -813,31 +919,50 @@ public sealed class CalibrationRunner
         RunOptions options,
         CancellationToken cancellationToken)
     {
-        var reply = await session
-            .SendCommandAsync(ViscaCommands.ZoomAbsolute(position), options.MoveTimeout, cancellationToken)
+        await session
+            .SendMoveAsync(
+                ViscaCommands.ZoomAbsolute(position),
+                options.MoveAcceptanceTimeout,
+                cancellationToken)
             .ConfigureAwait(false);
-        EnsureCompletion(reply, $"zoom move to 0x{position:X4}");
-        await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+        await SettleAsync(options, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void EnsureCompletion(ViscaReply reply, string what)
+    /// <summary>
+    /// Watches the position until the head has stopped. The X4 Ultra does not reliably send a
+    /// completion for a moving command, and a full-speed pan takes about 20 s, so a fixed delay or
+    /// the completion reply is not evidence that the move finished. The observation is REST-based
+    /// so it adds no VISCA datagrams to the reviewed packet plan.
+    /// </summary>
+    private async Task SettleAsync(RunOptions options, CancellationToken cancellationToken)
     {
-        switch (reply)
+        try
         {
-            case ViscaReply.Completion:
-                return;
-            case ViscaReply.Error error:
-                throw new ViscaFailure(
-                    ViscaFailureKind.CameraError,
-                    "camera",
-                    $"The camera rejected the {what}: {error.Description}");
-            default:
-                throw new ViscaFailure(
-                    ViscaFailureKind.Measurement,
-                    "camera",
-                    $"The {what} did not complete (got {reply.GetType().Name}).");
+            await MotionSettle.WaitUntilStableAsync(
+                    _observe,
+                    options.SettlePollInterval,
+                    options.SettleStableReads,
+                    options.SettleMinimum,
+                    options.SettleTimeout,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException exception)
+        {
+            throw new ViscaFailure(
+                ViscaFailureKind.Measurement,
+                "camera",
+                "The move did not settle, so the read-back cannot be trusted. " +
+                "The camera may still be travelling or the REST position may be stale.",
+                exception.Message);
         }
     }
+
+    /// <summary>
+    /// Confirms a move has stopped by reading the VISCA position inquiries until they are
+    /// unchanged. The REST position was tried first, but this firmware serves it from a cache that
+    /// updated only about every 3 s, which is long enough to mistake a moving head for a settled one.
+    /// </summary>
 
     private static AxisRange RangeFrom(IReadOnlyList<StepResult> endStops, string axis, PositionSpace space)
     {

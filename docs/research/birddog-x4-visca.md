@@ -40,10 +40,10 @@ Legend:
 | Absolute zoom | `81 01 04 47 0p0q0r0s FF` | VENDOR | S1 |
 | Pan mechanical range | ±170° | VENDOR | S2 p7 |
 | Tilt mechanical range | −30° … +90° | VENDOR | S2 p7 |
-| Counts ↔ degrees | **not published**; plausible mappings differ by ~20 %, and known BirdDog-model scales differ by ~36 % | OUTSTANDING | S1, S2, S8 |
-| Position-space zero | **unknown**: signed centre-zero vs unsigned `0x8000` centre both fit the docs | OUTSTANDING | S1, S4 |
-| Linearity over full range | **unknown** | OUTSTANDING | — |
-| Zoom position range | `0x0000`–`0x4000` (0–16384), meaning of 0 = wide or tele **unverified** | VENDOR (range) / OUTSTANDING (direction) | S4 |
+| Counts ↔ degrees | **14.4 counts/°** on pan and tilt, all three X4 Ultras, from the clamped end-stop span over the vendor mechanical range | MEASURED (range method, 2026-12-10) | `calibration/cameras.json` |
+| Position-space zero | **signed** 16-bit. Zero is the mount reference, not the middle of travel: tilt zero sits 30° above the low stop | MEASURED (2026-12-10) | `calibration/cameras.json` |
+| Linearity over full range | **assumed** by the end-stop method; not yet measured point-by-point | OUTSTANDING (protractor sweep) | — |
+| Zoom position range | `0x0000`–`0x4000` (0–16384) confirmed on the wire; meaning of 0 = wide or tele still **unverified** | MEASURED (range) / OUTSTANDING (direction) | S4, `calibration/cameras.json` |
 | Horizontal AOV | 60° (W) – 3.5° (T), 20× optical, f = 6.25–125 mm | VENDOR | S2 p7 |
 | AOV vs zoom position | **no published curve**; three candidate models disagree 5× at mid-zoom | OUTSTANDING | S2 |
 | Pan speed codes | `0–24` (Direct) / `01–24` (Absolute); extended `0–255` | VENDOR | S1 |
@@ -62,6 +62,31 @@ Legend:
 | Command → first motion | **not measured** | OUTSTANDING | — |
 | NDI HX3 glass-to-glass | **≤ 100 ms** certification target ("under 100 ms on average") = up to ~6 frames at 60 fps | VENDOR | S7 |
 | NDI preview latency on this PC | **not measured** | OUTSTANDING | — |
+
+#### Measured on the rig, 2026-12-10
+
+The three X4 Ultras answered on UDP 52381 and were measured with `tools/ShoresVid.Calibration`
+(firmware `X4E_FW6.2.04`). The full record is `calibration/cameras.json`; the procedure is
+`docs/calibration/runbook.md`.
+
+| Camera | Home pan/tilt (counts) | Home zoom | Pan end stops | Tilt end stops | counts/° |
+| --- | --- | --- | --- | --- | --- |
+| cam-1 | −997 / −78 | `0x1302` | −2448 … +2448 | −432 … +1296 | 14.4 both |
+| cam-3 | +10 / −61 | `0x1A2D` | −2448 … +2448 | −432 … +1296 | 14.4 both |
+| cam-4 | −682 / −192 | `0x0000` | −2448 … +2448 | −432 … +1296 | 14.4 both |
+
+The 14.4 counts/° is the vendor mechanical range divided by the clamped span (340° pan, 120° tilt);
+linearity is assumed, not yet tested. The number coincidentally matches the reference app's
+PTZOptics constant, which is a reason to verify it with the protractor, not to copy it. Tilt is not
+symmetric about zero: 0 is 30° above the low stop, so it is not the midpoint of travel.
+
+The position scale is stable across the three cameras and both axes, so a swapped X4 should be
+re-checked (end stops, home, zoom) rather than assumed identical. HFOV, the wide/tele direction,
+speed in °/s and optical command-to-motion remain unmeasured until the protractor/tape session.
+
+An absolute move is acknowledged but the completion reply is not a dependable "move finished"
+signal on this firmware; a full 340° pan at speed code 10 takes about 20 s. The tool confirms every
+move by polling `81 09 06 12` / `81 09 04 47` until the position is unchanged.
 
 ---
 

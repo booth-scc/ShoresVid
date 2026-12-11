@@ -23,7 +23,7 @@ public class CalibrationRunnerTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private RunOptions Options(string outputPath) => new(
+    private static RunOptions Options(string outputPath) => new(
         outputPath,
         PositionSpace.Signed,
         AngleSource.Range,
@@ -32,11 +32,15 @@ public class CalibrationRunnerTests : IDisposable
         Attempts: 1)
     {
         ProbeNetwork = false,
-        MoveTimeout = TimeSpan.FromSeconds(2),
+        MoveAcceptanceTimeout = TimeSpan.FromMilliseconds(5),
+        SettlePollInterval = TimeSpan.FromMilliseconds(1),
+        SettleStableReads = 2,
+        SettleMinimum = TimeSpan.Zero,
+        SettleTimeout = TimeSpan.FromSeconds(1),
     };
 
     [Fact]
-    public async Task A_live_run_sends_the_datagrams_the_dry_run_prints_for_the_same_assumed_answers()
+    public async Task A_live_run_sends_the_plan_the_dry_run_prints_and_polls_until_each_move_settles()
     {
         // The dry run assumes these read-backs; the simulated camera clamps to exactly these limits,
         // so both sides build their plan from identical inputs. The test parses the *rendered* dry run,
@@ -48,15 +52,26 @@ public class CalibrationRunnerTests : IDisposable
 
         Assert.Equal(plan.Count, printedPlan.Length);
 
-        // The whole live run, not just a prefix: the plan, then the derived moves the runner computes
-        // from the fit. Their inputs are deterministic from the plan's assumptions, so the expected
-        // tail can be built here with the same public builders the runner uses.
-        var expected = new List<string>(printedPlan);
-        var sequence = (uint)plan.Count;
+        // The live run sends the plan's payloads in order. Each move is followed by three position
+        // observations (pan/tilt then zoom) before the next plan step: the initial read plus the two
+        // unchanged reads that prove the head has stopped. Sequence numbers are not compared here:
+        // they continue across the settle polls, and ViscaSessionTests owns that rule.
+        var expected = new List<string>();
+        for (var i = 0; i < plan.Count; i++)
+        {
+            var payload = PayloadOf(printedPlan[i]);
+            expected.Add(payload);
 
-        // The runner reads the resting position before it builds the derived moves.
-        expected.Add(ViscaPacket.Hex(
-            ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), ++sequence)));
+            if (plan[i] is PlanStep.Move or PlanStep.Zoom)
+            {
+                AddSettleObservations(expected);
+            }
+        }
+
+        // The whole live run, not just the prefix: the derived moves the runner computes from the
+        // fit, with the same public builders the runner uses.
+        expected.Add(PayloadOf(ViscaPacket.Hex(
+            ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), 1))));
 
         var coldFit = (assumptions.Pan.Max - assumptions.Pan.Min) / 340.0; // PanMechanicalSpanDegrees
         var homePan = assumptions.Pan.Mid;
@@ -65,11 +80,19 @@ public class CalibrationRunnerTests : IDisposable
 
         foreach (var move in derived)
         {
-            expected.Add(ViscaPacket.Hex(ViscaPacket.Command(move.Payload, ++sequence)));
+            expected.Add(PayloadOf(ViscaPacket.Hex(ViscaPacket.Command(move.Payload, 1))));
 
-            // The runner polls the position after the latency move and after each accuracy move.
-            expected.Add(ViscaPacket.Hex(
-                ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), ++sequence)));
+            if (move.Purpose == DerivedPurpose.Latency)
+            {
+                // The latency probe polls once; the simulated move is visible on that read.
+                expected.Add(PayloadOf(ViscaPacket.Hex(
+                    ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), 1))));
+                continue;
+            }
+
+            AddSettleObservations(expected);
+            expected.Add(PayloadOf(ViscaPacket.Hex(
+                ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), 1))));
         }
 
         var camera = new SimulatedCamera();
@@ -83,10 +106,27 @@ public class CalibrationRunnerTests : IDisposable
 
         Assert.Equal(1, summary.Measured);
 
-        var sent = camera.Sent.Select(bytes => ViscaPacket.Hex(bytes)).ToArray();
+        var sent = camera.Sent
+            .Select(bytes => PayloadOf(ViscaPacket.Hex(bytes)))
+            .ToArray();
         Assert.Equal(expected.Count, sent.Length);
         Assert.Equal(expected, sent);
     }
+
+    private static void AddSettleObservations(List<string> expected)
+    {
+        for (var read = 0; read < 3; read++)
+        {
+            expected.Add(PayloadOf(ViscaPacket.Hex(
+                ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), 1))));
+            expected.Add(PayloadOf(ViscaPacket.Hex(
+                ViscaPacket.Inquiry(ViscaCommands.ZoomPositionInquiry(), 1))));
+        }
+    }
+
+    /// <summary>The payload of a rendered datagram, with the 8-byte VISCA header removed.</summary>
+    private static string PayloadOf(string datagram) =>
+        string.Join(' ', datagram.Split(' ').Skip(ViscaPacket.HeaderLength));
 
     /// <summary>The datagram lines of a dry-run report, in the order they were printed.</summary>
     private static IEnumerable<string> HexDatagrams(string rendered) =>
@@ -206,6 +246,11 @@ public class CalibrationRunnerTests : IDisposable
         // Fields this run did measure are the run's own.
         Assert.Equal("signed", written.Mount.PositionSpace);
         Assert.NotNull(written.Pan.CountsPerDegree);
+
+        // The previous operator fit said "linear"; this range run replaced the fit by assuming
+        // linearity, so carrying the old flag forward would be a false claim.
+        Assert.Null(written.Pan.LinearAtExtremes);
+        Assert.Null(written.Tilt.LinearAtExtremes);
     }
 
     [Fact]
@@ -226,8 +271,20 @@ public class CalibrationRunnerTests : IDisposable
         Assert.True(written.Pan.CountsPerDegree > 0);
         Assert.Equal("signed", written.Mount.PositionSpace);
 
+        // The range method assumes linearity; it must not claim to have tested it, and its nine
+        // sweep points are not operator samples.
+        Assert.Null(written.Pan.LinearAtExtremes);
+        Assert.Null(written.Tilt.LinearAtExtremes);
+        Assert.Null(written.Pan.Samples);
+        Assert.Null(written.Tilt.Samples);
+
         // No zoom wide end is established in a non-interactive run, so speed is skipped rather than
         // derived from a latency-dominated move.
         Assert.Null(written.Speed.PanDegPerSecondWide);
+
+        // The file-level note must stop claiming that no powered run ever completed.
+        Assert.DoesNotContain(
+            "No powered calibration run",
+            CalibrationStore.Load(outputPath).Notes ?? string.Empty);
     }
 }

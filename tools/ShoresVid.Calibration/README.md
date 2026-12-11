@@ -44,9 +44,11 @@ ShoresVid.Calibration [options]
 that no packets were sent. It uses the **same plan builder** the live run uses, with the assumed
 read-backs printed at the top. Those packets are what a live run would send if the camera's answers
 matched the assumptions — the live run branches on the endpoint read-backs and on the operator's
-position-space answer, so a camera that answers differently produces a different prefix. The steps
-whose targets depend on the counts-per-degree fit (speed, latency, accuracy) are printed from the same
-builders the runner uses, separately, because they cannot exist before the fit.
+position-space answer, so a camera that answers differently produces a different prefix. After every
+move the live run also polls the position until the head has stopped (see below); those settle
+inquiries are not part of the plan, so the live sequence numbers continue past the printed ones. The
+steps whose targets depend on the counts-per-degree fit (speed, latency, accuracy) are printed from
+the same builders the runner uses, separately, because they cannot exist before the fit.
 
 The calibration file is created by the first successful run. There is no skeleton writer: the file on
 disk is the record, and the tool never overwrites a field it did not measure (see below).
@@ -67,6 +69,12 @@ disk is the record, and the tool never overwrites a field it did not measure (se
 8. Polls position every 10 ms after a small move and records a command-to-motion **lower bound**, then
    commands five positions for absolute-position accuracy.
 
+Every pan, tilt and zoom move is confirmed by reading the position inquiries until they are
+unchanged (three reads, at least 2 s, 60 s cap), not by trusting the completion reply. Firmware
+6.2.04 acknowledges a move but does not send a dependable completion while the head travels, and a
+full-speed pan at speed code 10 takes about 20 s: a short fixed delay reads the position the head is
+still leaving, which is how the first end-stop run produced a collapsed range.
+
 Steps 1–6 are the plan `--dry-run` prints. `status` becomes `calibrated` only when every measured
 block is populated *and* an optical command-to-motion figure has been recorded; a tool-only run leaves
 `partial`, because the tool cannot measure that delay. A re-run only fills fields it measured: a
@@ -82,11 +90,16 @@ and continues with the others. Exit code is 1 if any selected camera failed.
   `latencyMs.positionPollLowerBoundMs` instead, with `resolution = poll interval + inquiry round
   trip` stated in `commandToMotionMethod`. Only the optical LED/240 fps method in the research
   runbook can fill the real figure, and then `commandToMotion` is typed in by hand.
-- Speed is averaged over a move of at least 20° that lasts at least 300 ms, timed send-to-completion
-  and derived from the read-backs either side. A shorter move measures the command delay, not the
+- Speed is averaged over a move of at least 20° that lasts at least 300 ms, timed from the first
+  observed motion to the last position change by polling, then derived from the read-backs either
+  side. Command latency and the final settle are excluded. A shorter move measures the poll, not the
   servo, so it is discarded and the field stays null; `speed.method` says how it was taken.
 - `--angles range` assumes the encoder is linear over the vendor mechanical range and is labelled
-  as such. It is a fallback, not the documented operator method.
+  as such. It leaves `linearAtExtremes` and `samples` **null**: it has no operator readings, so it
+  must not claim that linearity was tested. It is a fallback, not the documented operator method.
+- The completion reply is not a move-finished signal on this camera; the settle polls are position
+  inquiries, so a live log shows more datagrams than the printed plan. The plan's payloads are still
+  sent in order.
 - The position-reply layout is spec-derived and not vendor-documented
   ([research §2.2](../../docs/research/birddog-x4-visca.md)). An unexpected reply shape fails loudly;
   capture one reply and pin the layout before trusting a result.

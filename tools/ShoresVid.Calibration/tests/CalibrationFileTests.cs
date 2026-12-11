@@ -24,25 +24,55 @@ public class CalibrationFileTests
     }
 
     [Fact]
-    public void The_committed_file_has_all_four_cameras_and_no_measurements_yet()
+    public void The_committed_file_records_the_x4s_and_leaves_the_maki_fixed()
     {
         var file = CalibrationStore.Load(RepoFile());
 
         Assert.Equal(1, file.SchemaVersion);
-        Assert.Null(file.MeasuredAt);
+        Assert.NotNull(file.MeasuredAt);
         Assert.Equal(["cam-1", "cam-2s", "cam-3", "cam-4"], file.Cameras.Select(c => c.Id));
 
-        foreach (var camera in file.Cameras)
+        var maki = Assert.Single(file.Cameras, c => c.Id == "cam-2s");
+        Assert.True(maki.Fixed);
+        Assert.Equal("fixed", maki.Status);
+        Assert.Null(maki.Mount.HomePanCounts);
+        Assert.Null(maki.Mount.HomeTiltCounts);
+        Assert.Null(maki.Pan.CountsPerDegree);
+        Assert.Null(maki.Tilt.CountsPerDegree);
+        Assert.Empty(maki.Zoom.HfovDegrees);
+        Assert.Null(maki.Speed.PanDegPerSecondWide);
+        Assert.Null(maki.LatencyMs.CommandToMotion);
+        Assert.Null(maki.LatencyMs.PositionPollLowerBoundMs);
+
+        foreach (var x4 in file.Cameras.Where(c => c.Id != "cam-2s"))
         {
-            Assert.Null(camera.Mount.HomePanCounts);
-            Assert.Null(camera.Mount.HomeTiltCounts);
-            Assert.Null(camera.Pan.CountsPerDegree);
-            Assert.Null(camera.Tilt.CountsPerDegree);
-            Assert.Empty(camera.Zoom.HfovDegrees);
-            Assert.Null(camera.Speed.PanDegPerSecondWide);
-            Assert.Null(camera.LatencyMs.CommandToMotion);
-            Assert.Null(camera.LatencyMs.PositionPollLowerBoundMs);
-            Assert.Null(camera.LatencyMs.AbsolutePositionAccuracyCounts);
+            Assert.False(x4.Fixed);
+            Assert.Contains(x4.Status, new[] { "partial", "calibrated" });
+            Assert.Contains(x4.Mount.PositionSpace, new[] { "signed", "unsigned" });
+            Assert.NotNull(x4.Mount.HomePanCounts);
+            Assert.NotNull(x4.Mount.HomeTiltCounts);
+            Assert.True(x4.Pan.CountsPerDegree > 0);
+            Assert.True(x4.Tilt.CountsPerDegree > 0);
+            Assert.NotNull(x4.Pan.MinCounts);
+            Assert.NotNull(x4.Pan.MaxCounts);
+
+            // This session measured the travel and the poll bound, not the optical delay or the
+            // HFOV table; those stay null/empty until the operator session fills them.
+            Assert.Empty(x4.Zoom.HfovDegrees);
+            Assert.Null(x4.Speed.PanDegPerSecondWide);
+            Assert.Null(x4.LatencyMs.CommandToMotion);
+            Assert.NotNull(x4.LatencyMs.PositionPollLowerBoundMs);
+            Assert.NotNull(x4.LatencyMs.AbsolutePositionAccuracyCounts);
+
+            // A range-derived fit assumes linearity and has no operator samples; neither may be
+            // recorded as if it had been tested.
+            if (x4.Pan.Derivation?.StartsWith("mechanical-range", StringComparison.Ordinal) == true)
+            {
+                Assert.Null(x4.Pan.LinearAtExtremes);
+                Assert.Null(x4.Pan.Samples);
+                Assert.Null(x4.Tilt.LinearAtExtremes);
+                Assert.Null(x4.Tilt.Samples);
+            }
         }
     }
 
@@ -80,9 +110,8 @@ public class CalibrationFileTests
             foreach (var axis in new[] { "pan", "tilt" })
             {
                 Assert.True(
-                    camera.GetProperty(axis).TryGetProperty(key, out var value),
+                    camera.GetProperty(axis).TryGetProperty(key, out _),
                     $"{camera.GetProperty("id").GetString()}.{axis}.{key} is missing");
-                Assert.Equal(JsonValueKind.Null, value.ValueKind);
             }
         }
     }

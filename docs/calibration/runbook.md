@@ -90,12 +90,19 @@ The interactive run does, in order:
    `0x0000` is the wide end. At each, type the visible target width and the distance in metres.
    Blank skips that point; at least two points are needed for a usable table.
 9. **Speed.** Times an absolute move of at least 20° at speed code 10 at wide and tele, for pan and
-   for tilt, reading the position before and after. It is labelled as send-to-completion, so it
-   includes acceleration and command latency. A move shorter than 20° or 300 ms is discarded rather
-   than reported: over a few dozen counts the command delay, not the servo, sets the number.
+   for tilt, reading the position before and after. The clock runs from the first observed motion to
+   the last position change, so it excludes command latency and the final settle but includes
+   acceleration. A move shorter than 20° or 300 ms is discarded rather than reported: over a few
+   dozen counts the poll interval, not the servo, sets the number.
 10. **Latency and accuracy.** Polls position every 10 ms after a small move and records a
     command-to-motion **lower bound** in `positionPollLowerBoundMs` (never in `commandToMotion`),
     then commands five positions around home and records the worst count error.
+
+Each read-back is taken only after the position inquiry has been unchanged for three polls (at
+least 2 s, 60 s cap). Do not replace this with "wait for completion plus a short delay": on firmware
+6.2.04 the completion can arrive before the head moves, and a full 340° pan at speed code 10 takes
+about 20 s. If a run reports that the end stops did not separate, that is this failure mode, not a
+camera fault.
 
 The tool writes `calibration/cameras.json` after each successful camera and leaves every other
 entry untouched. `measuredAt` is refreshed. `status` becomes `calibrated` only when pan, tilt, zoom,
@@ -107,8 +114,9 @@ and §5.
 
 For a quick check, `--angles range` (or `--non-interactive`) derives counts/degree from the visited
 end stops over the vendor mechanical range, and skips the HFOV table and speed measurements. It is
-labelled in `pan.derivation`/`tilt.derivation` as assuming linearity. It is **not** a substitute for
-the operator run when Follow will be trusted at tele.
+labelled in `pan.derivation`/`tilt.derivation` as assuming linearity, and it leaves
+`linearAtExtremes` and `samples` null because it has no operator readings. It is **not** a substitute
+for the operator run when Follow will be trusted at tele.
 
 ## 5. What to record
 

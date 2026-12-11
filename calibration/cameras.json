@@ -1,45 +1,45 @@
 {
   "schemaVersion": 1,
-  "measuredAt": null,
+  "measuredAt": "2026-12-10T20:51:35.0797647-05:00",
   "tool": "tools/ShoresVid.Calibration",
-  "notes": "No powered calibration run has completed. Every measured field is null; referenceDefaults holds documented vendor numbers only, not measurements.",
+  "notes": "Measured by tools/ShoresVid.Calibration. Null fields were not measured; referenceDefaults are vendor values, not measurements.",
   "cameras": [
     {
       "id": "cam-1",
       "model": "BirdDog X4 Ultra",
       "ip": "192.168.10.183",
       "fixed": false,
-      "status": "uncalibrated",
+      "status": "partial",
       "notes": "Back left, seen from the booth. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
         "position": null,
         "inverted": null,
-        "positionSpace": null,
-        "homePanCounts": null,
-        "homeTiltCounts": null
+        "positionSpace": "signed",
+        "homePanCounts": -997,
+        "homeTiltCounts": -78
       },
       "pan": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -2448,
+        "maxCounts": 2448,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "tilt": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -432,
+        "maxCounts": 1296,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "zoom": {
-        "maxPosition": null,
+        "maxPosition": 16384,
         "hfovDegrees": [],
-        "homePosition": null,
+        "homePosition": 4866,
         "wideEnd": null
       },
       "speed": {
@@ -52,13 +52,13 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": null,
-        "absolutePositionAccuracyCounts": null,
+        "positionPollLowerBoundMs": 108.0947,
+        "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
-        "commandToMotionMethod": null,
-        "positionPollIntervalMs": null,
-        "absolutePositionAccuracyMeanCounts": null,
-        "absolutePositionAccuracySamples": null
+        "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",
+        "positionPollIntervalMs": 10,
+        "absolutePositionAccuracyMeanCounts": 0,
+        "absolutePositionAccuracySamples": 5
       },
       "referenceDefaults": {
         "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
@@ -134,37 +134,37 @@
       "model": "BirdDog X4 Ultra",
       "ip": "192.168.10.149",
       "fixed": false,
-      "status": "uncalibrated",
+      "status": "partial",
       "notes": "High on the back wall above the Maki. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
         "position": null,
         "inverted": null,
-        "positionSpace": null,
-        "homePanCounts": null,
-        "homeTiltCounts": null
+        "positionSpace": "signed",
+        "homePanCounts": 10,
+        "homeTiltCounts": -61
       },
       "pan": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -2448,
+        "maxCounts": 2448,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "tilt": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -432,
+        "maxCounts": 1296,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "zoom": {
-        "maxPosition": null,
+        "maxPosition": 16384,
         "hfovDegrees": [],
-        "homePosition": null,
+        "homePosition": 6701,
         "wideEnd": null
       },
       "speed": {
@@ -177,13 +177,13 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": null,
-        "absolutePositionAccuracyCounts": null,
+        "positionPollLowerBoundMs": 390.1233,
+        "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
-        "commandToMotionMethod": null,
-        "positionPollIntervalMs": null,
-        "absolutePositionAccuracyMeanCounts": null,
-        "absolutePositionAccuracySamples": null
+        "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",
+        "positionPollIntervalMs": 10,
+        "absolutePositionAccuracyMeanCounts": 0,
+        "absolutePositionAccuracySamples": 5
       },
       "referenceDefaults": {
         "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
@@ -201,37 +201,37 @@
       "model": "BirdDog X4 Ultra",
       "ip": "192.168.10.136",
       "fixed": false,
-      "status": "uncalibrated",
+      "status": "partial",
       "notes": "Near the stage, far right. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
         "position": null,
         "inverted": null,
-        "positionSpace": null,
-        "homePanCounts": null,
-        "homeTiltCounts": null
+        "positionSpace": "signed",
+        "homePanCounts": -682,
+        "homeTiltCounts": -192
       },
       "pan": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -2448,
+        "maxCounts": 2448,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "tilt": {
-        "countsPerDegree": null,
-        "minCounts": null,
-        "maxCounts": null,
+        "countsPerDegree": 14.4,
+        "minCounts": -432,
+        "maxCounts": 1296,
         "linearAtExtremes": null,
-        "derivation": null,
+        "derivation": "mechanical-range: visited end-stop span / vendor mechanical range; linearity assumed",
         "maxResidualDegrees": null,
         "samples": null
       },
       "zoom": {
-        "maxPosition": null,
+        "maxPosition": 16384,
         "hfovDegrees": [],
-        "homePosition": null,
+        "homePosition": 0,
         "wideEnd": null
       },
       "speed": {
@@ -244,13 +244,13 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": null,
-        "absolutePositionAccuracyCounts": null,
+        "positionPollLowerBoundMs": 137.6881,
+        "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
-        "commandToMotionMethod": null,
-        "positionPollIntervalMs": null,
-        "absolutePositionAccuracyMeanCounts": null,
-        "absolutePositionAccuracySamples": null
+        "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",
+        "positionPollIntervalMs": 10,
+        "absolutePositionAccuracyMeanCounts": 0,
+        "absolutePositionAccuracySamples": 5
       },
       "referenceDefaults": {
         "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
