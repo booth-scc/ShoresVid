@@ -1,0 +1,46 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'integration/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The app lives in the solution. The prototypes and the calibration tool are deliberately
+      # outside it, so each suite is run explicitly; a suite that is absent on a given branch is
+      # skipped rather than failed, which lets this workflow gate PRs before the code lands.
+      - name: Solution tests
+        if: ${{ hashFiles('ShoresVid.slnx') != '' }}
+        run: dotnet test ShoresVid.slnx --nologo
+
+      - name: Operator screen prototype
+        if: ${{ hashFiles('prototypes/operator-screen/*.slnx') != '' }}
+        run: dotnet test prototypes/operator-screen --nologo
+
+      - name: Framing controller prototype
+        if: ${{ hashFiles('prototypes/framing-controller/*.slnx') != '' }}
+        run: dotnet test prototypes/framing-controller --nologo
+
+      - name: Calibration tool
+        if: ${{ hashFiles('tools/ShoresVid.Calibration/tests/*.csproj') != '' }}
+        run: dotnet test tools/ShoresVid.Calibration/tests --nologo
