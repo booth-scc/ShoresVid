@@ -1,6 +1,6 @@
 # ShoresVid
 
-The Windows control surface for Shores Community Church's live production: the switcher's Next and Live, the PTZ cameras' pictures, saved shots, and a camera that follows the speaker. It replaces a macOS-only reference app that assumed Canon cameras and Apple's Vision framework.
+The Windows control surface for Shores Community Church's live production: the switcher's Next and Live, the cameras' pictures, saved shots, and a camera that follows the speaker. It replaces a macOS-only reference app that assumed Canon cameras and Apple's Vision framework.
 
 ## Language
 
@@ -15,10 +15,10 @@ The source the operator has staged, which the next Cut or Fade puts on Live.
 _Avoid_: Preview source, standby, cue
 
 **Cut**:
-An instant change of Live to Next.
+An instant change of Live to Next. A Cut **swaps** them: the incoming source is now Live and the outgoing source becomes Next.
 
 **Fade**:
-A timed change of Live to Next.
+A timed change of Live to Next. When it completes, it **swaps** them exactly as a Cut does.
 
 **Camera on Next**:
 The Camera whose source is staged on Next.
