@@ -104,10 +104,10 @@ public sealed class BoxCamera : Source
     public override string KindText => "Maki Ultra · fixed box";
 
     /// <summary>There is no position to report, so the tile says what the picture is instead.</summary>
-    public override string PositionText => "Fixed wide shot · no pan, tilt or zoom";
+    public override string PositionText => "Fixed picture · no pan, tilt or zoom";
 
     /// <summary>The box is staged and cut like any source, but nothing moves it.</summary>
-    public override string ControlMarker => "◀ THIS SOURCE IS SELECTED — FIXED PICTURE";
+    public override string ControlMarker => "◀ NO CONTROLS — FIXED PICTURE";
 }
 
 /// <summary>One controllable PTZ Camera: its current pose, its saved shots and its Follow state.</summary>
