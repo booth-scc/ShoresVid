@@ -71,6 +71,10 @@ _Avoid_: Threshold, tolerance
 **Lead room**:
 Space left in front of a person who is walking or facing, on the side they are heading.
 
+**Estimated geometry**:
+The vendor-derived zoom→HFOV curve and the declared speed cap used when no measured table exists. Follow may run on it, but the screen says **estimated**; a measured table replaces it without a code change. See ADR 0005.
+_Avoid_: Calibration, calibrated
+
 **Zone framing**:
 A Camera holding a saved shot and easing to another when a person enters a defined area of the stage. Discrete rather than continuous. Deferred to v2.
 _Avoid_: Zone tracking, region tracking

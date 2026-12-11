@@ -157,26 +157,32 @@ and re-run when it is healthy.
 
 At startup the app reads `calibration/cameras.json` and, for each camera:
 
-- **Uncalibrated** (`countsPerDegree` null, or `hfovDegrees` empty): Follow is unavailable and the UI
-  says the camera needs calibration. Never substitute `referenceDefaults`; they are vendor
-  reference numbers, not this camera's geometry. **Placeholders are for layout only**: an overlay or
-  mock may draw with them to look right, but any path that drives a camera refuses while a measured
-  field is null and says which field is missing.
+- **Unavailable:** only when `countsPerDegree` is null or both `zoom.hfovDegrees` and
+  `zoom.hfovEstimateDegrees` are empty. Follow is refused and the UI names the missing field. Never
+  substitute raw `referenceDefaults`; they are vendor reference numbers, not this camera's geometry.
+- **Estimated geometry (ADR 0005):** when `zoom.hfovDegrees` is empty but
+  `zoom.hfovEstimateDegrees` is not, Follow runs on the vendor-derived curve and the screen says
+  **estimated**, not calibrated. `status: "partial"` with a mechanical-range derivation means the
+  scale is assumed linear, not unavailable. A non-empty `zoom.hfovDegrees` always wins.
 - **Angle to counts:** `counts = angleDegrees × pan.countsPerDegree` (same for tilt), added to the
   current position in the camera's `mount.positionSpace`. The sign of tilt comes from
   `mount.inverted`.
-- **Pixels to angles:** interpolate `zoom.hfovDegrees` by `zoom.position`, then
+- **Pixels to angles:** interpolate the measured `zoom.hfovDegrees` by `zoom.position`, or
+  `zoom.hfovEstimateDegrees` when the measured table is empty, then
   `f_px = (previewWidthPx / 2) / tan(hfov / 2)` and
   `angle = atan((x − width/2) / f_px)`. Use the full `atan`, not a linear pixel factor: the gain
   changes by about 19× across the zoom range.
-- **Speed and latency:** use the measured wide/tele speed to cap angular velocity, and predict with
-  the preview latency plus `latencyMs.commandToMotion` when an optical figure exists.
-  `positionPollLowerBoundMs` is **not** that figure: it is a poll-resolution lower bound and must not
-  be added to the prediction as if it were the camera's delay.
+- **Speed and latency:** use the measured wide/tele speed when it exists to cap angular velocity.
+  With no measured speed, cap conservatively and run closed-loop. Predict with the preview latency
+  plus `latencyMs.commandToMotion` when an optical figure exists; otherwise use a conservative
+  250 ms assumption, never the poll bound. `positionPollLowerBoundMs` is **not** that figure: it is
+  a poll-resolution lower bound and must not be added to the prediction as if it were the camera's
+  delay.
 - **Maki:** `fixed: true`; it has no Follow and is used as the fixed picture reference.
 
-Do not copy the reference app's PTZOptics constants (14.4 counts/degree, 58° wide, 20×). This
-camera is not that camera.
+Do not copy the reference app's PTZOptics constants (58° wide, linear pixel factor). The measured
+14.4 counts/degree happens to match it, but the X4's own endpoints and the full `atan` conversion
+are what the app uses.
 
 ## 8. After the session
 

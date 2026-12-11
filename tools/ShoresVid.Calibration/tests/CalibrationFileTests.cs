@@ -59,7 +59,16 @@ public class CalibrationFileTests
             // This session measured the travel and the poll bound, not the optical delay or the
             // HFOV table; those stay null/empty until the operator session fills them.
             Assert.Empty(x4.Zoom.HfovDegrees);
+            Assert.True(x4.Zoom.HfovEstimateDegrees.Count >= 3);
+            Assert.Equal(60, x4.Zoom.HfovEstimateDegrees[0].Hfov);
+            Assert.Equal(3.5, x4.Zoom.HfovEstimateDegrees[^1].Hfov);
+            Assert.NotNull(x4.Zoom.HfovEstimateSource);
             Assert.Null(x4.Speed.PanDegPerSecondWide);
+
+            // The speed cap is a declared estimate, never written into the measured fields.
+            Assert.NotNull(x4.SpeedEstimate);
+            Assert.True(x4.SpeedEstimate.PanDegPerSecondWide > 0);
+            Assert.Contains("Not measured", x4.SpeedEstimate.Source);
             Assert.Null(x4.LatencyMs.CommandToMotion);
             Assert.NotNull(x4.LatencyMs.PositionPollLowerBoundMs);
             Assert.NotNull(x4.LatencyMs.AbsolutePositionAccuracyCounts);
@@ -130,6 +139,10 @@ public class CalibrationFileTests
 
             Assert.True(camera.GetProperty("zoom").TryGetProperty("maxPosition", out _));
             Assert.Equal(JsonValueKind.Array, camera.GetProperty("zoom").GetProperty("hfovDegrees").ValueKind);
+            Assert.Equal(
+                JsonValueKind.Array,
+                camera.GetProperty("zoom").GetProperty("hfovEstimateDegrees").ValueKind);
+            Assert.True(camera.GetProperty("zoom").TryGetProperty("hfovEstimateSource", out _));
 
             foreach (var key in new[]
                      {

@@ -26,6 +26,12 @@ public sealed record RunOptions(
     TimeSpan InquiryTimeout,
     int Attempts)
 {
+    /// <summary>
+    /// Assumed zoom direction for a non-interactive run (<c>low</c> or <c>high</c>), so the speed
+    /// measurement can run without the operator's visual answer. Recorded as an assumption.
+    /// </summary>
+    public string? WideEnd { get; init; }
+
     /// <summary>How long to wait for a move's ACK/completion before polling the position instead.</summary>
     public TimeSpan MoveAcceptanceTimeout { get; init; } = TimeSpan.FromMilliseconds(400);
 
@@ -343,6 +349,16 @@ public sealed class CalibrationRunner
             measured.Zoom.HfovDegrees = previous.Zoom.HfovDegrees;
         }
 
+        // The vendor-derived estimate is hand-authored provenance, not a field this run measures;
+        // a re-run must not erase it (ADR 0005).
+        if (measured.Zoom.HfovEstimateDegrees.Count == 0 &&
+            previous.Zoom.HfovEstimateDegrees.Count > 0)
+        {
+            measured.Zoom.HfovEstimateDegrees = previous.Zoom.HfovEstimateDegrees;
+        }
+
+        measured.Zoom.HfovEstimateSource ??= previous.Zoom.HfovEstimateSource;
+        measured.SpeedEstimate ??= previous.SpeedEstimate;
         measured.Zoom.WideEnd ??= previous.Zoom.WideEnd;
         measured.Zoom.MaxPosition ??= previous.Zoom.MaxPosition;
         measured.Zoom.HomePosition ??= previous.Zoom.HomePosition;
@@ -547,6 +563,10 @@ public sealed class CalibrationRunner
         {
             camera.Zoom.WideEnd = lowIsWide.Value ? "low" : "high";
         }
+
+        // A non-interactive run cannot see the picture, so the direction is an explicit assumption
+        // (ADR 0005). It is only used to locate the wide/tele ends for the speed move.
+        camera.Zoom.WideEnd ??= options.WideEnd;
     }
 
     private void RecordAxisPoint(

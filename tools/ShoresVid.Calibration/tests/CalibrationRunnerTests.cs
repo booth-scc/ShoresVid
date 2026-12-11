@@ -201,6 +201,21 @@ public class CalibrationRunnerTests : IDisposable
                     new HfovSample { Position = 16384, Hfov = 3.5 },
                     new HfovSample { Position = 8192, Hfov = 12 },
                 ],
+                HfovEstimateDegrees =
+                [
+                    new HfovSample { Position = 0, Hfov = 60 },
+                    new HfovSample { Position = 16384, Hfov = 3.5 },
+                    new HfovSample { Position = 8192, Hfov = 6.64 },
+                ],
+                HfovEstimateSource = "vendor-derived: test fixture",
+            },
+            SpeedEstimate = new SpeedEstimateCalibration
+            {
+                PanDegPerSecondWide = 15,
+                PanDegPerSecondTele = 15,
+                TiltDegPerSecondWide = 15,
+                TiltDegPerSecondTele = 15,
+                Source = "assumed conservative cap: test fixture",
             },
             Speed = new SpeedCalibration
             {
@@ -251,6 +266,14 @@ public class CalibrationRunnerTests : IDisposable
         // linearity, so carrying the old flag forward would be a false claim.
         Assert.Null(written.Pan.LinearAtExtremes);
         Assert.Null(written.Tilt.LinearAtExtremes);
+
+        // The declared geometry and speed cap are hand-authored provenance this run cannot measure;
+        // a re-run must preserve both (ADR 0005).
+        Assert.Equal(3, written.Zoom.HfovEstimateDegrees.Count);
+        Assert.Equal("vendor-derived: test fixture", written.Zoom.HfovEstimateSource);
+        Assert.NotNull(written.SpeedEstimate);
+        Assert.Equal(15, written.SpeedEstimate.PanDegPerSecondWide);
+        Assert.Equal("assumed conservative cap: test fixture", written.SpeedEstimate.Source);
     }
 
     [Fact]

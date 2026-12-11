@@ -12,8 +12,8 @@
       "status": "partial",
       "notes": "Back left, seen from the booth. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
-        "position": null,
-        "inverted": null,
+        "position": "back left, seen from the booth",
+        "inverted": false,
         "positionSpace": "signed",
         "homePanCounts": -997,
         "homeTiltCounts": -78
@@ -39,6 +39,18 @@
       "zoom": {
         "maxPosition": 16384,
         "hfovDegrees": [],
+        "hfovEstimateDegrees": [
+          { "position": 0, "hfov": 60 },
+          { "position": 2048, "hfov": 20.225 },
+          { "position": 4096, "hfov": 12.041 },
+          { "position": 6144, "hfov": 8.564 },
+          { "position": 8192, "hfov": 6.643 },
+          { "position": 10240, "hfov": 5.425 },
+          { "position": 12288, "hfov": 4.585 },
+          { "position": 14336, "hfov": 3.97 },
+          { "position": 16384, "hfov": 3.5 }
+        ],
+        "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 4866,
         "wideEnd": null
       },
@@ -49,6 +61,14 @@
         "tiltDegPerSecondTele": null,
         "method": null,
         "speedCode": null
+      },
+      "speedEstimate": {
+        "panDegPerSecondWide": 15,
+        "panDegPerSecondTele": 15,
+        "tiltDegPerSecondWide": 15,
+        "tiltDegPerSecondTele": 15,
+        "source": "assumed conservative cap: a full 340 deg pan at speed code 10 took about 20 s (about 17 deg/s); this caps both axes and both zoom ends at 15 deg/s. Not measured (ADR 0005).",
+        "speedCode": 10
       },
       "latencyMs": {
         "commandToMotion": null,
@@ -79,8 +99,8 @@
       "status": "fixed",
       "notes": "Maki Ultra on the back wall, centre. Fixed box camera: never a follower, no PTZ calibration.",
       "mount": {
-        "position": null,
-        "inverted": null,
+        "position": "back wall, centre",
+        "inverted": false,
         "positionSpace": null,
         "homePanCounts": null,
         "homeTiltCounts": null
@@ -106,6 +126,8 @@
       "zoom": {
         "maxPosition": null,
         "hfovDegrees": [],
+        "hfovEstimateDegrees": [],
+        "hfovEstimateSource": null,
         "homePosition": null,
         "wideEnd": null
       },
@@ -137,8 +159,8 @@
       "status": "partial",
       "notes": "High on the back wall above the Maki. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
-        "position": null,
-        "inverted": null,
+        "position": "high on the back wall, above the Maki",
+        "inverted": false,
         "positionSpace": "signed",
         "homePanCounts": 10,
         "homeTiltCounts": -61
@@ -164,6 +186,18 @@
       "zoom": {
         "maxPosition": 16384,
         "hfovDegrees": [],
+        "hfovEstimateDegrees": [
+          { "position": 0, "hfov": 60 },
+          { "position": 2048, "hfov": 20.225 },
+          { "position": 4096, "hfov": 12.041 },
+          { "position": 6144, "hfov": 8.564 },
+          { "position": 8192, "hfov": 6.643 },
+          { "position": 10240, "hfov": 5.425 },
+          { "position": 12288, "hfov": 4.585 },
+          { "position": 14336, "hfov": 3.97 },
+          { "position": 16384, "hfov": 3.5 }
+        ],
+        "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 6701,
         "wideEnd": null
       },
@@ -174,6 +208,14 @@
         "tiltDegPerSecondTele": null,
         "method": null,
         "speedCode": null
+      },
+      "speedEstimate": {
+        "panDegPerSecondWide": 15,
+        "panDegPerSecondTele": 15,
+        "tiltDegPerSecondWide": 15,
+        "tiltDegPerSecondTele": 15,
+        "source": "assumed conservative cap: a full 340 deg pan at speed code 10 took about 20 s (about 17 deg/s); this caps both axes and both zoom ends at 15 deg/s. Not measured (ADR 0005).",
+        "speedCode": 10
       },
       "latencyMs": {
         "commandToMotion": null,
@@ -204,8 +246,8 @@
       "status": "partial",
       "notes": "Near the stage, far right. X4 Ultra: pan/tilt/zoom calibration required.",
       "mount": {
-        "position": null,
-        "inverted": null,
+        "position": "near the stage, far right",
+        "inverted": false,
         "positionSpace": "signed",
         "homePanCounts": -682,
         "homeTiltCounts": -192
@@ -231,6 +273,18 @@
       "zoom": {
         "maxPosition": 16384,
         "hfovDegrees": [],
+        "hfovEstimateDegrees": [
+          { "position": 0, "hfov": 60 },
+          { "position": 2048, "hfov": 20.225 },
+          { "position": 4096, "hfov": 12.041 },
+          { "position": 6144, "hfov": 8.564 },
+          { "position": 8192, "hfov": 6.643 },
+          { "position": 10240, "hfov": 5.425 },
+          { "position": 12288, "hfov": 4.585 },
+          { "position": 14336, "hfov": 3.97 },
+          { "position": 16384, "hfov": 3.5 }
+        ],
+        "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 0,
         "wideEnd": null
       },
@@ -241,6 +295,14 @@
         "tiltDegPerSecondTele": null,
         "method": null,
         "speedCode": null
+      },
+      "speedEstimate": {
+        "panDegPerSecondWide": 15,
+        "panDegPerSecondTele": 15,
+        "tiltDegPerSecondWide": 15,
+        "tiltDegPerSecondTele": 15,
+        "source": "assumed conservative cap: a full 340 deg pan at speed code 10 took about 20 s (about 17 deg/s); this caps both axes and both zoom ends at 15 deg/s. Not measured (ADR 0005).",
+        "speedCode": 10
       },
       "latencyMs": {
         "commandToMotion": null,

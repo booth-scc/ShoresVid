@@ -47,12 +47,18 @@ clamp a camera at 0° on one side.
 
 ### What a drive path needs
 
-A camera may only be driven when `mount.positionSpace`, both home values, counts/degree, the end-stop
-counts, `zoom.maxPosition`, at least two `zoom.hfovDegrees` samples, `zoom.wideEnd` and the four speed
-values are all measured — `CameraCalibration.CanDrive` in the prototype is that gate, and
-`MissingMeasuredFields` names whatever is absent. `referenceDefaults` and any placeholder are for
-layout only. `zoom.wideEnd` is required because research §4.2 leaves the direction of the zoom axis
-OUTSTANDING; without it, computing a position for a field of view would be a guess.
+A camera may be driven when `mount.positionSpace`, both home values, counts/degree, the end-stop
+counts and `zoom.maxPosition` are measured, and the lens/geometry has either a measured
+`zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a declared `zoom.hfovEstimateDegrees`
+curve with its assumed direction. Speed may be measured (`speed`) or declared (`speedEstimate`).
+`CameraCalibration.CanDrive` in the prototype is that gate; `UsesEstimatedGeometry` says the drive
+rested on a declared value rather than a measurement, and `MissingMeasuredFields` names whatever is
+absent. `referenceDefaults` and any placeholder are for layout only. The estimate is the **only**
+allowed substitute, and it is always labelled (ADR 0005).
+
+`zoom.wideEnd` is normally required because research §4.2 leaves the direction of the zoom axis
+OUTSTANDING. An estimate that is anchored at `0x0000` defines its own direction; the consumer may
+use that, but must mark the geometry estimated rather than treating the direction as observed.
 
 The prototype's example file is deliberately not drivable: every contract field is null, the address
 is blank, and the illustrative numbers live in a non-contract `_exampleValues` block. Its non-contract
@@ -91,12 +97,15 @@ reads them.
 | `tilt.*` | same as `pan.*` | | Tilt equivalents. |
 | `zoom.maxPosition` | integer \| null | counts | Highest zoom position read back. The vendor range is 0–0x4000 (16384), but it is only recorded when observed. |
 | `zoom.hfovDegrees` | array of `{ position, hfov }` | counts, ° | The measured 9-point (or partial) zoom → horizontal angle-of-view table. Empty until measured. |
+| `zoom.hfovEstimateDegrees` | array of `{ position, hfov }` | counts, ° | A declared vendor-derived curve, used only when `hfovDegrees` is empty. **Never a measurement** (ADR 0005). |
+| `zoom.hfovEstimateSource` | string \| null | — | How the estimate was derived, e.g. the endpoints and the `0x0000` wide assumption. |
 | `zoom.homePosition` | integer \| null | counts | Resting zoom position at the start of the run. |
-| `zoom.wideEnd` | string \| null | — | `"low"` or `"high"`: which end of 0..max is wide. The vendor docs do not say, so it is observed. |
+| `zoom.wideEnd` | string \| null | — | `"low"` or `"high"`: which end of 0..max is wide. The vendor docs do not say, so it is observed; with an estimate, the estimate's own direction is used and marked estimated. |
 | `speed.panDegPerSecondWide` | number \| null | °/s | Pan speed at the wide end, measured over at least 20° of travel **and** at least 300 ms. |
 | `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
 | `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
 | `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |
+| `speedEstimate.*` | object \| null | °/s | A declared conservative cap used only when `speed` is null; `source` says it is not a measurement. |
 | `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. **Null unless an optical measurement exists** (LED + 240 fps phone, research §7.1B). The tool never fills it; position polling cannot see the servo. |
 | `latencyMs.positionPollLowerBoundMs` | number \| null | ms | A *lower bound* on command-to-motion from polling the position inquiry. Separate on purpose: it is not the latency, and Follow must not treat it as one. |
 | `latencyMs.absolutePositionAccuracyCounts` | number \| null | counts | Worst absolute error after a commanded position. |
@@ -112,6 +121,7 @@ These describe how a number was obtained and are safe for the app to ignore:
 | `pan.samples` / `tilt.samples` | Number of usable operator sweep points; null in range mode. |
 | `speed.method` | How °/s was measured. The tool times an absolute move of at least 20° at speed code 10 from the first observed motion to the last position change, polling the position either side; that includes acceleration but excludes command latency and the final settle. |
 | `speed.speedCode` | Speed code used for the measurement (10). |
+| `speedEstimate.source` | Why the declared cap exists and that it is not measured. |
 | `latencyMs.commandToMotionMethod` | Why `commandToMotion` is null and what the poll figure is, e.g. `NOT a command-to-motion measurement. …`. |
 | `latencyMs.positionPollIntervalMs` | Poll interval used for the lower bound (10 ms). |
 | `latencyMs.commandToAck` | Reserved; null today. |
