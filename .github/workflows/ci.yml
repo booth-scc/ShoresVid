@@ -59,3 +59,8 @@ jobs:
         if: ${{ hashFiles('scripts/check-vocabulary.ps1') != '' }}
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-vocabulary.ps1
+
+      - name: Claims check
+        if: ${{ hashFiles('scripts/check-claims.ps1') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-claims.ps1

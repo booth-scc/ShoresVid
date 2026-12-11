@@ -32,6 +32,7 @@ Invoke-Check 'calibration tool' { dotnet test tools/ShoresVid.Calibration/tests 
 Invoke-Check 'pack shape validation' { powershell -NoProfile -ExecutionPolicy Bypass -File build/tests/pack-shape-validation.ps1 }
 Invoke-Check 'uninstall safety' { powershell -NoProfile -ExecutionPolicy Bypass -File build/tests/uninstall-force-safety.ps1 }
 Invoke-Check 'vocabulary' { powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-vocabulary.ps1 }
+Invoke-Check 'claims' { powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-claims.ps1 }
 
 Write-Host ""
 if ($script:failed.Count -gt 0) {

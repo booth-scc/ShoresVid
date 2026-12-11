@@ -12,7 +12,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
+- **Close directly (no PR)**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
+- **Resolve through the PR**: when a PR carries the work, put `Closes #<n>` (or `Closes #<n>, #<m>`) in the PR body and let the merge close the tickets. Do not close a ticket while its PR is still open; this keeps the ticket open exactly as long as the work is unmerged.
 - **Rig or volunteer work**: a ticket that needs the cameras, ATEM, Companion or a volunteer carries `ready-for-human`; do not start it as AFK work.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
@@ -48,4 +49,4 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Resolve**: when a PR carries the answer, put `Closes #<n>` in its body and let the merge close it; otherwise `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`. Then append a context pointer (gist + link) to the map's Decisions-so-far.

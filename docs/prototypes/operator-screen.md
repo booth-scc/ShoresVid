@@ -66,10 +66,10 @@ One window, 1440 × 940 by default:
    move the wrong camera. It opens the guard rather than acting. Confirming **takes the controls** —
    it does not move anything by itself — and leaves a red warning banner and `· LIVE` in the heading
    until the volunteer presses **Return controls to NEXT** or cuts.
-3. After a Cut, Next and Live are the same camera, so every nudge, zoom and recall on it also raises the
-   confirmation. That is the second, more common route into the guard. (A real ATEM swaps program and
-   preview on a cut, so the production screen rebinds to the new Next; this prototype keeps its own
-   model. See [`operator-screen.md`](../operator-screen.md).)
+3. In this prototype's model, a Cut leaves the staged Camera on both Next and Live, so every nudge,
+   zoom and recall on it also raises the confirmation. That is the second, more common route into the
+   guard. (A real ATEM swaps program and preview on a cut, so the production screen rebinds to the new
+   Next; this prototype keeps its own model. See [`operator-screen.md`](../operator-screen.md).)
 4. Starting Follow on the Live camera raises the confirmation, but confirming starts Follow only — it
    does not arm manual moves on that camera. Follow steering is exempt from the guard, per ADR 0004.
 5. **The Follow interlock** (ADR 0004, issue #5). On a following camera:
