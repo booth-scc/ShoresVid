@@ -65,7 +65,7 @@ prototype's structure (`CAM-1 IS ON LIVE`, the exact command, the effect on the 
 Cancel that promises to leave the camera alone); no volunteer has read this copy yet — ticket #8
 owns that protocol.
 
-The prototype allows one confirmation per Live takeover; this ticket asks for **per command**, so
+The prototype allows one confirmation per Live move; this ticket asks for **per command**, so
 every Live move, zoom, recall or Follow start asks again. That is the stricter reading.
 
 ## Logging

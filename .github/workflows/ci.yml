@@ -44,3 +44,18 @@ jobs:
       - name: Calibration tool
         if: ${{ hashFiles('tools/ShoresVid.Calibration/tests/*.csproj') != '' }}
         run: dotnet test tools/ShoresVid.Calibration/tests --nologo
+
+      - name: Packaging shape check
+        if: ${{ hashFiles('build/tests/pack-shape-validation.ps1') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build/tests/pack-shape-validation.ps1
+
+      - name: Uninstall safety check
+        if: ${{ hashFiles('build/tests/uninstall-force-safety.ps1') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build/tests/uninstall-force-safety.ps1
+
+      - name: Vocabulary check
+        if: ${{ hashFiles('scripts/check-vocabulary.ps1') != '' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-vocabulary.ps1
