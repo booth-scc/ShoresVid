@@ -34,7 +34,7 @@ Machine, read from the PC: Windows 11 Pro 26300, i7-12700KF (12C/20T), 32 GB, NV
 
 The ABI risk of P/Invoke is real but bounded and testable: the structs are documented parameter-by-parameter in the SDK's *Frame Types* page, and the probe validated `xres/yres/FourCC/stride/frame_rate` against a live stream on the first try. Pin the runtime DLL version in the installer and assert on startup that the exports we use exist (`NDIlib_recv_capture_v3` is the canary); if NDI ever breaks the ABI, the app fails at launch with a clear message instead of decoding garbage.
 
-One integration gotcha found: the probe process does not exit after `NDIlib_recv_destroy` + `NDIlib_find_destroy`; the spike calls `Environment.Exit(0)`. The app needs an explicit shutdown test (and probably a hard exit after a graceful disconnect) rather than assuming the runtime unloads cleanly.
+One integration gotcha found: the probe process does not exit after `NDIlib_recv_destroy` + `NDIlib_find_destroy`; the spike calls `Environment.Exit(0)`. The app runs the teardown on a background thread with a bounded wait, then finishes safety stops and the log flush. Once a runtime session was opened it exits the process with `Environment.Exit` after that flush, even when every destroy call returned; the timeout case does the same. A teardown that returns inside the wait is not evidence that the process can exit by itself, and the on-disk test asserts that the exit is still requested.
 
 ### What the low-bandwidth preview actually is
 

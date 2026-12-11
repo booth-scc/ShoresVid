@@ -1,6 +1,6 @@
 # ShoresVid
 
-The Windows control surface for Shores Community Church's live production: the switcher's Next and Live, the PTZ cameras' pictures, saved shots, and a camera that follows the speaker. It replaces a macOS-only reference app that assumed Canon cameras and Apple's Vision framework.
+The Windows control surface for Shores Community Church's live production: the switcher's Next and Live, the cameras' pictures, saved shots, and a camera that follows the speaker. It replaces a macOS-only reference app that assumed Canon cameras and Apple's Vision framework.
 
 ## Language
 
@@ -15,10 +15,10 @@ The source the operator has staged, which the next Cut or Fade puts on Live.
 _Avoid_: Preview source, standby, cue
 
 **Cut**:
-An instant change of Live to Next.
+An instant change of Live to Next. A Cut **swaps** them: the incoming source is now Live and the outgoing source becomes Next.
 
 **Fade**:
-A timed change of Live to Next.
+A timed change of Live to Next. When it completes, it **swaps** them exactly as a Cut does.
 
 **Camera on Next**:
 The Camera whose source is staged on Next.
@@ -84,6 +84,10 @@ _Avoid_: User, operator, tech
 **Actuation guard**:
 The rule that the volunteer's camera controls act only on the Camera on Next, and that moving the Camera on Live requires an explicit second confirmation. Follow's steering is not an operator-commanded move: a Follow that was started deliberately carries on when its Camera goes Live, and runs only while that Camera is Next or Live.
 _Avoid_: Interlock, safety lock
+
+**Safety stop**:
+A stop ShoresVid sends on its own: on quit, when Next changes, when a Camera goes Live mid-move, when the control is released or its lease lapses, or when a Camera goes offline. It always carries a cause the screen can say out loud.
+_Avoid_: Panic stop, kill switch, emergency stop
 
 **Picture**:
 The image a tile or monitor shows. A Camera's Picture comes from its NDI preview, not from the switcher.

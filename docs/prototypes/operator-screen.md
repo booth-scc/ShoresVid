@@ -10,6 +10,12 @@ The code lives in [`prototypes/operator-screen/`](../../prototypes/operator-scre
 stream or ATEM is involved. Every picture is a labelled offline placeholder, every camera position is an
 invented number, and Follow is a state machine without perception behind it.
 
+> **The production screen is [`docs/operator-screen.md`](../operator-screen.md).** It keeps this
+> layout and drops three things from the model below: clicking a tile no longer stages a source
+> (Companion keeps the switcher, ADR 0001), every Live command asks for its own confirmation rather
+> than one per takeover, and Follow is not exposed because the perception runtime is not in this
+> build. The prototype's protocol is still #8's; the production screen has not been volunteer-tested.
+
 Vocabulary is the repository's: **Live**, **Next**, **Camera on Next**, **Camera on Live**, **Actuation
 guard**, **Shot**, **Follow**, **Volunteer** ([`GLOSSARY.md`](../../GLOSSARY.md)). Follow's operating
 model is [ADR 0004](../adr/0004-follow-belongs-to-the-camera.md). "On air" is on the glossary's avoid
@@ -40,7 +46,7 @@ One window, 1440 × 940 by default:
 - **Four source tiles** — `Cam-1`, `Cam-2S Maki`, `Cam-3`, `Cam-4`, each with its mount, a labelled
   `◉ PICTURE UNAVAILABLE` panel, `LIVE`/`NEXT` badges, and an amber marker on the source the control
   panel is bound to: `◀ THESE CONTROLS MOVE THIS CAMERA` for a PTZ head, and
-  `◀ THIS SOURCE IS SELECTED — FIXED PICTURE` for the box.
+  `◀ NO CONTROLS — FIXED PICTURE` for the box.
 - **Controls panel** — the heading names the camera the controls move (`· NEXT` or `· LIVE`), a
   pan/tilt pad, zoom −/+, and a shot grid with in-memory shots (`Wide`, `Waist – centre`,
   `Close – lectern`) and recall. For the Maki the panel is replaced by an explanation: fixed source,
@@ -60,8 +66,10 @@ One window, 1440 × 940 by default:
    move the wrong camera. It opens the guard rather than acting. Confirming **takes the controls** —
    it does not move anything by itself — and leaves a red warning banner and `· LIVE` in the heading
    until the volunteer presses **Return controls to NEXT** or cuts.
-3. After a Cut, Next and Live are the same camera, so every nudge, zoom and recall on it also raises the
-   confirmation. That is the second, more common route into the guard.
+3. In this prototype's model, a Cut leaves the staged Camera on both Next and Live, so every nudge,
+   zoom and recall on it also raises the confirmation. That is the second, more common route into the
+   guard. (A real ATEM swaps program and preview on a cut, so the production screen rebinds to the new
+   Next; this prototype keeps its own model. See [`operator-screen.md`](../operator-screen.md).)
 4. Starting Follow on the Live camera raises the confirmation, but confirming starts Follow only — it
    does not arm manual moves on that camera. Follow steering is exempt from the guard, per ADR 0004.
 5. **The Follow interlock** (ADR 0004, issue #5). On a following camera:
@@ -162,6 +170,13 @@ at the Cut; the volunteer cannot find the Maki explanation or keeps looking for 
 **Mixed** is the likely result. Record which task failed, the exact words the volunteer used, and the
 first wording or layout that misled them. A misread screen is a useful answer; do not coach them
 through it to make the demo look good.
+
+This protocol is the precursor of the Pilot's task 5. The
+[pilot runbook](../pilot/runbook.md) runs three routes into the guard — a nudge during a fade into a
+Camera, a Shot recall on a Camera that is both Next and Live, and the deliberate mistake — at the real
+switcher, with the same observer rules, the same "0 unconfirmed moves" test and the same question
+list; its observation sheet is what gets signed. This prototype's window is where the *wording* is
+answered; the runbook is where the *service* is. Neither has been run with a volunteer.
 
 ## Unverified — needs a volunteer
 
