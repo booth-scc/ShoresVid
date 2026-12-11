@@ -267,8 +267,11 @@ public sealed class MainWindow : Window
         var fallbacks = camera.UsesReferenceDefaults
             ? " — measured fields are null, so the PTZOptics placeholders are in use; they are not measurements"
             : string.Empty;
+        var estimated = camera.UsesEstimatedGeometry
+            ? $" — estimated geometry ({string.Join(", ", camera.EstimatedFields)}); not a measurement"
+            : string.Empty;
         return $"Calibration: {Path.GetFileName(calibration.FilePath)} — camera {camera.Id} " +
-               $"({camera.Model}), {state}{fallbacks}";
+               $"({camera.Model}), {state}{fallbacks}{estimated}";
     }
 
     private Control BuildTracePanel()

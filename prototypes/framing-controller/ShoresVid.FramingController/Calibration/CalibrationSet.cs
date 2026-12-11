@@ -16,9 +16,12 @@ public enum CalibrationSource
 /// defaults when no file exists.
 ///
 /// **Placeholders are for layout and offline tuning only.** Loading never invents a measurement: a
-/// missing value is replaced by the PTZOptics placeholder and the camera is flagged, and
-/// <see cref="CameraCalibration.CanDrive"/> stays false until every measured field is present. Any
-/// path that drives a camera must refuse those cameras and say what is missing.
+/// missing value is replaced by the PTZOptics placeholder and the camera is flagged. A declared
+/// estimate (the vendor HFOV curve or a speed cap) may satisfy a drive field, but the camera is then
+/// <see cref="CameraCalibration.UsesEstimatedGeometry"/> and the UI says so (ADR 0005).
+/// <see cref="CameraCalibration.CanDrive"/> is false until every drive field is either measured or
+/// estimated; reference placeholders never count. Any path that drives a camera must refuse those
+/// cameras and say what is missing.
 ///
 /// The DTO here is a deliberate second copy of
 /// <c>tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs</c> (throwaway prototypes): the two
@@ -32,9 +35,10 @@ public sealed record CalibrationSet(
     public const string DefaultRelativePath = "calibration/cameras.json";
 
     /// <summary>
-    /// PTZOptics reference-app numbers. Placeholders until ticket #7 calibrates the BirdDogs:
-    /// 14.4 counts/deg, 58 deg wide, 20x, +/-170 deg pan and -30..+90 deg tilt, and speeds that
-    /// are mechanically plausible rather than measured (the controller never relied on them).
+    /// PTZOptics reference-app numbers, never measurements: 14.4 counts/deg, 58 deg wide, 20x,
+    /// +/-170 deg pan and -30..+90 deg tilt, and speeds that are mechanically plausible rather than
+    /// measured. The BirdDog file uses its own measured scale and a declared vendor-derived curve
+    /// (ADR 0005); these placeholders remain the fallback when a field is absent.
     ///
     /// The 100 ms preview latency budget is **not** in here: it is a budget estimate from
     /// docs/research/follow-perception.md, not a calibration figure, and it lives in
@@ -123,12 +127,25 @@ public sealed record CalibrationSet(
 
         var maxZoom = Use(dto.Zoom?.MaxPosition, fallback.Zoom.MaxPosition, "zoom.maxPosition");
 
-        var samples = (dto.Zoom?.HfovDegrees ?? [])
-            .Where(s => s.Position is not null && s.Hfov is not null)
-            .Select(s => new HfovSample(s.Position!.Value, s.Hfov!.Value))
-            .OrderBy(s => s.Position)
-            .ToArray();
-        if (samples.Length < 2)
+        var measuredSamples = Samples(dto.Zoom?.HfovDegrees);
+        var estimateSamples = Samples(dto.Zoom?.HfovEstimateDegrees);
+        var estimated = false;
+        var estimatedFields = new List<string>();
+
+        HfovSample[] samples;
+        if (measuredSamples.Length >= 2)
+        {
+            samples = measuredSamples;
+        }
+        else if (estimateSamples.Length >= 2)
+        {
+            // A declared vendor curve, not a measurement (ADR 0005). It is usable, but the camera
+            // must be flagged as estimated rather than quietly treated as measured.
+            samples = estimateSamples;
+            estimated = true;
+            estimatedFields.Add("zoom.hfovEstimateDegrees");
+        }
+        else
         {
             fallbacks.Add("zoom.hfovDegrees");
             samples = fallback.Zoom.HfovDegrees.ToArray();
@@ -136,19 +153,59 @@ public sealed record CalibrationSet(
 
         // Which end is wide is an observation (research §4.2). A placeholder may draw with the
         // reference lens's direction, but an unobserved direction is recorded as a fallback so the
-        // camera cannot be driven on a guess.
+        // camera cannot be driven on a guess. An estimate anchored at 0x0000 supplies its own
+        // direction, which is still an assumption and is flagged.
         var wideEnd = dto.Zoom?.WideEnd;
         if (wideEnd is not ("low" or "high"))
         {
-            fallbacks.Add("zoom.wideEnd");
-            wideEnd = fallback.Zoom.WideEnd;
+            if (estimated && samples.Length >= 2)
+            {
+                wideEnd = samples[0].Hfov >= samples[^1].Hfov ? "low" : "high";
+                estimatedFields.Add("zoom.wideEnd");
+            }
+            else
+            {
+                fallbacks.Add("zoom.wideEnd");
+                wideEnd = fallback.Zoom.WideEnd;
+            }
         }
 
-        var speed = new SpeedCalibration(
-            Use(dto.Speed?.PanDegPerSecondWide, fallback.Speed.PanDegPerSecondWide, "speed.panDegPerSecondWide"),
-            Use(dto.Speed?.PanDegPerSecondTele, fallback.Speed.PanDegPerSecondTele, "speed.panDegPerSecondTele"),
-            Use(dto.Speed?.TiltDegPerSecondWide, fallback.Speed.TiltDegPerSecondWide, "speed.tiltDegPerSecondWide"),
-            Use(dto.Speed?.TiltDegPerSecondTele, fallback.Speed.TiltDegPerSecondTele, "speed.tiltDegPerSecondTele"));
+        SpeedCalibration speed;
+        var estimatedSpeed = dto.SpeedEstimate;
+        if (HasAllSpeeds(
+                dto.Speed?.PanDegPerSecondWide,
+                dto.Speed?.PanDegPerSecondTele,
+                dto.Speed?.TiltDegPerSecondWide,
+                dto.Speed?.TiltDegPerSecondTele))
+        {
+            speed = new SpeedCalibration(
+                dto.Speed!.PanDegPerSecondWide!.Value,
+                dto.Speed.PanDegPerSecondTele!.Value,
+                dto.Speed.TiltDegPerSecondWide!.Value,
+                dto.Speed.TiltDegPerSecondTele!.Value);
+        }
+        else if (HasAllSpeeds(
+                     estimatedSpeed?.PanDegPerSecondWide,
+                     estimatedSpeed?.PanDegPerSecondTele,
+                     estimatedSpeed?.TiltDegPerSecondWide,
+                     estimatedSpeed?.TiltDegPerSecondTele))
+        {
+            speed = new SpeedCalibration(
+                estimatedSpeed!.PanDegPerSecondWide!.Value,
+                estimatedSpeed.PanDegPerSecondTele!.Value,
+                estimatedSpeed.TiltDegPerSecondWide!.Value,
+                estimatedSpeed.TiltDegPerSecondTele!.Value);
+            estimated = true;
+            estimatedFields.Add("speedEstimate");
+        }
+        else
+        {
+            speed = new SpeedCalibration(
+                Use(dto.Speed?.PanDegPerSecondWide, fallback.Speed.PanDegPerSecondWide, "speed.panDegPerSecondWide"),
+                Use(dto.Speed?.PanDegPerSecondTele, fallback.Speed.PanDegPerSecondTele, "speed.panDegPerSecondTele"),
+                Use(dto.Speed?.TiltDegPerSecondWide, fallback.Speed.TiltDegPerSecondWide, "speed.tiltDegPerSecondWide"),
+                Use(dto.Speed?.TiltDegPerSecondTele, fallback.Speed.TiltDegPerSecondTele, "speed.tiltDegPerSecondTele"));
+        }
 
         var latency = new LatencyCalibration(
             dto.LatencyMs?.CommandToMotion is { } commandToMotion
@@ -174,6 +231,7 @@ public sealed record CalibrationSet(
             {
                 HomePosition = dto.Zoom?.HomePosition,
                 WideEnd = wideEnd,
+                HfovEstimateSource = dto.Zoom?.HfovEstimateSource,
             },
             Speed: speed,
             Latency: latency,
@@ -181,9 +239,25 @@ public sealed record CalibrationSet(
         {
             Fixed = dto.Fixed ?? false,
             Status = dto.Status,
+            UsesEstimatedGeometry = estimated,
+            EstimatedFields = estimatedFields,
             FallbackFields = fallbacks,
         };
     }
+
+    private static HfovSample[] Samples(List<HfovDto>? samples) =>
+        (samples ?? [])
+            .Where(s => s.Position is not null && s.Hfov is not null)
+            .Select(s => new HfovSample(s.Position!.Value, s.Hfov!.Value))
+            .OrderBy(s => s.Position)
+            .ToArray();
+
+    private static bool HasAllSpeeds(
+        double? panWide,
+        double? panTele,
+        double? tiltWide,
+        double? tiltTele) =>
+        panWide is > 0 && panTele is > 0 && tiltWide is > 0 && tiltTele is > 0;
 
     private static CameraCalibration CreateReferenceCamera()
     {
@@ -257,6 +331,7 @@ public sealed record CalibrationSet(
         public AxisDto? Tilt { get; set; }
         public ZoomDto? Zoom { get; set; }
         public SpeedDto? Speed { get; set; }
+        public SpeedEstimateDto? SpeedEstimate { get; set; }
         public LatencyDto? LatencyMs { get; set; }
         public ReferenceDefaultsDto? ReferenceDefaults { get; set; }
     }
@@ -287,6 +362,8 @@ public sealed record CalibrationSet(
         public int? HomePosition { get; set; }
         public string? WideEnd { get; set; }
         public List<HfovDto>? HfovDegrees { get; set; }
+        public List<HfovDto>? HfovEstimateDegrees { get; set; }
+        public string? HfovEstimateSource { get; set; }
     }
 
     private sealed class HfovDto
@@ -302,6 +379,16 @@ public sealed record CalibrationSet(
         public double? TiltDegPerSecondWide { get; set; }
         public double? TiltDegPerSecondTele { get; set; }
         public string? Method { get; set; }
+        public int? SpeedCode { get; set; }
+    }
+
+    private sealed class SpeedEstimateDto
+    {
+        public double? PanDegPerSecondWide { get; set; }
+        public double? PanDegPerSecondTele { get; set; }
+        public double? TiltDegPerSecondWide { get; set; }
+        public double? TiltDegPerSecondTele { get; set; }
+        public string? Source { get; set; }
         public int? SpeedCode { get; set; }
     }
 

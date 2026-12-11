@@ -3,9 +3,9 @@ using ShoresVid.FramingController.Calibration;
 namespace ShoresVid.FramingController.Tests;
 
 // The calibration contract is shared with the calibration ticket: a cameras.json with
-// per-camera counts/degree, limits, HFOV table, speeds, latency, position space and mount. The
-// committed file has all measured fields null, so the loader must fall back loudly to the reference
-// app's PTZOptics numbers, and a camera with missing fields must not be drivable.
+// per-camera counts/degree, limits, HFOV table, speeds, latency, position space and mount. A file
+// with no measurements falls back loudly to the reference app's PTZOptics numbers and is not
+// drivable; a file with declared estimates (ADR 0005) is drivable and flagged as estimated.
 public class CalibrationTests : IDisposable
 {
     private readonly string _dir = Path.Combine(
@@ -121,6 +121,7 @@ public class CalibrationTests : IDisposable
         Assert.Empty(camera.MissingMeasuredFields);
         Assert.True(camera.CanDrive);
         Assert.False(camera.UsesReferenceDefaults);
+        Assert.False(camera.UsesEstimatedGeometry);
     }
 
     [Fact]

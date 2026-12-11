@@ -18,7 +18,9 @@ internal static class Cli
           --out <path>               Output file. Default: calibration/cameras.json at the repo root.
           --space signed|unsigned    Position space. Default: signed, or ask in an interactive run.
           --angles operator|range    Counts-per-degree source. Default: operator if interactive, else range.
-          --non-interactive          Never prompt. Implies --angles range and no HFOV/speed capture.
+          --wide-end low|high        Assume which end of the zoom is wide, to measure speed without a
+                                     prompt. Unverified; recorded as an assumption (ADR 0005).
+          --non-interactive          Never prompt. Implies --angles range and no HFOV capture.
           --timeout <ms>             Inquiry reply timeout. Default: 300.
           --attempts <n>             Retries per unanswered datagram. Default: 3.
           -h, --help                 This text.
@@ -88,7 +90,10 @@ internal static class Cli
             options.Angles,
             options.Interactive,
             TimeSpan.FromMilliseconds(options.TimeoutMs),
-            options.Attempts);
+            options.Attempts)
+        {
+            WideEnd = options.WideEnd,
+        };
 
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, eventArgs) =>
@@ -125,6 +130,8 @@ internal static class Cli
         public List<string> Cameras { get; } = [];
 
         public string? OutputPath { get; private set; }
+
+        public string? WideEnd { get; private set; }
 
         public PositionSpace Space { get; private set; } = PositionSpace.Signed;
 
@@ -166,6 +173,9 @@ internal static class Cli
                         break;
                     case "--space":
                         options.Space = ParseSpace(Take(args, ref i));
+                        break;
+                    case "--wide-end":
+                        options.WideEnd = ParseWideEnd(Take(args, ref i));
                         break;
                     case "--angles":
                         options.Angles = ParseAngles(Take(args, ref i));
@@ -213,6 +223,13 @@ internal static class Cli
             "operator" => AngleSource.Operator,
             "range" => AngleSource.Range,
             _ => throw new ArgumentException($"Unknown angle source '{value}'; use operator or range."),
+        };
+
+        private static string ParseWideEnd(string value) => value.ToLowerInvariant() switch
+        {
+            "low" => "low",
+            "high" => "high",
+            _ => throw new ArgumentException($"Unknown wide end '{value}'; use low or high."),
         };
 
         private static int ParsePositiveInt(string value, string option) =>
