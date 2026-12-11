@@ -1,0 +1,4 @@
+# Ignore a calibration file written *inside this prototype directory*, e.g. by running the overlay
+# with --calibration=calibration/cameras.json from here. The shared, committed calibration file is
+# the repo-root calibration/cameras.json and is NOT ignored.
+calibration/cameras.json

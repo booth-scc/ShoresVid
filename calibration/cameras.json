@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": null,
+  "tool": "tools/ShoresVid.Calibration",
+  "notes": "No powered calibration run has completed. Every measured field is null; referenceDefaults holds documented vendor numbers only, not measurements.",
+  "cameras": [
+    {
+      "id": "cam-1",
+      "model": "BirdDog X4 Ultra",
+      "ip": "192.168.10.183",
+      "fixed": false,
+      "status": "uncalibrated",
+      "notes": "Back left, seen from the booth. X4 Ultra: pan/tilt/zoom calibration required.",
+      "mount": {
+        "position": null,
+        "inverted": null,
+        "positionSpace": null,
+        "homePanCounts": null,
+        "homeTiltCounts": null
+      },
+      "pan": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "tilt": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "zoom": {
+        "maxPosition": null,
+        "hfovDegrees": [],
+        "homePosition": null,
+        "wideEnd": null
+      },
+      "speed": {
+        "panDegPerSecondWide": null,
+        "panDegPerSecondTele": null,
+        "tiltDegPerSecondWide": null,
+        "tiltDegPerSecondTele": null,
+        "method": null,
+        "speedCode": null
+      },
+      "latencyMs": {
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
+        "absolutePositionAccuracyCounts": null,
+        "commandToAck": null,
+        "commandToMotionMethod": null,
+        "positionPollIntervalMs": null,
+        "absolutePositionAccuracyMeanCounts": null,
+        "absolutePositionAccuracySamples": null
+      },
+      "referenceDefaults": {
+        "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
+        "panMechanicalRangeDegrees": 340,
+        "tiltMechanicalRangeDegrees": 120,
+        "zoomMaxPosition": 16384,
+        "hfovWideDegrees": 60,
+        "hfovTeleDegrees": 3.5,
+        "countsPerDegreeFull16Bit": 192.75,
+        "countsPerDegreeSony160": 160
+      }
+    },
+    {
+      "id": "cam-2s",
+      "model": "Maki Ultra",
+      "ip": "192.168.10.137",
+      "fixed": true,
+      "status": "fixed",
+      "notes": "Maki Ultra on the back wall, centre. Fixed box camera: never a follower, no PTZ calibration.",
+      "mount": {
+        "position": null,
+        "inverted": null,
+        "positionSpace": null,
+        "homePanCounts": null,
+        "homeTiltCounts": null
+      },
+      "pan": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "tilt": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "zoom": {
+        "maxPosition": null,
+        "hfovDegrees": [],
+        "homePosition": null,
+        "wideEnd": null
+      },
+      "speed": {
+        "panDegPerSecondWide": null,
+        "panDegPerSecondTele": null,
+        "tiltDegPerSecondWide": null,
+        "tiltDegPerSecondTele": null,
+        "method": null,
+        "speedCode": null
+      },
+      "latencyMs": {
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
+        "absolutePositionAccuracyCounts": null,
+        "commandToAck": null,
+        "commandToMotionMethod": null,
+        "positionPollIntervalMs": null,
+        "absolutePositionAccuracyMeanCounts": null,
+        "absolutePositionAccuracySamples": null
+      },
+      "referenceDefaults": null
+    },
+    {
+      "id": "cam-3",
+      "model": "BirdDog X4 Ultra",
+      "ip": "192.168.10.149",
+      "fixed": false,
+      "status": "uncalibrated",
+      "notes": "High on the back wall above the Maki. X4 Ultra: pan/tilt/zoom calibration required.",
+      "mount": {
+        "position": null,
+        "inverted": null,
+        "positionSpace": null,
+        "homePanCounts": null,
+        "homeTiltCounts": null
+      },
+      "pan": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "tilt": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "zoom": {
+        "maxPosition": null,
+        "hfovDegrees": [],
+        "homePosition": null,
+        "wideEnd": null
+      },
+      "speed": {
+        "panDegPerSecondWide": null,
+        "panDegPerSecondTele": null,
+        "tiltDegPerSecondWide": null,
+        "tiltDegPerSecondTele": null,
+        "method": null,
+        "speedCode": null
+      },
+      "latencyMs": {
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
+        "absolutePositionAccuracyCounts": null,
+        "commandToAck": null,
+        "commandToMotionMethod": null,
+        "positionPollIntervalMs": null,
+        "absolutePositionAccuracyMeanCounts": null,
+        "absolutePositionAccuracySamples": null
+      },
+      "referenceDefaults": {
+        "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
+        "panMechanicalRangeDegrees": 340,
+        "tiltMechanicalRangeDegrees": 120,
+        "zoomMaxPosition": 16384,
+        "hfovWideDegrees": 60,
+        "hfovTeleDegrees": 3.5,
+        "countsPerDegreeFull16Bit": 192.75,
+        "countsPerDegreeSony160": 160
+      }
+    },
+    {
+      "id": "cam-4",
+      "model": "BirdDog X4 Ultra",
+      "ip": "192.168.10.136",
+      "fixed": false,
+      "status": "uncalibrated",
+      "notes": "Near the stage, far right. X4 Ultra: pan/tilt/zoom calibration required.",
+      "mount": {
+        "position": null,
+        "inverted": null,
+        "positionSpace": null,
+        "homePanCounts": null,
+        "homeTiltCounts": null
+      },
+      "pan": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "tilt": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null,
+        "linearAtExtremes": null,
+        "derivation": null,
+        "maxResidualDegrees": null,
+        "samples": null
+      },
+      "zoom": {
+        "maxPosition": null,
+        "hfovDegrees": [],
+        "homePosition": null,
+        "wideEnd": null
+      },
+      "speed": {
+        "panDegPerSecondWide": null,
+        "panDegPerSecondTele": null,
+        "tiltDegPerSecondWide": null,
+        "tiltDegPerSecondTele": null,
+        "method": null,
+        "speedCode": null
+      },
+      "latencyMs": {
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
+        "absolutePositionAccuracyCounts": null,
+        "commandToAck": null,
+        "commandToMotionMethod": null,
+        "positionPollIntervalMs": null,
+        "absolutePositionAccuracyMeanCounts": null,
+        "absolutePositionAccuracySamples": null
+      },
+      "referenceDefaults": {
+        "note": "Documented/vendor reference values only; none of these are measurements. Measured fields above are null until a powered run replaces them.",
+        "panMechanicalRangeDegrees": 340,
+        "tiltMechanicalRangeDegrees": 120,
+        "zoomMaxPosition": 16384,
+        "hfovWideDegrees": 60,
+        "hfovTeleDegrees": 3.5,
+        "countsPerDegreeFull16Bit": 192.75,
+        "countsPerDegreeSony160": 160
+      }
+    }
+  ]
+}

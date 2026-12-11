@@ -1,0 +1,9 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# Downloaded ONNX models (see spike/README.md for the URLs)
+spike/models/

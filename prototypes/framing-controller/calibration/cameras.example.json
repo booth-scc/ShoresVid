@@ -1,0 +1,75 @@
+{
+  "_note": "Shape of the shared calibration contract (also used by the camera calibration ticket). Copy to calibration/cameras.json at the repo root, or pass --calibration=<path>. Every contract field below is null: this file is documentation of the shape, NOT a drivable camera. The loader substitutes the reference placeholders for drawing, records each substitution, and refuses to drive the result.",
+  "_previewLatencyBudget": {
+    "_note": "Budget estimate for the controller's prediction horizon, in milliseconds. NOT a measurement, NOT part of the calibration contract, and never written by the tool. The horizon is this preview budget plus the measured commandToMotion when the file has one.",
+    "previewMs": 100
+  },
+  "_exampleValues": {
+    "_note": "Illustrative vendor/reference numbers, shown for shape only. None is a measurement of a BirdDog X4 Ultra; the loader ignores this block.",
+    "positionSpace": "signed",
+    "homePanCounts": 0,
+    "homeTiltCounts": 0,
+    "countsPerDegree": 192.75,
+    "panMinCounts": -32767,
+    "panMaxCounts": 32767,
+    "tiltCountsPerDegree": 192.75,
+    "tiltMinCounts": -5790,
+    "tiltMaxCounts": 17370,
+    "zoomMaxPosition": 16384,
+    "zoomWideEnd": "low",
+    "hfovDegrees": [
+      { "position": 0, "hfov": 60 },
+      { "position": 16384, "hfov": 3.5 }
+    ],
+    "speed": {
+      "panDegPerSecondWide": 80,
+      "panDegPerSecondTele": 1.7,
+      "tiltDegPerSecondWide": 60,
+      "tiltDegPerSecondTele": 1.7
+    }
+  },
+  "cameras": [
+    {
+      "id": "cam-1",
+      "model": "BirdDog X4 Ultra",
+      "ip": null,
+      "fixed": false,
+      "status": "uncalibrated",
+      "notes": "Shape only: every measured field is null, so this camera is not drivable.",
+      "mount": {
+        "position": null,
+        "inverted": null,
+        "positionSpace": null,
+        "homePanCounts": null,
+        "homeTiltCounts": null
+      },
+      "pan": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null
+      },
+      "tilt": {
+        "countsPerDegree": null,
+        "minCounts": null,
+        "maxCounts": null
+      },
+      "zoom": {
+        "maxPosition": null,
+        "homePosition": null,
+        "wideEnd": null,
+        "hfovDegrees": []
+      },
+      "speed": {
+        "panDegPerSecondWide": null,
+        "panDegPerSecondTele": null,
+        "tiltDegPerSecondWide": null,
+        "tiltDegPerSecondTele": null
+      },
+      "latencyMs": {
+        "commandToMotion": null,
+        "positionPollLowerBoundMs": null,
+        "absolutePositionAccuracyCounts": null
+      }
+    }
+  ]
+}
