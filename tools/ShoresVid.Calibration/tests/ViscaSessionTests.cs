@@ -98,6 +98,53 @@ public class ViscaSessionTests
         Assert.Equal(2u, ViscaPacket.Sequence(transport.Sent[1]));
     }
 
+    [Fact]
+    public async Task Move_returns_on_the_ack_without_waiting_for_a_completion()
+    {
+        var transport = new FakeTransport();
+        transport.Enqueue(Reply(1, 0x90, 0x41, 0xFF));
+        var session = new ViscaSession("192.0.2.10", transport, timeout: TimeSpan.FromMilliseconds(50));
+
+        // Firmware 6.2.04 may never send the completion; the runner settles on the position instead.
+        await session.SendMoveAsync(
+            ViscaCommands.ZoomAbsolute(0x4000),
+            TimeSpan.FromMilliseconds(50),
+            CancellationToken.None);
+
+        Assert.Single(transport.Sent);
+    }
+
+    [Fact]
+    public async Task Move_surfaces_a_camera_error_instead_of_moving_on()
+    {
+        var transport = new FakeTransport();
+        transport.Enqueue(Reply(1, 0x90, 0x60, 0x02, 0xFF));
+        var session = new ViscaSession("192.0.2.10", transport, timeout: TimeSpan.FromMilliseconds(50));
+
+        var failure = await Assert.ThrowsAsync<ViscaFailure>(() =>
+            session.SendMoveAsync(
+                ViscaCommands.ZoomAbsolute(0x4000),
+                TimeSpan.FromMilliseconds(50),
+                CancellationToken.None));
+
+        Assert.Equal(ViscaFailureKind.CameraError, failure.Kind);
+        Assert.Contains("Syntax error", failure.Message);
+    }
+
+    [Fact]
+    public async Task Move_without_an_acceptance_reply_leaves_the_judgement_to_the_position_poll()
+    {
+        var transport = new FakeTransport();
+        var session = new ViscaSession("192.0.2.10", transport, timeout: TimeSpan.FromMilliseconds(5));
+
+        await session.SendMoveAsync(
+            ViscaCommands.ZoomAbsolute(0x4000),
+            TimeSpan.FromMilliseconds(5),
+            CancellationToken.None);
+
+        Assert.Single(transport.Sent);
+    }
+
     private static byte[] Reply(uint sequence, params byte[] payload) =>
         ViscaPacket.Frame(ViscaPacketType.Reply, payload, sequence);
 

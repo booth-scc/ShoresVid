@@ -44,6 +44,9 @@ public sealed class CameraCalibration
 
     public SpeedCalibration Speed { get; set; } = new();
 
+    /// <summary>A declared speed cap used when <see cref="Speed"/> was not measured (ADR 0005).</summary>
+    public SpeedEstimateCalibration? SpeedEstimate { get; set; }
+
     public LatencyCalibration LatencyMs { get; set; } = new();
 
     /// <summary>Documented reference numbers. These are defaults, never measurements.</summary>
@@ -86,7 +89,17 @@ public sealed class ZoomCalibration
 {
     public int? MaxPosition { get; set; }
 
+    /// <summary>The measured zoom → HFOV table. Empty until the operator session runs.</summary>
     public List<HfovSample> HfovDegrees { get; set; } = [];
+
+    /// <summary>
+    /// A vendor-derived zoom → HFOV curve used when <see cref="HfovDegrees"/> is empty (ADR 0005).
+    /// It is never a measurement and must stay in this separate field so a real table can replace it
+    /// without touching the app.
+    /// </summary>
+    public List<HfovSample> HfovEstimateDegrees { get; set; } = [];
+
+    public string? HfovEstimateSource { get; set; }
 
     public int? HomePosition { get; set; }
 
@@ -112,6 +125,21 @@ public sealed class SpeedCalibration
     public double? TiltDegPerSecondTele { get; set; }
 
     public string? Method { get; set; }
+
+    public int? SpeedCode { get; set; }
+}
+
+public sealed class SpeedEstimateCalibration
+{
+    public double? PanDegPerSecondWide { get; set; }
+
+    public double? PanDegPerSecondTele { get; set; }
+
+    public double? TiltDegPerSecondWide { get; set; }
+
+    public double? TiltDegPerSecondTele { get; set; }
+
+    public string? Source { get; set; }
 
     public int? SpeedCode { get; set; }
 }

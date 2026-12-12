@@ -332,28 +332,30 @@ to expose.
   linear factor gets wrong, and `PixelsFromCentre` round-trips through `DegreesFromCentre`.
 - The calibration file parses field-for-field, nulls fall back per field, discovery walks up the
   tree, and the two DTO copies agree on the committed file.
-- The drive path refuses without `--drive`, without a file, for a fixed source, an unknown space, an
-  unobserved zoom direction or any missing measured field; a refusal never constructs a socket; when
-  it does run against a recording sink it emits the documented datagrams, stop included, and the
-  pause/reset/close path sends the stop.
+- The drive path refuses without `--drive`, without a file, for a fixed source, an unknown position
+  space, or any drive field that is neither measured nor a declared estimate (ADR 0005); a refusal
+  never constructs a socket; when it does run against a recording sink it emits the documented
+  datagrams, stop included, and the pause/reset/close path sends the stop.
 - The overlay launches and runs; the trace at 10 Hz shows the live commands.
 
 **Pending — not verified by this prototype**
 
-- Any real camera, any NDI receive, any VISCA send. No capture, no packet, no video, no NDI frame.
-- Counts/degree, travel counts, HFOV at any zoom, zoom direction, speed codes in °/s, SpeedByZoom
-  behaviour, command-to-motion latency, mount orientation, position read-back accuracy. All are
-  placeholders or research figures; ticket #7 owns the measurements, and the shared
-  `calibration/cameras.json` is still all-null because no powered run has completed.
+- By this prototype itself: no real camera driven, no NDI receive, no VISCA send — no capture, no
+  packet, no video, no NDI frame. The calibration tool, not this prototype, is what talks to the
+  Cameras.
+- The measured table is partial. Position space, homes, end stops and 14.4 counts/degree on both axes
+  were measured on 2026-12-10, and Follow runs on ADR 0005's declared HFOV curve and 15 °/s speed cap.
+  HFOV at any zoom, the zoom direction (`0x0000` is assumed wide), speed codes in °/s, SpeedByZoom
+  behaviour, command-to-motion latency and mount orientation remain unmeasured; ticket #7 owns them.
 - Whether the move *feels* smooth, whether a walking speaker is followed without visible
   correction, and whether a hand-steered zoom holds shot size. These are judgements, not tests.
 - Real pose jitter and real detection dropouts: `SyntheticPictureSource.Observe()` is ground
   truth with optional ±2 px noise; perception is ticket #3's stack, not wired here.
-- Drive mode against hardware: no datagram has been sent through a UDP sink and no stop has ever
-  been observed on a camera. The safety model (stop on quit, stop when Next changes, stop when the
-  hand leaves the control) is not implemented here; the stop on pause/reset/close is.
-- Nothing verifies that the camera obeys the absolute zoom, or that its position scale matches the
-  calibration table.
+- Drive mode against hardware: this prototype has never sent a datagram through a UDP sink and no
+  stop has been observed on a camera from it. The safety model (stop on quit, stop when Next changes,
+  stop when the hand leaves the control) is not implemented here; the stop on pause/reset/close is.
+- Nothing verifies that the camera obeys the absolute zoom; the position scale comes from the tool's
+  measurement, not from anything this prototype has observed.
 
 ## Test seams
 
@@ -362,7 +364,7 @@ Each test is written at a public boundary and named for the behaviour, not the i
 | Seam | Tests catch | Tests miss |
 | --- | --- | --- |
 | `PreviewGeometry` | rectilinear px↔angle both ways at wide and tele, the departure from the linear factor | lens distortion, real HFOV curve |
-| `CalibrationSet` / `ZoomCalibration` | file contract, null fallback, discovery, interpolation, wide-end direction, drive readiness | that any number matches a camera |
+| `CalibrationSet` / `ZoomCalibration` | file contract, null fallback, discovery, interpolation, wide-end direction, drive readiness on measured or declared values | that a declared estimate matches the lens |
 | `CameraSetup` | position space and home applied to counts, tilt inversion, travel limits | real encoder linearity |
 | `FramingController.Step` | dead zone, ramp, lead sign, prediction composition, limits, lost, explicit stops, mount inversion | how it feels, real latency |
 | `ViscaVelocityCommand` / `ViscaZoomCommand` | pan/tilt bytes and the stop; the absolute zoom nibbles | whether the camera accepts/obeys them |

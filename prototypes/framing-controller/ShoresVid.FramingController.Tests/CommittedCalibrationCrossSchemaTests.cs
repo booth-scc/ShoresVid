@@ -149,18 +149,36 @@ public class CommittedCalibrationCrossSchemaTests
         Assert.Empty(prototype.FallbackFields);
         Assert.Empty(prototype.MissingMeasuredFields);
         Assert.True(prototype.CanDrive);
+        Assert.False(prototype.UsesEstimatedGeometry);
     }
 
     [Fact]
-    public void No_camera_in_the_committed_file_is_drivable_because_nothing_is_measured_yet()
+    public void The_x4s_in_the_committed_file_drive_on_estimated_geometry_and_the_maki_stays_fixed()
     {
-        var path = RepoFile();
+        var cameras = CalibrationSet.Load(RepoFile()).Cameras;
 
-        foreach (var camera in CalibrationSet.Load(path).Cameras)
+        foreach (var x4 in cameras.Where(c => c.Id != "cam-2s"))
         {
-            Assert.False(camera.CanDrive, $"{camera.Id} should not be drivable");
-            Assert.NotEmpty(camera.MissingMeasuredFields);
+            Assert.False(x4.Fixed);
+            Assert.True(x4.CanDrive, $"{x4.Id} should drive on the declared estimate: " +
+                                    string.Join(", ", x4.MissingMeasuredFields));
+            Assert.Empty(x4.MissingMeasuredFields);
+            Assert.False(x4.UsesReferenceDefaults);
+            Assert.True(x4.UsesEstimatedGeometry);
+
+            // The lens and the speed cap came from the declared blocks, not from a measurement.
+            Assert.Contains("zoom.hfovEstimateDegrees", x4.EstimatedFields);
+            Assert.Contains("speedEstimate", x4.EstimatedFields);
+            Assert.Equal(60, x4.Zoom.HfovDegrees[0].Hfov);
+            Assert.Equal(3.5, x4.Zoom.HfovDegrees[^1].Hfov);
+            Assert.Equal("low", x4.Zoom.WideEnd);
+            Assert.Equal(15, x4.Speed.PanDegPerSecondWide);
+            Assert.NotNull(x4.Zoom.HfovEstimateSource);
         }
+
+        var maki = Assert.Single(cameras, c => c.Id == "cam-2s");
+        Assert.True(maki.Fixed);
+        Assert.False(maki.CanDrive);
     }
 
     private static string RepoFile()

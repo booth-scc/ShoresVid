@@ -146,6 +146,60 @@ public sealed class ViscaSession : IDisposable
     }
 
     /// <summary>
+    /// Sends a move and waits only for acceptance: an ACK, a completion or an error. Firmware
+    /// 6.2.04 does not reliably send a completion when the head actually travels, so a move's end
+    /// must be confirmed by observing the camera's position (see MotionSettle), never by assuming
+    /// the completion arrived. A timeout here means acceptance was not seen; the position poll
+    /// that follows is the judge, so it is not an error on its own.
+    /// </summary>
+    public async Task SendMoveAsync(
+        byte[] payload,
+        TimeSpan acceptanceTimeout,
+        CancellationToken cancellationToken)
+    {
+        var sequence = _nextSequence++;
+        await _transport
+            .SendAsync(ViscaPacket.Command(payload, sequence), cancellationToken)
+            .ConfigureAwait(false);
+
+        var deadline = DateTime.UtcNow + acceptanceTimeout;
+        while (true)
+        {
+            var datagram = await ReceiveAsync(deadline, cancellationToken).ConfigureAwait(false);
+            if (datagram is null)
+            {
+                return;
+            }
+
+            switch (ViscaReplyParser.Parse(datagram, sequence))
+            {
+                case ViscaReply.Stale:
+                    continue;
+                case ViscaReply.Malformed malformed:
+                    throw new ViscaFailure(
+                        ViscaFailureKind.MalformedReply,
+                        Ip,
+                        $"Malformed VISCA reply from {Ip} after move {ViscaPacket.Hex(payload)}: " +
+                        malformed.Reason,
+                        ViscaPacket.Hex(datagram));
+                case ViscaReply.Error error:
+                    throw new ViscaFailure(
+                        ViscaFailureKind.CameraError,
+                        Ip,
+                        $"The camera at {Ip} rejected the move {ViscaPacket.Hex(payload)}: " +
+                        error.Description,
+                        ViscaPacket.Hex(datagram));
+                case ViscaReply.Ack:
+                case ViscaReply.Completion:
+                    return;
+                default:
+                    // A reply to another outstanding inquiry; keep waiting for the move's answer.
+                    continue;
+            }
+        }
+    }
+
+    /// <summary>
     /// Sends a command without waiting for ACK or completion. Used only for the latency probe,
     /// which must poll position while the move is still in flight.
     /// </summary>

@@ -50,6 +50,9 @@ public sealed record CameraSetup
     /// <summary>True when any drive-relevant number here came from the reference placeholders.</summary>
     public bool IsPlaceholder { get; init; }
 
+    /// <summary>True when a drive-relevant value is a declared estimate rather than a measurement.</summary>
+    public bool IsEstimated { get; init; }
+
     public static CameraSetup FromCalibration(CameraCalibration camera)
     {
         var space = camera.Mount.PositionSpace;
@@ -89,6 +92,7 @@ public sealed record CameraSetup
             HomePanCounts = homePan,
             HomeTiltCounts = homeTilt,
             IsPlaceholder = camera.UsesReferenceDefaults,
+            IsEstimated = camera.UsesEstimatedGeometry,
         };
     }
 

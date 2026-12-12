@@ -29,6 +29,13 @@ public sealed record ZoomCalibration(double MaxPosition, IReadOnlyList<HfovSampl
     /// <summary>"low" or "high": which end of 0..max is wide, once observed.</summary>
     public string? WideEnd { get; init; }
 
+    /// <summary>
+    /// Set when <see cref="HfovDegrees"/> is a declared vendor-derived estimate rather than a
+    /// measurement. The curve and its direction assumption are usable, but the camera is flagged
+    /// as estimated (ADR 0005).
+    /// </summary>
+    public string? HfovEstimateSource { get; init; }
+
     /// <summary>True when the direction of the zoom axis has been observed.</summary>
     public bool IsDirectionKnown => WideEnd is "low" or "high";
 

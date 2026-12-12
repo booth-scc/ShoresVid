@@ -57,7 +57,7 @@ visible label and log says `pan −120 counts`, `pan +120 counts`, `tilt +80 cou
 `tilt −80 counts`, `zoom +80 counts` or `zoom −80 counts`, never *left*, *right*, *up*, *down*,
 *in* or *out*. The handlers and identifiers use the same signs (`PanNegative`, `PanPositive`,
 `TiltPositive`, `TiltNegative`, `ZoomPositive`, `ZoomNegative`). The confirmation follows the
-guard's wording. The step sizes are provisional; nothing here is calibrated. Arrow glyphs, if the
+guard's wording. The step sizes are provisional; none of them is calibrated. Arrow glyphs, if the
 layout ever draws them, are decoration: the docs say the spatial direction is unverified, so the
 words must not claim one.
 
@@ -125,10 +125,11 @@ arrives while a nudge is in flight, that generation of the hold is finished: the
 further nudge and never sends a `Released` stop over the supervisor's cause. It logs
 `actuation.hold.stopped` with the cause it received (for example `NextChanged`).
 
-The 200 ms repeat interval is **uncalibrated**: no camera was moved, and 200 ms is a placeholder for
-the first rehearsal, not a measured safe rate. A held move is a **sequence of absolute nudges**, not
-a velocity command: each repeat re-reads the reported position and asks the guard again, so a
-refusal, a changed Next or a camera going offline ends the sequence rather than streaming motion.
+The 200 ms repeat interval is **uncalibrated**: no held nudge has been sent to a camera, and 200 ms
+is a placeholder for the first rehearsal, not a measured safe rate. A held move is a **sequence of
+absolute nudges**, not a velocity command: each repeat re-reads the reported position and asks the
+guard again, so a refusal, a changed Next or a camera going offline ends the sequence rather than
+streaming motion.
 
 ## Rendering previews
 
@@ -218,6 +219,7 @@ and offline behaviour. No guard policy, transport rule or config schema changed.
 - The banner precedence is a decision made on paper: config error, switcher unknown, transition,
   camera offline, preview missing. If a volunteer cannot act on five banners, #8 should collapse
   them.
-- Nudge counts and the Follow/Shot semantics behind the guard remain uncalibrated.
+- The nudge step sizes remain placeholders, and the Follow/Shot semantics behind the guard are
+  untested with a volunteer.
 - The screen reads Live from the ATEM's program input; whether the stream follows that input is G8
   in [`companion/gaps.md`](companion/gaps.md), still to be confirmed at the switcher.

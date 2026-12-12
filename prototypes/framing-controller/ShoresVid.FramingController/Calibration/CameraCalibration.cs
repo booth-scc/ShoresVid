@@ -49,7 +49,9 @@ public sealed record LatencyCalibration(
 /// calibration file says null. <see cref="UsesReferenceDefaults"/> is true when any
 /// drive-relevant value came from the fallback, so the UI can say so rather than hiding it.
 ///
-/// Placeholders are for layout and offline tuning only. <see cref="MissingMeasuredFields"/> is
+/// Placeholders are for layout and offline tuning only. A declared estimate (the vendor HFOV curve,
+/// a speed cap) is allowed in place of a measurement, but <see cref="UsesEstimatedGeometry"/> marks
+/// the camera and the UI must say "estimated" (ADR 0005). <see cref="MissingMeasuredFields"/> is
 /// computed from the values themselves — including whether home and end stops are present and
 /// ordered, and whether the zoom maximum is within the vendor's mechanical range — plus the fields
 /// the loader had to substitute. It never trusts a caller-supplied list, so a hand-built calibration
@@ -72,6 +74,16 @@ public sealed record CameraCalibration(
 
     /// <summary>"uncalibrated", "partial", "calibrated" or "fixed", from the calibration file.</summary>
     public string? Status { get; init; }
+
+    /// <summary>
+    /// True when a drive-relevant value came from a declared estimate (the vendor HFOV curve or the
+    /// speed cap) rather than a measurement. The camera may still be driven, but the UI must say
+    /// "estimated" (ADR 0005).
+    /// </summary>
+    public bool UsesEstimatedGeometry { get; init; }
+
+    /// <summary>The declared values this camera is running on, for display and provenance.</summary>
+    public IReadOnlyList<string> EstimatedFields { get; init; } = [];
 
     /// <summary>
     /// Drive-relevant fields the loader had to substitute with a placeholder. Recorded at merge time
@@ -126,6 +138,8 @@ public sealed record CameraCalibration(
     public string DescribeReadiness() => Fixed
         ? "fixed camera: no pan, tilt or zoom"
         : CanDrive
-            ? "measured: safe to drive"
+            ? UsesEstimatedGeometry
+                ? $"estimated geometry: safe to drive on {string.Join(", ", EstimatedFields)}"
+                : "measured: safe to drive"
             : $"not measured: missing {string.Join(", ", MissingMeasuredFields)}";
 }

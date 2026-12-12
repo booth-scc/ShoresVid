@@ -73,7 +73,7 @@ sheet; "checked" without a value is not evidence.
 
 | # | Prerequisite | Evidence to record |
 | --- | --- | --- |
-| 1 | **Calibration complete for every Camera.** `calibration/cameras.json` has `status: "calibrated"` for `cam-1`, `cam-3` and `cam-4`; `cam-2s` (the Maki) is `status: "fixed"`. `calibrated` means every pan/tilt/zoom/speed/accuracy block is populated **and** `latencyMs.commandToMotion` was typed in from the optical method — a tool-only run leaves `partial`, by design ([`schema.md`](../../calibration/schema.md)). A `partial` Camera is acceptable only under a written exception that names the missing field and **excludes Follow on that Camera**. | `measuredAt`, each Camera's `status`, and each X4's `latencyMs.commandToMotion` and `latencyMs.absolutePositionAccuracyCounts` |
+| 1 | **A usable calibration for every Camera, measured or declared.** `calibration/cameras.json` records `cam-1`, `cam-3` and `cam-4` with measured position space, homes, end stops, counts/degree and `zoom.maxPosition`, and the geometry is either a measured `zoom.hfovDegrees` table or ADR 0005's declared `zoom.hfovEstimateDegrees`; `cam-2s` (the Maki) is `status: "fixed"`. A tool-only run leaves `status: "partial"`, which this pilot accepts **only** on ADR 0005's terms: Follow runs on the declared estimate, the screen says **estimated**, and task 6's mid-zoom judging is the test of it. A Camera missing a value that is neither measured nor declared is not acceptable, and Follow does not run on it ([`schema.md`](../../calibration/schema.md)). The packed build carries an all-null template, so the repository's file has to be deployed to the path named by `calibrationFile` before line 5. | `measuredAt`, each Camera's `status`, which drive fields are measured and which are declared (`zoom.hfovEstimateSource`, `speedEstimate.source`), and each X4's `latencyMs.absolutePositionAccuracyCounts` |
 | 2 | **One owner per Camera.** Exactly one of: **(a) the Companion camera lock of issue #6 is applied and verified, with its `birddog-ptz` connections still enabled**, or **(b) ADR 0001 is in force and Companion's camera connections are disabled**. This is the same (a)/(b) used in §7 and on the observation sheet. Never both apps driving, and never neither. | Which of (a) or (b); for (a), the hash of the post-change Companion export |
 | 3 | **Camera tracking off** on all three X4 Ultras, and it stays off. VISCA `81 0B 07 01 03 FF`; the EE block inquiry's byte 71 reads `03` twice; 10 s of position read-back shows no drift ([research](../research/birddog-x4-visca.md) §10 step 9). | The two `03` reads and the no-drift sample |
 | 4 | **NDI runtime installed beside the app.** `Processing.NDI.Lib.x64.dll` and `Processing.NDI.Lib.Licenses.txt` are in the app folder, their version is recorded, the DLL is **not** on the system path, and NDI Tools are not shipped with the app ([research](../research/follow-perception.md) §1 and §5). | Runtime version and the two file paths |
@@ -86,9 +86,12 @@ sheet; "checked" without a value is not evidence.
 | 11 | **The volunteer stands where they stand on Sunday**, 1.5–2 m back from the screen, as in the [prototype protocol](../prototypes/operator-screen.md). | Distance, once |
 | 12 | **Shots can be saved before the rehearsal.** In the app's Shot grid, name the Camera on Next's current framing and press `Save shot`; the name appears in `config.json`'s `shots[]` and can be recalled. This is a prerequisite for task 4, which needs saved shots on the real Cameras. | The shot name, Camera, counts and the config line |
 
-Lines 1, 2 and 7 are **not met today**: every calibration field is null, the Companion lock is
-documented but unapplied, ADR 0001 is not in force, and the production app has never run at the
-booth. Those are statements about the repository and the build, not about the Pilot.
+Line 1 is met **in part**: the three X4s carry the 2026-12-10 measurement of position space, homes,
+end stops and scale, plus ADR 0005's declared HFOV curve and 15 °/s speed cap, while the measured
+HFOV table, the speed sweep and `latencyMs.commandToMotion` are still outstanding and the packed
+template is all-null. Lines 2 and 7 are **not met**: the Companion lock is documented but unapplied,
+ADR 0001 is not in force, and the production app has never run at the booth. Those are statements
+about the repository and the build, not about the Pilot.
 
 ## 3. Roles
 
@@ -250,9 +253,10 @@ beyond its own accuracy counts.
 overshoots and settles somewhere else.
 
 **Number:** `absolutePositionAccuracyCounts` is measured per Camera by the calibration tool
-([`schema.md`](../../calibration/schema.md)), so this task has a real number only on a `calibrated`
-Camera. Save the Shot with the screen's name field and `Save shot` (prerequisite 12); if the button
-refuses, record its sentence and mark the task fail for that Camera rather than dropping it.
+([`schema.md`](../../calibration/schema.md)) and is recorded even while the file stays `partial`
+(ADR 0005); a null figure means this task has no number and fails for that Camera. Save the Shot with
+the screen's name field and `Save shot` (prerequisite 12); if the button refuses, record its sentence
+and mark the task fail for that Camera rather than dropping it.
 
 ### Task 5 — The Actuation guard, on a target that is Live
 
