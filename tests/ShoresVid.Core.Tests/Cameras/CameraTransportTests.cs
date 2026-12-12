@@ -516,9 +516,12 @@ public class CameraTransportTests
             PollInterval = TimeSpan.FromMilliseconds(20),
         });
 
-        await WaitUntilAsync(() => transport.State == CameraConnectionState.Online);
+        // Online is raised by any successful conversation, so one poll can publish it on the
+        // pan/tilt reply while the zoom reply is still outstanding. The position is the
+        // heartbeat's actual evidence, so wait for it and only then require the online state.
+        await WaitUntilAsync(() => transport.LastPosition is not null);
 
-        Assert.NotNull(transport.LastPosition);
+        Assert.Equal(CameraConnectionState.Online, transport.State);
         Assert.True(camera.OpenCalls >= 2, $"the link was opened {camera.OpenCalls} time(s)");
         Assert.True(log.Contains("camera.transport.receive-error", LogLevel.Warning));
     }
