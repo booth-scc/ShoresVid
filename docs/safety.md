@@ -68,7 +68,8 @@ The screen's pad and zoom buttons are **press-and-hold** controls, so every caus
 path. Pointer-down calls `BeginHold`, the screen repeats an absolute nudge every 200 ms and renews
 the lease at 10 Hz, and pointer-up or a lost capture calls `ReleaseAsync`. `NextChanged`, `WentLive`,
 `LeaseLost`, `Released` and `Offline` therefore all reach the screen's notice line. The 200 ms repeat
-interval is uncalibrated: no camera was moved, and it is a placeholder for the first rehearsal.
+interval is uncalibrated: no held nudge has been sent to a camera, and it is a placeholder for the
+first rehearsal.
 
 ## What is not here
 
