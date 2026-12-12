@@ -1,0 +1,86 @@
+{
+  "_comments": [
+    "Copy this file to %ProgramData%\\ShoresVid\\config.json, or pass --config <path>.",
+    "Every key shown here is required except the shot counts, which may be null (or omitted) until a shot is saved.",
+    "Camera ids cam-1, cam-2s, cam-3 and cam-4 are the deployment's stable ids. Keep them stable: shots and future logging refer to them.",
+    "switcherInput is the ATEM input the camera is on. The 1-4 mapping here is the expected mapping recorded in docs/companion/camera-button-inventory.md and must be confirmed at the switcher (docs/companion/gaps.md, G9).",
+    "ndiName values are placeholders. Replace each with the exact source name NDI discovery reports for that camera.",
+    "calibrationFile may be absolute or relative to this config file. The file must exist in the shared shape from calibration/schema.md.",
+    "Shot counts are raw VISCA counts. Null means 'not saved yet'; never fill them with a guess.",
+    "previews.bandwidth is NDI receive bandwidth: 0 is lowest, 100 is highest.",
+    "ui.kiosk starts the window full screen with no window chrome, for the booth PC. Leave it false on a desk. Ctrl+Shift+Q leaves kiosk mode.",
+    "logging.level is one of Debug, Information, Warning or Error.",
+    "Unknown keys (such as this _comments array) are ignored, so the file may carry notes and future fields."
+  ],
+  "schemaVersion": 1,
+  "switcher": {
+    "host": "192.168.10.159",
+    "port": 9910
+  },
+  "cameras": [
+    {
+      "id": "cam-1",
+      "name": "Cam-1",
+      "model": "BirdDog X4 Ultra",
+      "host": "192.168.10.183",
+      "kind": "ptz",
+      "switcherInput": 1,
+      "ndiName": "replace-with-the-NDI-name-for-Cam-1"
+    },
+    {
+      "id": "cam-2s",
+      "name": "Cam-2S Maki",
+      "model": "Maki Ultra",
+      "host": "192.168.10.137",
+      "kind": "fixed",
+      "switcherInput": 2,
+      "ndiName": "replace-with-the-NDI-name-for-Cam-2S"
+    },
+    {
+      "id": "cam-3",
+      "name": "Cam-3",
+      "model": "BirdDog X4 Ultra",
+      "host": "192.168.10.149",
+      "kind": "ptz",
+      "switcherInput": 3,
+      "ndiName": "replace-with-the-NDI-name-for-Cam-3"
+    },
+    {
+      "id": "cam-4",
+      "name": "Cam-4",
+      "model": "BirdDog X4 Ultra",
+      "host": "192.168.10.136",
+      "kind": "ptz",
+      "switcherInput": 4,
+      "ndiName": "replace-with-the-NDI-name-for-Cam-4"
+    }
+  ],
+  "calibrationFile": "C:/ProgramData/ShoresVid/calibration/cameras.json",
+  "shots": [
+    {
+      "id": "cam-1-wide",
+      "cameraId": "cam-1",
+      "name": "Wide",
+      "panCounts": null,
+      "tiltCounts": null,
+      "zoomCounts": null
+    },
+    {
+      "id": "cam-3-waist-centre",
+      "cameraId": "cam-3",
+      "name": "Waist – centre",
+      "panCounts": null,
+      "tiltCounts": null,
+      "zoomCounts": null
+    }
+  ],
+  "previews": {
+    "bandwidth": 0
+  },
+  "ui": {
+    "kiosk": false
+  },
+  "logging": {
+    "level": "Information"
+  }
+}

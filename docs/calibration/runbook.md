@@ -165,7 +165,7 @@ At startup the app reads `calibration/cameras.json` and, for each camera:
   the preview latency plus `latencyMs.commandToMotion` when an optical figure exists.
   `positionPollLowerBoundMs` is **not** that figure: it is a poll-resolution lower bound and must not
   be added to the prediction as if it were the camera's delay.
-- **Maki:** `fixed: true`; it has no Follow and is used as the fixed wide reference.
+- **Maki:** `fixed: true`; it has no Follow and is used as the fixed picture reference.
 
 Do not copy the reference app's PTZOptics constants (14.4 counts/degree, 58° wide, 20×). This
 camera is not that camera.

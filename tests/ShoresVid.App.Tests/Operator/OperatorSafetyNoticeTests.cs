@@ -1,0 +1,73 @@
+using ShoresVid.App.Operator;
+using ShoresVid.Core.Safety;
+
+namespace ShoresVid.App.Tests.Operator;
+
+/// <summary>
+/// The screen reports the safety supervisor's cause, not one inferred from the last button. Calls
+/// arrive on the supervisor's thread, so they queue and the refresh drains them on the UI thread.
+/// </summary>
+public class OperatorSafetyNoticeTests
+{
+    [Fact]
+    public void A_delivered_offline_stop_names_the_camera_the_cause_and_the_acknowledgement()
+    {
+        var safety = new FakeSafetyStops();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            safetyStops: safety);
+
+        safety.Raise(SafetyStopCause.Offline, SafetyStopDelivery.Delivered);
+        screen.Refresh();
+
+        Assert.Contains("Cam-3 stopped", screen.NoticeText);
+        Assert.Contains("control link went offline", screen.NoticeText);
+        Assert.Contains("acknowledged the stop", screen.NoticeText);
+    }
+
+    [Fact]
+    public void An_undelivered_stop_reports_the_transport_reason_rather_than_silence()
+    {
+        var safety = new FakeSafetyStops();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            safetyStops: safety);
+
+        safety.Raise(
+            SafetyStopCause.WentLive,
+            SafetyStopDelivery.Undelivered,
+            "no reply to stop");
+        screen.Refresh();
+
+        Assert.Contains("camera went Live", screen.NoticeText);
+        Assert.Contains("not confirmed", screen.NoticeText);
+        Assert.Contains("no reply to stop", screen.NoticeText);
+    }
+
+    [Fact]
+    public void A_skipped_stop_changes_nothing_on_screen()
+    {
+        var safety = new FakeSafetyStops();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            safetyStops: safety);
+
+        safety.Raise(SafetyStopCause.NextChanged, SafetyStopDelivery.Skipped);
+        screen.Refresh();
+
+        Assert.False(screen.HasNotice);
+    }
+
+    private static FakeSwitcher Stable(int live, int next)
+    {
+        var switcher = new FakeSwitcher();
+        switcher.Stable(live, next);
+        return switcher;
+    }
+}

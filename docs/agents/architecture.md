@@ -1,0 +1,45 @@
+# Code map for the v1 build
+
+Read this before exploring `src/`. It names each module, the seam other code is allowed to use,
+and the invariants a change must not break. The product docs hold the detail; this page is the
+signpost, not a replacement.
+
+## Modules
+
+| Module | Path | Owns | Public seam |
+| --- | --- | --- | --- |
+| Configuration | `src/ShoresVid.Core/Configuration` | the config file, validation, data paths, Shot saving | `AppBootstrap`, `ShoresVidConfig`, `ConfigError`, `ShotStore`, `AppPaths` |
+| Switcher | `src/ShoresVid.Core/Switcher` | ATEM Live/Next, transitions, fail-closed unknown | `ISwitcherState`, `SwitcherSnapshot`, `AtemSwitcher`, `SwitcherInputMap` |
+| Cameras | `src/ShoresVid.Core/Cameras` | VISCA wire, pacing, positions, stops | `CameraPosition`, `CameraConnectionState` — **the transport itself is internal** |
+| Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
+| Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
+| Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown | `PreviewEngine`, `IPreviewSource`, `PreviewFrame` |
+| Logging | `src/ShoresVid.Core/Logging` | structured events and the rolling file | `IAppLog` |
+| Operator screen | `src/ShoresVid.App/Operator` | view models, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel` |
+
+Wiring: `Program` → `AppBootstrap.Load` → `OperatorSession.Start` → the modules above. `Core` has no
+Avalonia reference; the app is a thin shell over its view models.
+
+## Invariants
+
+- **The guard is the only way to a camera.** `CameraCommandService` owns the transports; the raw
+  VISCA types are internal. A new public type under `Cameras.Visca` must justify itself in
+  `ViscaCommandSurfaceTests`.
+- **Fail closed.** Switcher `Unknown`/`Disconnected`/`Connecting`, a camera offline, or a transition
+  refuses manual commands. A stop is always permitted.
+- **Live moves need a confirmation.** Single use, bound to the camera and command, five seconds.
+- **Live and Next are the switcher's, not the app's.** Companion cuts; ShoresVid reads. A **Cut swaps
+  them** — the outgoing Live becomes Next (`GLOSSARY.md`). The controls follow Next, so the Live
+  confirmation is reachable only while Next and Live name the same Camera.
+- **A camera is never left moving.** Safety stops carry a cause; queued motion does not resume after
+  an offline camera returns.
+- **Preview is not Picture.** Tiles and Follow read the NDI Preview; the switcher's program is what
+  the congregation sees. The Maki is a fixed source, not a Camera.
+- **The app does not move the switcher.** No staging, no cutting, no aux.
+
+## Where to read next
+
+[`config/schema.md`](../config/schema.md) · [`actuation-guard.md`](../actuation-guard.md) ·
+[`safety.md`](../safety.md) · [`camera-transport.md`](../camera-transport.md) ·
+[`previews/bandwidth.md`](../previews/bandwidth.md) · [`operator-screen.md`](../operator-screen.md) ·
+[`research/atem-bmdp.md`](../research/atem-bmdp.md) · [`research/birddog-x4-visca.md`](../research/birddog-x4-visca.md)

@@ -1,6 +1,7 @@
 // Throwaway probe: RTMPose-M through ONNX Runtime on this box (RTX 5060, Blackwell sm_120).
 // Answers: does DirectML work here, how fast is one crop, how fast are four cameras,
 // and what does the CPU fallback cost.
+#pragma warning disable CS0618 // SkiaSharp 3.119's DrawBitmap only exposes the obsolete filter-quality overload.
 using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -182,7 +183,7 @@ internal static class Program
         var paint = new SKPaint { FilterQuality = SKFilterQuality.Low };
         using var src = new SKBitmap(W, H, SKColorType.Bgra8888, SKAlphaType.Opaque);
 
-        double tCopy = 0, tPrep = 0, tDet = 0, tPose = 0, tDecode = 0;
+        double tCopy = 0, tPrep = 0, tDet = 0, tPose = 0;
         var totals = new List<double>();
         var sw = new Stopwatch();
 
