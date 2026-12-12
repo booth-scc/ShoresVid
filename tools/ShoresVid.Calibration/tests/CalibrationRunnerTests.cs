@@ -68,15 +68,16 @@ public class CalibrationRunnerTests : IDisposable
             }
         }
 
-        // The whole live run, not just the prefix: the derived moves the runner computes from the
-        // fit, with the same public builders the runner uses.
+        // The whole live run, not just the prefix: the derived moves run from the resting position
+        // read in the prelude, so the runner returns there before timing and sampling them.
+        expected.Add(PayloadOf(ViscaPacket.Hex(ViscaPacket.Command(
+            CalibrationPlan.PanTiltMovePayload(0x0000, 0x0000), 1))));
+        AddSettleObservations(expected);
         expected.Add(PayloadOf(ViscaPacket.Hex(
             ViscaPacket.Inquiry(ViscaCommands.PanTiltPositionInquiry(), 1))));
 
         var coldFit = (assumptions.Pan.Max - assumptions.Pan.Min) / 340.0; // PanMechanicalSpanDegrees
-        var homePan = assumptions.Pan.Mid;
-        var homeTilt = CalibrationPlan.AxisSweepTargets(assumptions.Tilt)[^1];
-        var derived = CalibrationPlan.DerivedMoves(homePan, homeTilt, coldFit, assumptions.Pan);
+        var derived = CalibrationPlan.DerivedMoves(0x0000, 0x0000, coldFit, assumptions.Pan);
 
         foreach (var move in derived)
         {
@@ -274,6 +275,34 @@ public class CalibrationRunnerTests : IDisposable
         Assert.NotNull(written.SpeedEstimate);
         Assert.Equal(15, written.SpeedEstimate.PanDegPerSecondWide);
         Assert.Equal("assumed conservative cap: test fixture", written.SpeedEstimate.Source);
+    }
+
+    [Fact]
+    public async Task A_wide_end_assumption_stays_out_of_the_observed_zoom_direction()
+    {
+        var camera = new SimulatedCamera();
+        var output = new StringWriter();
+        var outputPath = Path.Combine(_dir, "cameras.json");
+        var runner = new CalibrationRunner(output, new StringWriter(), _ => null);
+
+        await runner.RunAsync(
+            [Camera],
+            Options(outputPath) with { TransportFactory = _ => camera, WideEnd = "low" },
+            CancellationToken.None);
+
+        var written = CalibrationStore.Load(outputPath).Cameras.Single(c => c.Id == "cam-1");
+
+        // --wide-end is an assumption used to locate the zoom ends for the timed moves. The
+        // contract's zoom.wideEnd means "observed", so an assumed direction is not written; ADR
+        // 0005's declared estimate supplies the direction to the app instead.
+        Assert.Null(written.Zoom.WideEnd);
+
+        // The speed path ran rather than being skipped for a missing wide end...
+        Assert.Contains("speed (pan):", output.ToString());
+
+        // ...and a run that measured no speed must not leave a method describing one.
+        Assert.Null(written.Speed.Method);
+        Assert.Null(written.Speed.PanDegPerSecondWide);
     }
 
     [Fact]

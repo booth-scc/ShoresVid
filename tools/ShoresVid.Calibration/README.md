@@ -35,7 +35,9 @@ ShoresVid.Calibration [options]
   --out <path>               Default: calibration/cameras.json at the repo root.
   --space signed|unsigned    Position space. Default: signed, or ask in an interactive run.
   --angles operator|range    Counts-per-degree source. Default: operator if interactive, else range.
-  --non-interactive          Never prompt. Implies range and no HFOV/speed capture.
+  --non-interactive          Never prompt. Implies range; HFOV capture is skipped.
+  --wide-end low|high        Assume which end of the zoom is wide, so a non-interactive run can time
+                             speed. Unverified: zoom.wideEnd stays null and speed.method records it.
   --timeout <ms>             Inquiry reply timeout (default 300).
   --attempts <n>             Retries per unanswered datagram (default 3).
 ```
@@ -64,8 +66,9 @@ disk is the record, and the tool never overwrites a field it did not measure (se
    angle at each. Fits counts-per-degree by least squares and reports residuals;
    `linearAtExtremes` is false above 0.5°.
 6. Sweeps nine zoom positions, converting measured width/distance into horizontal angle of view.
-7. Times an absolute move of at least 20° at speed code 10 at wide and tele for pan and tilt, with
-   the position read back before and after.
+7. Times an absolute move of at least 20° at speed code 10 at wide and tele for pan and tilt,
+   polling the position until it first moves and then until it stops, and derives the rate from
+   the observed change over the observed window.
 8. Polls position every 10 ms after a small move and records a command-to-motion **lower bound**, then
    commands five positions for absolute-position accuracy.
 
