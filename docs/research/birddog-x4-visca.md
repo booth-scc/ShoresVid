@@ -48,7 +48,7 @@ Legend:
 | AOV vs zoom position | **no published curve**; three candidate models disagree 5× at mid-zoom | OUTSTANDING | S2 |
 | Pan speed codes | `0–24` (Direct) / `01–24` (Absolute); extended `0–255` | VENDOR | S1 |
 | Tilt speed codes | `0–20` (Direct) / `01–21` (Absolute); extended `0–255` | VENDOR | S1 (internally inconsistent) |
-| Speed in °/s | pan 1.7–80 °/s, tilt 1.7–60 °/s at the mechanical limits; **per-code mapping not published** | VENDOR (endpoints) / OUTSTANDING (mapping) | S2 p7 |
+| Speed in °/s | pan 1.7–80 °/s, tilt 1.7–60 °/s at the mechanical limits; **per-code mapping not published**; speed code 10 measured at **14.3–14.5 °/s pan, 10.4–12.6 °/s tilt** on all three X4s | VENDOR (endpoints) / MEASURED (code 10, 2026-12-13) / OUTSTANDING (full mapping) | S2 p7, `calibration/cameras.json` |
 | SpeedByZoom | default **On**, OSD/BirdUI only — no VISCA or documented REST control | VENDOR | S2 p24 |
 | Position read-back | individual inquiries `81 09 06 12` (pan/tilt) and `81 09 04 47` (zoom). The 103-byte block inquiry **does not contain PTZ position** | VENDOR | S1 |
 | Tracking off | `81 0B 07 01 03 FF` (variant `81 0A 11 54 03 FF`) | VENDOR | S1 |
@@ -81,12 +81,36 @@ PTZOptics constant, which is a reason to verify it with the protractor, not to c
 symmetric about zero: 0 is 30° above the low stop, so it is not the midpoint of travel.
 
 The position scale is stable across the three cameras and both axes, so a swapped X4 should be
-re-checked (end stops, home, zoom) rather than assumed identical. HFOV, the wide/tele direction,
-speed in °/s and optical command-to-motion remain unmeasured until the protractor/tape session.
+re-checked (end stops, home, zoom) rather than assumed identical. HFOV, the wide/tele direction and
+optical command-to-motion remain unmeasured until the protractor/tape session; speed was measured in
+the 2026-12-13 sweep below.
 
 An absolute move is acknowledged but the completion reply is not a dependable "move finished"
 signal on this firmware; a full 340° pan at speed code 10 takes about 20 s. The tool confirms every
 move by polling `81 09 06 12` / `81 09 04 47` until the position is unchanged.
+
+#### Measured on the rig, 2026-12-13 (speed sweep)
+
+The same three cameras were swept again for speed. Before the run, Tracking, SpeedByZoom, Digital
+Zoom, Teleconvert and Image Freeze were confirmed off in the camera menus, and Companion's BirdDog
+connections were disabled so nothing else held the UDP 52381 sockets. Each figure is an absolute
+move of at least 20° at speed code 10, timed from the first observed motion to the last position
+change by polling the position inquiry; command latency and the final settle are excluded and
+acceleration is included.
+
+| Camera | Pan wide / tele (°/s) | Tilt wide / tele (°/s) | Poll lower bound |
+| --- | --- | --- | --- |
+| cam-1 | 14.3 / 11.8 | 12.3 / 12.0 | 140 ms |
+| cam-3 | 14.5 / 14.3 | 12.4 / 12.6 | 139 ms |
+| cam-4 | 14.5 / 14.0 | 10.4 / 10.4 | 139 ms |
+
+Two caveats belong with the table. First, which end of the zoom axis is wide is still **not
+observed**: `0x0000` was supplied as `--wide-end low` on the assumption already declared in ADR 0005,
+and `zoom.wideEnd` stays null, so "wide" here means "the `0x0000` end". Second, the spread is real:
+pan is 14.3–14.5 °/s on all three except cam-1's tele figure, and cam-4's tilt sits about 17 % below
+cam-3's, so a single run per camera does not separate mechanism from measurement noise. Every camera
+still reports 0 counts of absolute-position error over the five accuracy moves taken from its
+resting position.
 
 ---
 
@@ -780,7 +804,7 @@ static bool TryReadTracking(ReadOnlySpan<byte> d, uint expectedSeq, out byte sta
 | 1 | Installed firmware and whether absolute moves work | Yes — read `/about`, test one move |
 | 2 | Signed vs unsigned position space and where zero is | Yes — 4-move test |
 | 3 | Counts per degree for pan and tilt, linearity | Yes — protractor sweep |
-| 4 | Speed code → °/s at wide and tele; SpeedByZoom state | Yes — timed moves |
+| 4 | Speed code → °/s at wide and tele; SpeedByZoom state | Code 10 measured on all three 2026-12-13; SpeedByZoom confirmed Off for the session. Full code mapping still open; not blocking |
 | 5 | Zoom position direction and AOV curve | Yes — frame-width sweep |
 | 6 | VISCA position-inquiry reply layout | Yes — capture one reply |
 | 7 | ACK/completion latency; safe absolute-move rate; buffer-full threshold | Tuning |

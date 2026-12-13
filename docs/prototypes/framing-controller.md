@@ -344,9 +344,10 @@ to expose.
   packet, no video, no NDI frame. The calibration tool, not this prototype, is what talks to the
   Cameras.
 - The measured table is partial. Position space, homes, end stops and 14.4 counts/degree on both axes
-  were measured on 2026-12-10, and Follow runs on ADR 0005's declared HFOV curve and 15 °/s speed cap.
-  HFOV at any zoom, the zoom direction (`0x0000` is assumed wide), speed codes in °/s, SpeedByZoom
-  behaviour, command-to-motion latency and mount orientation remain unmeasured; ticket #7 owns them.
+  were measured on 2026-12-10, and Follow runs on ADR 0005's declared HFOV curve; measured speed at
+  code 10 arrived on 2026-12-13 (11.8–14.5 °/s pan, 10.4–12.6 °/s tilt). HFOV at any zoom, the zoom
+  direction (`0x0000` is assumed wide), the rest of the speed-code mapping, SpeedByZoom behaviour,
+  command-to-motion latency and mount orientation remain unmeasured; ticket #7 owns them.
 - Whether the move *feels* smooth, whether a walking speaker is followed without visible
   correction, and whether a hand-steered zoom holds shot size. These are judgements, not tests.
 - Real pose jitter and real detection dropouts: `SyntheticPictureSource.Observe()` is ground

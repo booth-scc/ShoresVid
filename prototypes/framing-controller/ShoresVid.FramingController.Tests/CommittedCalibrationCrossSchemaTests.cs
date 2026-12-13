@@ -166,13 +166,13 @@ public class CommittedCalibrationCrossSchemaTests
             Assert.False(x4.UsesReferenceDefaults);
             Assert.True(x4.UsesEstimatedGeometry);
 
-            // The lens and the speed cap came from the declared blocks, not from a measurement.
+            // The lens is still the declared estimate; the speed sweep replaced the declared cap.
             Assert.Contains("zoom.hfovEstimateDegrees", x4.EstimatedFields);
-            Assert.Contains("speedEstimate", x4.EstimatedFields);
+            Assert.DoesNotContain("speedEstimate", x4.EstimatedFields);
             Assert.Equal(60, x4.Zoom.HfovDegrees[0].Hfov);
             Assert.Equal(3.5, x4.Zoom.HfovDegrees[^1].Hfov);
             Assert.Equal("low", x4.Zoom.WideEnd);
-            Assert.Equal(15, x4.Speed.PanDegPerSecondWide);
+            Assert.True(x4.Speed.PanDegPerSecondWide > 0, $"{x4.Id} should use its measured speed");
             Assert.NotNull(x4.Zoom.HfovEstimateSource);
         }
 

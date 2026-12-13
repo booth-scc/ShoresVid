@@ -87,8 +87,8 @@ sheet; "checked" without a value is not evidence.
 | 12 | **Shots can be saved before the rehearsal.** In the app's Shot grid, name the Camera on Next's current framing and press `Save shot`; the name appears in `config.json`'s `shots[]` and can be recalled. This is a prerequisite for task 4, which needs saved shots on the real Cameras. | The shot name, Camera, counts and the config line |
 
 Line 1 is met **in part**: the three X4s carry the 2026-12-10 measurement of position space, homes,
-end stops and scale, plus ADR 0005's declared HFOV curve and 15 °/s speed cap, while the measured
-HFOV table, the speed sweep and `latencyMs.commandToMotion` are still outstanding and the packed
+end stops and scale, plus ADR 0005's declared HFOV curve and the 2026-12-13 sweep's measured speed at
+code 10; the measured HFOV table and `latencyMs.commandToMotion` are still outstanding and the packed
 template is all-null. Lines 2 and 7 are **not met**: the Companion lock is documented but unapplied,
 ADR 0001 is not in force, and the production app has never run at the booth. Those are statements
 about the repository and the build, not about the Pilot.
