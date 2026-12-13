@@ -48,8 +48,28 @@ data field, not code.
 | Real handshake bytes | **not captured** | OUTSTANDING | §8 |
 | `PrvI` bytes 4–7 meaning | unknown; LibAtem writes a constant and marks it TODO | OUTSTANDING | S4 |
 | End-of-transition packet order | **not documented**; the C# state machine encodes a conservative assumption (§5) | OUTSTANDING | §8 |
-| M/E index of the booth unit | assumed 0 (one M/E); confirm from `_top`/`_MeC` | OUTSTANDING | §8 |
+| M/E index of the booth unit | assumed 0 (one M/E); confirm from `_top`/`_MeC` | MEASURED (end-to-end, 2026-12-13) / OUTSTANDING (`_top`/`_MeC`) | §8 |
 | Firmware / protocol version | **never asserted here** | OUTSTANDING | §8 |
+
+#### Verified on the rig, 2026-12-13
+
+`AtemSwitcher` — not the simulator — ran against the booth unit while the operator pressed the ATEM
+program input keys for Cam-1 and Cam-3 on the Stream Deck (program input selection, not the `CUT`
+transition key and not the camera-control pages). The client connected in under a second, reported a
+correct `Stable` snapshot at connect, and emitted a new snapshot when Live moved from 3 to 1. The
+unit identifies itself to Companion as a `1 M/E Constellation HD`.
+
+This settles on the real hardware that the session handshake completes, `PrgI`/`PrvI` decode into
+the states the app expects, the M/E-0 assumption holds for this unit, and a program change made from
+Companion is tracked. It does **not** settle the packet-level rows above: no datagrams were
+captured, so the raw handshake bytes, the firmware/protocol version, the `PrvI` bytes 4–7 and the
+end-of-transition packet order stay OUTSTANDING, and an auto transition was not exercised.
+
+One observation to re-check rather than rely on: Next read 3 at the first connect and still read 3
+after two program changes, while Live moved 5 → 1 → 3 → 1. Program-direct keys may send only `PrgI`,
+leaving preview where the operator left it, or `PrvI` updates may not be broadcast to this session.
+Which one it is decides whether "the outgoing Live becomes Next" can be assumed when Companion does
+the cutting.
 
 ---
 
