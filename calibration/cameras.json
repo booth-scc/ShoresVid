@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "measuredAt": "2026-12-10T20:51:35.0797647-05:00",
+  "measuredAt": "2026-12-13T08:24:31.4375520-05:00",
   "tool": "tools/ShoresVid.Calibration",
   "notes": "Measured by tools/ShoresVid.Calibration. Null fields were not measured; referenceDefaults are vendor values, not measurements.",
   "cameras": [
@@ -40,27 +40,54 @@
         "maxPosition": 16384,
         "hfovDegrees": [],
         "hfovEstimateDegrees": [
-          { "position": 0, "hfov": 60 },
-          { "position": 2048, "hfov": 20.225 },
-          { "position": 4096, "hfov": 12.041 },
-          { "position": 6144, "hfov": 8.564 },
-          { "position": 8192, "hfov": 6.643 },
-          { "position": 10240, "hfov": 5.425 },
-          { "position": 12288, "hfov": 4.585 },
-          { "position": 14336, "hfov": 3.97 },
-          { "position": 16384, "hfov": 3.5 }
+          {
+            "position": 0,
+            "hfov": 60
+          },
+          {
+            "position": 2048,
+            "hfov": 20.225
+          },
+          {
+            "position": 4096,
+            "hfov": 12.041
+          },
+          {
+            "position": 6144,
+            "hfov": 8.564
+          },
+          {
+            "position": 8192,
+            "hfov": 6.643
+          },
+          {
+            "position": 10240,
+            "hfov": 5.425
+          },
+          {
+            "position": 12288,
+            "hfov": 4.585
+          },
+          {
+            "position": 14336,
+            "hfov": 3.97
+          },
+          {
+            "position": 16384,
+            "hfov": 3.5
+          }
         ],
         "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 4866,
         "wideEnd": null
       },
       "speed": {
-        "panDegPerSecondWide": null,
-        "panDegPerSecondTele": null,
-        "tiltDegPerSecondWide": null,
-        "tiltDegPerSecondTele": null,
-        "method": null,
-        "speedCode": null
+        "panDegPerSecondWide": 14.273332170056761,
+        "panDegPerSecondTele": 11.80089297357131,
+        "tiltDegPerSecondWide": 12.268703500463543,
+        "tiltDegPerSecondTele": 12.026540650970187,
+        "method": "absolute move of at least 20 deg at speed code 10, timed from the first observed motion to the last position change by polling; excludes command latency and the final settle; the wide end of the zoom was assumed \u0027low\u0027 from --wide-end, not observed",
+        "speedCode": 10
       },
       "speedEstimate": {
         "panDegPerSecondWide": 15,
@@ -72,7 +99,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": 108.0947,
+        "positionPollLowerBoundMs": 140.3982,
         "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
         "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",
@@ -139,6 +166,7 @@
         "method": null,
         "speedCode": null
       },
+      "speedEstimate": null,
       "latencyMs": {
         "commandToMotion": null,
         "positionPollLowerBoundMs": null,
@@ -187,27 +215,54 @@
         "maxPosition": 16384,
         "hfovDegrees": [],
         "hfovEstimateDegrees": [
-          { "position": 0, "hfov": 60 },
-          { "position": 2048, "hfov": 20.225 },
-          { "position": 4096, "hfov": 12.041 },
-          { "position": 6144, "hfov": 8.564 },
-          { "position": 8192, "hfov": 6.643 },
-          { "position": 10240, "hfov": 5.425 },
-          { "position": 12288, "hfov": 4.585 },
-          { "position": 14336, "hfov": 3.97 },
-          { "position": 16384, "hfov": 3.5 }
+          {
+            "position": 0,
+            "hfov": 60
+          },
+          {
+            "position": 2048,
+            "hfov": 20.225
+          },
+          {
+            "position": 4096,
+            "hfov": 12.041
+          },
+          {
+            "position": 6144,
+            "hfov": 8.564
+          },
+          {
+            "position": 8192,
+            "hfov": 6.643
+          },
+          {
+            "position": 10240,
+            "hfov": 5.425
+          },
+          {
+            "position": 12288,
+            "hfov": 4.585
+          },
+          {
+            "position": 14336,
+            "hfov": 3.97
+          },
+          {
+            "position": 16384,
+            "hfov": 3.5
+          }
         ],
         "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 6701,
         "wideEnd": null
       },
       "speed": {
-        "panDegPerSecondWide": null,
-        "panDegPerSecondTele": null,
-        "tiltDegPerSecondWide": null,
-        "tiltDegPerSecondTele": null,
-        "method": null,
-        "speedCode": null
+        "panDegPerSecondWide": 14.515924404549523,
+        "panDegPerSecondTele": 14.342708109826132,
+        "tiltDegPerSecondWide": 12.362327710101932,
+        "tiltDegPerSecondTele": 12.604124245911,
+        "method": "absolute move of at least 20 deg at speed code 10, timed from the first observed motion to the last position change by polling; excludes command latency and the final settle; the wide end of the zoom was assumed \u0027low\u0027 from --wide-end, not observed",
+        "speedCode": 10
       },
       "speedEstimate": {
         "panDegPerSecondWide": 15,
@@ -219,7 +274,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": 390.1233,
+        "positionPollLowerBoundMs": 138.6081,
         "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
         "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",
@@ -274,27 +329,54 @@
         "maxPosition": 16384,
         "hfovDegrees": [],
         "hfovEstimateDegrees": [
-          { "position": 0, "hfov": 60 },
-          { "position": 2048, "hfov": 20.225 },
-          { "position": 4096, "hfov": 12.041 },
-          { "position": 6144, "hfov": 8.564 },
-          { "position": 8192, "hfov": 6.643 },
-          { "position": 10240, "hfov": 5.425 },
-          { "position": 12288, "hfov": 4.585 },
-          { "position": 14336, "hfov": 3.97 },
-          { "position": 16384, "hfov": 3.5 }
+          {
+            "position": 0,
+            "hfov": 60
+          },
+          {
+            "position": 2048,
+            "hfov": 20.225
+          },
+          {
+            "position": 4096,
+            "hfov": 12.041
+          },
+          {
+            "position": 6144,
+            "hfov": 8.564
+          },
+          {
+            "position": 8192,
+            "hfov": 6.643
+          },
+          {
+            "position": 10240,
+            "hfov": 5.425
+          },
+          {
+            "position": 12288,
+            "hfov": 4.585
+          },
+          {
+            "position": 14336,
+            "hfov": 3.97
+          },
+          {
+            "position": 16384,
+            "hfov": 3.5
+          }
         ],
         "hfovEstimateSource": "vendor-derived: focal length linear in zoom position, 60 deg at 0x0000 and 3.5 deg at 0x4000; 0x0000 assumed wide",
         "homePosition": 0,
         "wideEnd": null
       },
       "speed": {
-        "panDegPerSecondWide": null,
-        "panDegPerSecondTele": null,
-        "tiltDegPerSecondWide": null,
-        "tiltDegPerSecondTele": null,
-        "method": null,
-        "speedCode": null
+        "panDegPerSecondWide": 14.544548023443193,
+        "panDegPerSecondTele": 14.024921865407173,
+        "tiltDegPerSecondWide": 10.399090038025312,
+        "tiltDegPerSecondTele": 10.393830554785257,
+        "method": "absolute move of at least 20 deg at speed code 10, timed from the first observed motion to the last position change by polling; excludes command latency and the final settle; the wide end of the zoom was assumed \u0027low\u0027 from --wide-end, not observed",
+        "speedCode": 10
       },
       "speedEstimate": {
         "panDegPerSecondWide": 15,
@@ -306,7 +388,7 @@
       },
       "latencyMs": {
         "commandToMotion": null,
-        "positionPollLowerBoundMs": 137.6881,
+        "positionPollLowerBoundMs": 139.2844,
         "absolutePositionAccuracyCounts": 0,
         "commandToAck": null,
         "commandToMotionMethod": "NOT a command-to-motion measurement. Position polled every 10 ms; the figure is a lower bound with resolution = poll interval \u002B inquiry round trip. Only the optical method (LED \u002B 240 fps phone, research \u00A77.1B) can fill commandToMotion.",

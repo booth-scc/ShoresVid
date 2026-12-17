@@ -56,16 +56,21 @@ public class CalibrationFileTests
             Assert.NotNull(x4.Pan.MinCounts);
             Assert.NotNull(x4.Pan.MaxCounts);
 
-            // This session measured the travel and the poll bound, not the optical delay or the
-            // HFOV table; those stay null/empty until the operator session fills them.
+            // The HFOV table and the optical delay still come from the operator session; the
+            // sweep measures neither.
             Assert.Empty(x4.Zoom.HfovDegrees);
             Assert.True(x4.Zoom.HfovEstimateDegrees.Count >= 3);
             Assert.Equal(60, x4.Zoom.HfovEstimateDegrees[0].Hfov);
             Assert.Equal(3.5, x4.Zoom.HfovEstimateDegrees[^1].Hfov);
             Assert.NotNull(x4.Zoom.HfovEstimateSource);
-            Assert.Null(x4.Speed.PanDegPerSecondWide);
 
-            // The speed cap is a declared estimate, never written into the measured fields.
+            // A speed sweep fills every axis and names its method, or fills nothing at all: an
+            // unswept camera must not borrow the estimate into the measured fields.
+            Assert.True(
+                SpeedIsUnmeasured(x4.Speed) || SpeedIsMeasured(x4.Speed),
+                $"{x4.Id} mixes measured and unmeasured speed fields");
+
+            // The cap the app falls back to stays a separate, labelled estimate either way.
             Assert.NotNull(x4.SpeedEstimate);
             Assert.True(x4.SpeedEstimate.PanDegPerSecondWide > 0);
             Assert.Contains("Not measured", x4.SpeedEstimate.Source);
@@ -163,4 +168,20 @@ public class CalibrationFileTests
             }
         }
     }
+
+    private static bool SpeedIsUnmeasured(SpeedCalibration speed) =>
+        speed.PanDegPerSecondWide is null
+        && speed.PanDegPerSecondTele is null
+        && speed.TiltDegPerSecondWide is null
+        && speed.TiltDegPerSecondTele is null
+        && speed.Method is null
+        && speed.SpeedCode is null;
+
+    private static bool SpeedIsMeasured(SpeedCalibration speed) =>
+        speed.PanDegPerSecondWide > 0
+        && speed.PanDegPerSecondTele > 0
+        && speed.TiltDegPerSecondWide > 0
+        && speed.TiltDegPerSecondTele > 0
+        && !string.IsNullOrWhiteSpace(speed.Method)
+        && speed.SpeedCode is > 0;
 }

@@ -305,7 +305,8 @@ public sealed class CalibrationRunner
             }
         }
 
-        await MeasureLatencyAndAccuracyAsync(session, camera, space, panRange, options, cancellationToken)
+        await MeasureLatencyAndAccuracyAsync(
+                session, camera, space, panRange, homePan, homeTilt, options, cancellationToken)
             .ConfigureAwait(false);
 
         CarryForward(camera, previous);
@@ -563,10 +564,6 @@ public sealed class CalibrationRunner
         {
             camera.Zoom.WideEnd = lowIsWide.Value ? "low" : "high";
         }
-
-        // A non-interactive run cannot see the picture, so the direction is an explicit assumption
-        // (ADR 0005). It is only used to locate the wide/tele ends for the speed move.
-        camera.Zoom.WideEnd ??= options.WideEnd;
     }
 
     private void RecordAxisPoint(
@@ -661,19 +658,29 @@ public sealed class CalibrationRunner
         RunOptions options,
         CancellationToken cancellationToken)
     {
-        var wide = camera.Zoom.WideEnd switch
+        // A non-interactive run cannot see the picture, so --wide-end states the direction. It is an
+        // assumption, not an observation: zoom.wideEnd stays null in the file and the speed figure
+        // records which end was assumed (ADR 0005).
+        var assumedWideEnd = camera.Zoom.WideEnd is null ? options.WideEnd : null;
+        var wideEnd = camera.Zoom.WideEnd ?? options.WideEnd;
+        var maxZoom = camera.Zoom.MaxPosition ?? 0x4000;
+
+        var wide = wideEnd switch
         {
             "low" => 0x0000,
-            "high" => camera.Zoom.MaxPosition ?? 0x4000,
+            "high" => maxZoom,
             _ => (int?)null,
         };
         if (wide is null)
         {
-            _out.WriteLine("   speed: skipped because the wide end of the zoom was not established.");
+            _out.WriteLine(options.Interactive
+                ? "   speed: skipped because the wide end of the zoom was not established."
+                : "   speed: skipped because the wide end of the zoom was not established; " +
+                  "pass --wide-end low|high to measure it without a prompt.");
             return;
         }
 
-        var tele = wide == 0x0000 ? camera.Zoom.MaxPosition ?? 0x4000 : 0x0000;
+        var tele = wide == 0x0000 ? maxZoom : 0x0000;
 
         camera.Speed.PanDegPerSecondWide = await MeasureOneSpeedAsync(
             session, pan: true, wide.Value, camera.Pan.CountsPerDegree!.Value, space, panRange,
@@ -691,6 +698,18 @@ public sealed class CalibrationRunner
         _out.WriteLine(
             $"   speed: pan {camera.Speed.PanDegPerSecondWide:0.#}/{camera.Speed.PanDegPerSecondTele:0.#} deg/s " +
             $"(wide/tele), tilt {camera.Speed.TiltDegPerSecondWide:0.#}/{camera.Speed.TiltDegPerSecondTele:0.#}");
+
+        var measuredAnySpeed =
+            camera.Speed.PanDegPerSecondWide is not null ||
+            camera.Speed.PanDegPerSecondTele is not null ||
+            camera.Speed.TiltDegPerSecondWide is not null ||
+            camera.Speed.TiltDegPerSecondTele is not null;
+        if (measuredAnySpeed && assumedWideEnd is not null)
+        {
+            camera.Speed.Method =
+                $"{camera.Speed.Method}; the wide end of the zoom was assumed '{assumedWideEnd}' " +
+                "from --wide-end, not observed";
+        }
     }
 
     /// <summary>
@@ -780,37 +799,22 @@ public sealed class CalibrationRunner
         CancellationToken cancellationToken)
     {
         var elapsed = Stopwatch.StartNew();
-        var last = startCounts;
-        var stableReads = 0;
-        TimeSpan? firstMotion = null;
+        var observations = new List<TimedPosition>();
 
         while (elapsed.Elapsed < options.SettleTimeout)
         {
             await Task.Delay(options.SpeedPollInterval, cancellationToken).ConfigureAwait(false);
             var position = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);
-            var counts = ToCounts(pan ? position.PanCounts : position.TiltCounts, space);
+            observations.Add(new TimedPosition(
+                elapsed.Elapsed,
+                ToCounts(pan ? position.PanCounts : position.TiltCounts, space)));
 
-            if (firstMotion is null)
+            // The window is measured from the observations themselves. The inquiry round trip is
+            // 100-400 ms on this camera, so the nominal poll delay is not the spacing of the reads
+            // and must not be used to trim the stability tail.
+            if (SpeedWindow.From(observations, startCounts, options.SettleStableReads) is { } window)
             {
-                if (counts != startCounts)
-                {
-                    firstMotion = elapsed.Elapsed;
-                    last = counts;
-                }
-
-                continue;
-            }
-
-            stableReads = counts == last ? stableReads + 1 : 0;
-            last = counts;
-            if (stableReads >= options.SettleStableReads)
-            {
-                // The motion stopped somewhere before the stability tail was confirmed; subtract
-                // the tail so the window ends at the last observed change, not at the third equal read.
-                var tail = TimeSpan.FromTicks(
-                    options.SpeedPollInterval.Ticks * (options.SettleStableReads - 1));
-                var duration = elapsed.Elapsed - firstMotion.Value - tail;
-                return (counts, duration < TimeSpan.Zero ? TimeSpan.Zero : duration);
+                return window;
             }
         }
 
@@ -822,6 +826,8 @@ public sealed class CalibrationRunner
         CameraCalibration camera,
         PositionSpace space,
         AxisRange panRange,
+        int restingPanRaw,
+        int restingTiltRaw,
         RunOptions options,
         CancellationToken cancellationToken)
     {
@@ -829,6 +835,17 @@ public sealed class CalibrationRunner
         {
             return;
         }
+
+        // Start from the recorded resting position. The derived moves assume room for ±2°, and the
+        // accuracy figure should describe the same place on every run. After the speed sweep the
+        // head is wherever the last timed move left it, which can clamp these moves flat against an
+        // end stop and report a meaningless zero error.
+        await MoveRawAsync(
+                session,
+                CalibrationPlan.PanTiltMovePayload(restingPanRaw, restingTiltRaw),
+                options,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         var countsPerDegree = camera.Pan.CountsPerDegree.Value;
         var home = await session.ReadPanTiltAsync(cancellationToken).ConfigureAwait(false);

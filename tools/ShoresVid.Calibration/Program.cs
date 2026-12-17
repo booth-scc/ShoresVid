@@ -19,7 +19,8 @@ internal static class Cli
           --space signed|unsigned    Position space. Default: signed, or ask in an interactive run.
           --angles operator|range    Counts-per-degree source. Default: operator if interactive, else range.
           --wide-end low|high        Assume which end of the zoom is wide, to measure speed without a
-                                     prompt. Unverified; recorded as an assumption (ADR 0005).
+                                     prompt. Unverified: zoom.wideEnd stays null and the speed method
+                                     records the assumption (ADR 0005).
           --non-interactive          Never prompt. Implies --angles range and no HFOV capture.
           --timeout <ms>             Inquiry reply timeout. Default: 300.
           --attempts <n>             Retries per unanswered datagram. Default: 3.
