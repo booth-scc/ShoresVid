@@ -158,9 +158,10 @@ and re-run when it is healthy.
 Core's Follow calibration loader and framing controller are implemented and tested offline (#30). At
 startup the operator session loads the calibration file named by the config's `calibrationFile` and
 injects the resulting `CalibrationSet` into the camera command service, so guarded Follow steering
-can check calibrated travel (#31). If that file cannot be read at session start, the session logs
-`calibration.load.failed` and continues without calibration; guarded Follow steering then refuses
-for want of calibration. The Follow panel and runtime arrive in later tickets: today's operator
+can check calibrated travel (#31). If that file is missing after validation, unreadable or
+malformed at session start, the session logs `calibration.load.failed` with structured `path` and
+`reason` fields and continues without calibration; guarded Follow steering then refuses for want of
+calibration. The Follow panel and runtime arrive in later tickets: today's operator
 screen reserves the Follow space and runs no Follow, so no screen state yet says **estimated**
 ([`operator-screen.md`](../operator-screen.md)). When the runtime lands, Core's Follow module treats
 the file for each camera as follows:

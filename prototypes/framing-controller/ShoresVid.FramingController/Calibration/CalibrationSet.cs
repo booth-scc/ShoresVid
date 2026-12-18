@@ -179,9 +179,11 @@ public sealed record CalibrationSet(
             }
         }
 
-        // Measured speed wins per field over the declared estimate, mirroring Core: a measured
-        // field is not marked estimated, and each field that uses speedEstimate is recorded
-        // individually as speedEstimate.<field> with its source.
+        // Measured speed wins per field over the declared estimate, mirroring Core: a positive
+        // measured field is not marked estimated. A null or non-positive measured value uses a
+        // positive estimate; with no positive estimate the measured value is kept as-is (and the
+        // drive gate refuses it). Each field that uses speedEstimate is recorded individually as
+        // speedEstimate.<field> with its source.
         var measuredSpeed = dto.Speed;
         var estimatedSpeed = dto.SpeedEstimate;
 

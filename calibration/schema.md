@@ -63,8 +63,8 @@ declared (`speedEstimate`). `CameraCalibration.CanDrive` and `MissingMeasuredFie
 `UsesEstimatedGeometry` says the drive rested on a declared value rather than a measurement, and
 `EstimatedFields` records each declared field with its source (a speed field supplied by
 `speedEstimate` is listed as `speedEstimate.<field>`, so a measured field is not marked estimated).
-`MissingMeasuredFields` names whatever is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a measured `speed`
-wins per field over `speedEstimate`; `referenceDefaults` and any placeholder are for layout only.
+`MissingMeasuredFields` names whatever is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a positive measured `speed`
+wins per field over `speedEstimate`; a non-positive measured speed is treated as absent for fallback, and kept only when no positive estimate exists; `referenceDefaults` and any placeholder are for layout only.
 The estimate is the **only** allowed substitute, and it is always labelled (ADR 0005).
 
 `zoom.wideEnd` is normally required because research §4.2 leaves the direction of the zoom axis
@@ -116,7 +116,7 @@ reads them.
 | `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
 | `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
 | `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |
-| `speedEstimate.*` | object \| null | °/s | A declared conservative cap used per speed field only where `speed.<field>` is null; `source` says it is not a measurement. |
+| `speedEstimate.*` | object \| null | °/s | A declared conservative cap used per speed field when `speed.<field>` is null or non-positive and the estimate field itself is positive; `source` says it is not a measurement. A measured `0` (or negative) with no positive estimate is kept as that value and fails the drive gate. |
 | `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. **Null unless an optical measurement exists** (LED + 240 fps phone, research §7.1B). The tool never fills it; position polling cannot see the servo. |
 | `latencyMs.positionPollLowerBoundMs` | number \| null | ms | A *lower bound* on command-to-motion from polling the position inquiry. Separate on purpose: it is not the latency, and Follow must not treat it as one. |
 | `latencyMs.absolutePositionAccuracyCounts` | number \| null | counts | Worst absolute error after a commanded position. |

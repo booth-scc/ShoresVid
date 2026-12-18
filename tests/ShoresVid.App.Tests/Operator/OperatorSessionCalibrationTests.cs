@@ -110,7 +110,7 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Session_start_logs_calibration_load_failed_and_still_starts_when_the_file_is_unreadable()
+    public async Task Session_start_logs_calibration_load_failed_and_still_starts_when_the_file_is_malformed()
     {
         var loaded = ConfigLoader.Load(_configPath);
         Assert.True(loaded.IsValid, loaded.DescribeErrors());
@@ -129,6 +129,63 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
         var warning = Assert.Single(log.Events, entry => entry.EventName == "calibration.load.failed");
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains(_calibrationPath, warning.Message);
+        Assert.NotNull(warning.Fields);
+        Assert.Equal(_calibrationPath, warning.Fields!["path"]);
+        Assert.Contains("not valid JSON", (string)warning.Fields["reason"]!);
+        Assert.Null(Assert.IsType<CameraCommandService>(session.Commands).Calibration);
+        Assert.Single(session.Screen.Sources);
+    }
+
+    [Fact]
+    public async Task Session_start_logs_calibration_load_failed_and_still_starts_when_the_file_is_missing()
+    {
+        var loaded = ConfigLoader.Load(_configPath);
+        Assert.True(loaded.IsValid, loaded.DescribeErrors());
+        var startup = new AppStartup(_configPath, UsedConfigOverride: true, loaded, StartupErrors: []);
+        File.Delete(_calibrationPath);
+        var log = new RecordingLog();
+        var switcher = new FakeSwitcher();
+
+        await using var session = OperatorSession.Start(
+            startup,
+            log,
+            clock: new FakeClock(),
+            appVersion: "test",
+            ports: TestPorts(switcher));
+
+        var warning = Assert.Single(log.Events, entry => entry.EventName == "calibration.load.failed");
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(_calibrationPath, warning.Message);
+        Assert.NotNull(warning.Fields);
+        Assert.Equal(_calibrationPath, warning.Fields!["path"]);
+        Assert.Contains("does not exist", (string)warning.Fields["reason"]!);
+        Assert.Null(Assert.IsType<CameraCommandService>(session.Commands).Calibration);
+        Assert.Single(session.Screen.Sources);
+    }
+
+    [Fact]
+    public async Task Session_start_logs_calibration_load_failed_and_still_starts_when_the_file_is_unreadable()
+    {
+        var loaded = ConfigLoader.Load(_configPath);
+        Assert.True(loaded.IsValid, loaded.DescribeErrors());
+        var startup = new AppStartup(_configPath, UsedConfigOverride: true, loaded, StartupErrors: []);
+        var log = new RecordingLog();
+        var switcher = new FakeSwitcher();
+
+        await using var locked = new FileStream(_calibrationPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        await using var session = OperatorSession.Start(
+            startup,
+            log,
+            clock: new FakeClock(),
+            appVersion: "test",
+            ports: TestPorts(switcher));
+
+        var warning = Assert.Single(log.Events, entry => entry.EventName == "calibration.load.failed");
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(_calibrationPath, warning.Message);
+        Assert.NotNull(warning.Fields);
+        Assert.Equal(_calibrationPath, warning.Fields!["path"]);
+        Assert.Contains("could not be read", (string)warning.Fields["reason"]!);
         Assert.Null(Assert.IsType<CameraCommandService>(session.Commands).Calibration);
         Assert.Single(session.Screen.Sources);
     }

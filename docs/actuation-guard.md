@@ -96,10 +96,12 @@ Follow stop — including the prune a Cut leaves behind — is one structured ev
 `actuation.confirmation.cancelled`, `actuation.applied`, `actuation.follow.stopped`). Each carries
 `camera`, `command`, `switcher-phase`, `reason` and `outcome`; Follow stops also carry `cause`, and
 applied events carry the transport results. The supervisor's `safety.stop` event carries the same
-cause and the delivery outcome. When the session cannot read the calibration file named by
-`calibrationFile`, it logs `calibration.load.failed` with the `path` field and still opens the screen;
-guarded Follow steering then refuses with no calibration loaded. The message is volunteer-facing text,
-so gaps §8's "the next session can read it" is satisfied by fields, not by parsing prose.
+cause and the delivery outcome. When the session cannot load the calibration file named by
+`calibrationFile` — missing after config validation, unreadable or malformed — it logs
+`calibration.load.failed` with structured `path` and `reason` fields and still opens the screen
+without calibration; guarded Follow steering then refuses with no calibration loaded. The message
+is volunteer-facing text, so gaps §8's "the next session can read it" is satisfied by fields, not
+by parsing prose.
 
 ## What is not here
 
