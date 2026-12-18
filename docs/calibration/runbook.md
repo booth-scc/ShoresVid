@@ -155,12 +155,15 @@ and re-run when it is healthy.
 
 ## 7. How the app consumes the file
 
-Core's Follow calibration loader and framing controller are implemented and tested offline (#30). The
-app's camera command service loads `calibration/cameras.json` at startup so guarded Follow steering
-can check calibrated travel (#31). The Follow panel and runtime arrive in later tickets: today's
-operator screen reserves the Follow space and runs no Follow, so no screen state yet says
-**estimated** ([`operator-screen.md`](operator-screen.md)). When the runtime lands, Core's Follow
-module treats the file for each camera as follows:
+Core's Follow calibration loader and framing controller are implemented and tested offline (#30). At
+startup the operator session loads the calibration file named by the config's `calibrationFile` and
+injects the resulting `CalibrationSet` into the camera command service, so guarded Follow steering
+can check calibrated travel (#31). If that file cannot be read at session start, the session logs
+`calibration.load.failed` and continues without calibration; guarded Follow steering then refuses
+for want of calibration. The Follow panel and runtime arrive in later tickets: today's operator
+screen reserves the Follow space and runs no Follow, so no screen state yet says **estimated**
+([`operator-screen.md`](../operator-screen.md)). When the runtime lands, Core's Follow module treats
+the file for each camera as follows:
 
 - **Unavailable:** when the Follow drive gate is missing any required measurement:
   `mount.positionSpace`, `mount.inverted`, both homes, pan/tilt `countsPerDegree` and end stops,

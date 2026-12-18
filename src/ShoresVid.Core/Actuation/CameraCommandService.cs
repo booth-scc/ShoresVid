@@ -82,6 +82,9 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
 
+    /// <summary>The calibration set the guard checks guarded Follow travel against; null when none is loaded.</summary>
+    internal CalibrationSet? Calibration => _guard.Calibration;
+
     internal IReadOnlyList<string> FollowingCameras => _guard.FollowingCameras;
 
     internal string? FollowShot(string cameraId) => _guard.FollowShot(cameraId);

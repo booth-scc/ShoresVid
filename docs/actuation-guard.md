@@ -23,8 +23,9 @@ only way to reach them is `CameraCommandService.SteerFollowAsync`. `OnePathTests
 visibility and scans the public Core surface for a leaked transport, datagram link or encoder; it
 also scans every type in the `ShoresVid.Core.Cameras.Visca` namespace and requires it to be
 non-public, with `ViscaCameraOptions` as the only justified allow-list entry (configuration, not
-wire code). `ShoresVid.Core.Tests` is the only friend assembly, because the transport's own tests
-need to construct one.
+wire code). `ShoresVid.Core.Tests` and `ShoresVid.App.Tests` are the only friend assemblies:
+Core.Tests exercises the transport internals, and App.Tests reads the guard's injected calibration
+in the app composition test. The production App assembly is not a friend.
 
 ## The policy
 
@@ -95,8 +96,10 @@ Follow stop — including the prune a Cut leaves behind — is one structured ev
 `actuation.confirmation.cancelled`, `actuation.applied`, `actuation.follow.stopped`). Each carries
 `camera`, `command`, `switcher-phase`, `reason` and `outcome`; Follow stops also carry `cause`, and
 applied events carry the transport results. The supervisor's `safety.stop` event carries the same
-cause and the delivery outcome. The message is volunteer-facing text, so gaps §8's "the next
-session can read it" is satisfied by fields, not by parsing prose.
+cause and the delivery outcome. When the session cannot read the calibration file named by
+`calibrationFile`, it logs `calibration.load.failed` with the `path` field and still opens the screen;
+guarded Follow steering then refuses with no calibration loaded. The message is volunteer-facing text,
+so gaps §8's "the next session can read it" is satisfied by fields, not by parsing prose.
 
 ## What is not here
 

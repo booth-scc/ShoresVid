@@ -348,6 +348,9 @@ internal sealed class ActuationGuard
         }
     }
 
+    /// <summary>The calibration set the guard checks guarded Follow travel against; null when none is loaded.</summary>
+    internal CalibrationSet? Calibration => _calibration;
+
     public IReadOnlyList<string> FollowingCameras
     {
         get
@@ -691,16 +694,16 @@ internal sealed class ActuationGuard
             return false;
         }
 
-        if (!calibration.CanDrive)
+        if (!CameraSetup.TryFromCalibration(calibration, out var built, out var readiness))
         {
             setup = null!;
             refusal =
-                $"the camera calibration cannot drive it ({calibration.DescribeReadiness()}), so Follow steering " +
+                $"the camera calibration cannot drive it ({readiness}), so Follow steering " +
                 "cannot be checked against travel. Nothing was sent.";
             return false;
         }
 
-        setup = CameraSetup.FromCalibration(calibration);
+        setup = built;
         refusal = string.Empty;
         return true;
     }
