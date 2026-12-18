@@ -56,6 +56,25 @@ public class ViscaWireTests
     }
 
     [Fact]
+    public void Follow_pan_tilt_velocity_is_the_documented_ptz_direct_form()
+    {
+        Assert.Equal(
+            Hex("01 00 00 09 00 00 00 03 81 01 06 01 06 03 02 01 FF"),
+            ViscaDatagram.Frame(
+                ViscaPacketType.Command,
+                ViscaCommands.PanTiltVelocity(panVelocity: 6, tiltVelocity: 3),
+                3));
+
+        Assert.Equal(
+            Hex("81 01 06 01 0C 05 01 02 FF"),
+            ViscaCommands.PanTiltVelocity(panVelocity: -12, tiltVelocity: -5));
+
+        Assert.Equal(
+            Hex("81 01 06 01 03 03 03 03 FF"),
+            ViscaCommands.PanTiltVelocity(panVelocity: 0, tiltVelocity: 0));
+    }
+
+    [Fact]
     public void Stop_is_the_explicit_ptz_direct_stop_not_silence()
     {
         Assert.Equal(

@@ -321,12 +321,14 @@ public static class ConfigLoader
                 }
             }
 
+            var size = OptionalShotSize(shot.Size, $"{field}.size", errors);
+
             if (id is null || name is null || cameraId is null)
             {
                 continue;
             }
 
-            valid.Add(new ShotConfig(id, cameraId, name, shot.PanCounts, shot.TiltCounts, shot.ZoomCounts));
+            valid.Add(new ShotConfig(id, cameraId, name, shot.PanCounts, shot.TiltCounts, shot.ZoomCounts, size));
         }
 
         AddDuplicateErrors(
@@ -337,6 +339,37 @@ public static class ConfigLoader
             errors);
 
         return valid;
+    }
+
+    private static ShotSize? OptionalShotSize(string? size, string field, List<ConfigError> errors)
+    {
+        if (string.IsNullOrWhiteSpace(size))
+        {
+            if (size is not null)
+            {
+                errors.Add(new ConfigError(
+                    ConfigErrorCodes.ShotSizeInvalid,
+                    $"{field} must be 'full', 'waist' or 'close'; found '{size}'."));
+            }
+
+            return null;
+        }
+
+        return size.ToLowerInvariant() switch
+        {
+            "full" => ShotSize.Full,
+            "waist" => ShotSize.Waist,
+            "close" => ShotSize.Close,
+            _ => InvalidSize(),
+        };
+
+        ShotSize? InvalidSize()
+        {
+            errors.Add(new ConfigError(
+                ConfigErrorCodes.ShotSizeInvalid,
+                $"{field} must be 'full', 'waist' or 'close'; found '{size}'."));
+            return null;
+        }
     }
 
     private static PreviewsConfig? ValidatePreviews(PreviewsDto? previews, List<ConfigError> errors)
@@ -556,6 +589,8 @@ public static class ConfigLoader
         public int? TiltCounts { get; set; }
 
         public int? ZoomCounts { get; set; }
+
+        public string? Size { get; set; }
     }
 
     private sealed class PreviewsDto

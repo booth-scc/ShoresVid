@@ -159,6 +159,18 @@ public class OnePathTests
     }
 
     [Fact]
+    public void The_follow_steering_surface_is_internal_and_not_a_public_command_kind()
+    {
+        Assert.False(typeof(FollowSteer).IsPublic);
+        var exported = typeof(CameraCommandService).Assembly.GetExportedTypes();
+        Assert.DoesNotContain(exported, type =>
+            type.Name.Contains("FollowSteer", StringComparison.Ordinal) ||
+            type.Name.Contains("Transport", StringComparison.Ordinal) ||
+            type.Name.Contains("Datagram", StringComparison.Ordinal) ||
+            type.Name.Contains("Encoder", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_new_camera_command_kind_cannot_be_derived_outside_the_guard_module()
     {
         // The concrete command records are public, but CameraCommand's only instance constructor

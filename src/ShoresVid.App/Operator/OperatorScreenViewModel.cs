@@ -773,6 +773,9 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             SafetyStopCause.LeaseLost => "the control stopped renewing",
             SafetyStopCause.Released => "the control was released",
             SafetyStopCause.Offline => "the camera's control link went offline",
+            SafetyStopCause.VolunteerStop => "the volunteer stopped Follow",
+            SafetyStopCause.LeftNextOrLive => "the camera is no longer on Next or Live",
+            SafetyStopCause.SwitcherUnknown => "the switcher state is unknown",
             _ => "the camera was stopped",
         };
 

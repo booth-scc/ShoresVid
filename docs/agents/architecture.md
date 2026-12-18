@@ -11,9 +11,9 @@ signpost, not a replacement.
 | Configuration | `src/ShoresVid.Core/Configuration` | the config file, validation, data paths, Shot saving | `AppBootstrap`, `ShoresVidConfig`, `ConfigError`, `ShotStore`, `AppPaths` |
 | Switcher | `src/ShoresVid.Core/Switcher` | ATEM Live/Next, transitions, fail-closed unknown | `ISwitcherState`, `SwitcherSnapshot`, `AtemSwitcher`, `SwitcherInputMap` |
 | Cameras | `src/ShoresVid.Core/Cameras` | VISCA wire, pacing, positions, stops | `CameraPosition`, `CameraConnectionState` — **the transport itself is internal** |
-| Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
+| Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard, guarded Follow steering and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
 | Follow geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController` |
-| Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
+| Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss and Follow ends | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
 | Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown | `PreviewEngine`, `IPreviewSource`, `PreviewFrame` |
 | Logging | `src/ShoresVid.Core/Logging` | structured events and the rolling file | `IAppLog` |
 | Operator screen | `src/ShoresVid.App/Operator` | view models, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel` |
@@ -24,8 +24,12 @@ Avalonia reference; the app is a thin shell over its view models.
 ## Invariants
 
 - **The guard is the only way to a camera.** `CameraCommandService` owns the transports; the raw
-  VISCA types are internal. A new public type under `Cameras.Visca` must justify itself in
-  `ViscaCommandSurfaceTests`.
+  VISCA types are internal, and Follow steering (`FollowSteer`) is internal and reachable only
+  through the guard's `SteerFollowAsync`. A new public type under `Cameras.Visca` must justify itself
+  in `ViscaCommandSurfaceTests`.
+- **A Follow ending is an explicit stop.** Volunteer stop, manual pan/tilt, Shot recall, leaving
+  Next/Live, an unknown switcher, offline and quit all remove the binding and send one stop with a
+  named safety cause and delivery outcome; steering never leaves a velocity command running.
 - **Fail closed.** Switcher `Unknown`/`Disconnected`/`Connecting`, a camera offline, or a transition
   refuses manual commands. A stop is always permitted.
 - **Live moves need a confirmation.** Single use, bound to the camera and command, five seconds.

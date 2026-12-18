@@ -1,7 +1,7 @@
 {
   "_comments": [
     "Copy this file to %ProgramData%\\ShoresVid\\config.json, or pass --config <path>.",
-    "Every key shown here is required except the shot counts, which may be null (or omitted) until a shot is saved.",
+    "Every key shown here is required except the shot counts (which may be null or omitted until saved) and the optional shot size (full, waist or close).",
     "Camera ids cam-1, cam-2s, cam-3 and cam-4 are the deployment's stable ids. Keep them stable: shots and future logging refer to them.",
     "switcherInput is the ATEM input the camera is on. The 1-4 mapping here is the expected mapping recorded in docs/companion/camera-button-inventory.md and must be confirmed at the switcher (docs/companion/gaps.md, G9).",
     "ndiName values are placeholders. Replace each with the exact source name NDI discovery reports for that camera.",
@@ -63,7 +63,8 @@
       "name": "Wide",
       "panCounts": null,
       "tiltCounts": null,
-      "zoomCounts": null
+      "zoomCounts": null,
+      "size": "full"
     },
     {
       "id": "cam-3-waist-centre",
@@ -71,7 +72,8 @@
       "name": "Waist – centre",
       "panCounts": null,
       "tiltCounts": null,
-      "zoomCounts": null
+      "zoomCounts": null,
+      "size": "waist"
     }
   ],
   "previews": {

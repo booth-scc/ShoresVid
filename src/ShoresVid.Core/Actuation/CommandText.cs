@@ -14,7 +14,7 @@ internal static class CommandText
             RecallShot recall => $"recall the shot “{shot?.Name ?? recall.ShotId}” on {cameraName}",
             StopCamera => $"stop {cameraName}",
             StartFollowCommand => $"start Follow on {cameraName}",
-            FollowSteer steer => $"steer Follow on {cameraName} ({DescribePanTilt(steer.PanCounts, steer.TiltCounts)})",
+            FollowSteer steer => $"steer Follow on {cameraName} ({DescribePanTilt(steer.PanVelocity, steer.TiltVelocity)}, zoom {steer.ZoomCounts} counts)",
             _ => $"move {cameraName}",
         };
 
@@ -26,7 +26,7 @@ internal static class CommandText
             RecallShot recall => $"recall shot={recall.ShotId}",
             StopCamera => "stop",
             StartFollowCommand => "start-follow",
-            FollowSteer steer => $"follow-steer pan={Signed(steer.PanCounts)} tilt={Signed(steer.TiltCounts)} counts",
+            FollowSteer steer => $"follow-steer pan={Signed(steer.PanVelocity)} tilt={Signed(steer.TiltVelocity)} velocity, zoom={steer.ZoomCounts} counts",
             _ => command.GetType().Name,
         };
 

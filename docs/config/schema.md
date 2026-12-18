@@ -71,10 +71,13 @@ directory containing the config file, so `"calibration/cameras.json"` next to
 | `panCounts` | integer \| null | yes* | Raw VISCA pan count; `null` = not saved yet. |
 | `tiltCounts` | integer \| null | yes* | Raw VISCA tilt count; `null` = not saved yet. |
 | `zoomCounts` | integer \| null | yes* | Raw VISCA zoom count; `null` = not saved yet. |
+| `size` | string | no | Optional Shot size: `full`, `waist` or `close`. Absent means no declared size. |
 
 \* The key may be omitted; omission and `null` both mean "not yet saved". A shot with any null
 count is not a complete framing. No example shot carries numbers: none has been measured, and a
-fabricated count would be a false calibration claim.
+fabricated count would be a false calibration claim. A config whose shots omit `size` loads exactly
+as it did before the key existed. An invalid `size` value is rejected with the named error
+`config.shot.size-invalid`.
 
 The operator screen can append a shot to this array with its `Save shot` control. It writes the
 Camera on Next's current reported counts, refuses a blank or duplicate name, and replaces the file
@@ -138,6 +141,7 @@ not a config fallback: the app still refuses to run from the bad file.
 | `config.shot.id-duplicate` | Two shots share an `id`. |
 | `config.shot.camera-unknown` | A shot references a camera that is not configured. |
 | `config.shot.camera-not-ptz` | A shot references a `fixed` camera. |
+| `config.shot.size-invalid` | A shot's `size` is not `full`, `waist` or `close`. |
 | `config.previews.bandwidth-invalid` | `bandwidth` is outside 0–100. |
 | `config.logging.level-invalid` | The level is not one of the four names. |
 | `config.calibration.missing` | The resolved calibration file does not exist. |

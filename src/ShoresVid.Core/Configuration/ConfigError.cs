@@ -25,6 +25,7 @@ public static class ConfigErrorCodes
     public const string ShotIdDuplicate = "config.shot.id-duplicate";
     public const string ShotCameraUnknown = "config.shot.camera-unknown";
     public const string ShotCameraNotPtz = "config.shot.camera-not-ptz";
+    public const string ShotSizeInvalid = "config.shot.size-invalid";
     public const string PreviewsBandwidthInvalid = "config.previews.bandwidth-invalid";
     public const string LoggingLevelInvalid = "config.logging.level-invalid";
     public const string CalibrationMissing = "config.calibration.missing";
