@@ -1,6 +1,8 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
+using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.Core.Actuation;
@@ -30,11 +32,14 @@ internal sealed class ActuationGuard
     private readonly IReadOnlyDictionary<string, CameraConfig> _cameras;
     private volatile IReadOnlyDictionary<string, ShotConfig> _shots;
     private readonly IReadOnlyDictionary<string, ICameraTransport> _transports;
+    private readonly CalibrationSet? _calibration;
     private readonly TimeProvider _time;
     private readonly IAppLog _log;
     private readonly TimeSpan _confirmationLifetime;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, string?> _following = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FollowBinding> _following = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SafetyStopCause> _lastEnded = new(StringComparer.Ordinal);
+    private readonly List<EndedFollow> _endedFollows = [];
     private PendingConfirmation? _pending;
 
     public ActuationGuard(
@@ -43,7 +48,8 @@ internal sealed class ActuationGuard
         IReadOnlyDictionary<string, ICameraTransport> transports,
         TimeProvider time,
         TimeSpan confirmationLifetime,
-        IAppLog log)
+        IAppLog log,
+        CalibrationSet? calibration = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(shots);
@@ -61,12 +67,16 @@ internal sealed class ActuationGuard
         _cameras = cameras.ToDictionary(camera => camera.Id, StringComparer.Ordinal);
         _shots = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
         _transports = transports;
+        _calibration = calibration;
         _time = time;
         _log = log;
         _confirmationLifetime = confirmationLifetime;
     }
 
     public CameraConfig Camera(string cameraId) => _cameras[cameraId];
+
+    public bool TryCamera(string cameraId, out CameraConfig camera) =>
+        _cameras.TryGetValue(cameraId, out camera!);
 
     public ShotConfig? Shot(string shotId) =>
         _shots.TryGetValue(shotId, out var shot) ? shot : null;
@@ -93,6 +103,14 @@ internal sealed class ActuationGuard
         SwitcherSnapshot snapshot,
         bool liveAlreadyConfirmed = false)
     {
+        if (command is not StopCamera)
+        {
+            lock (_gate)
+            {
+                _lastEnded.Clear();
+            }
+        }
+
         if (snapshot.IsUsable)
         {
             PruneFollowsLeftBehind(snapshot);
@@ -146,12 +164,12 @@ internal sealed class ActuationGuard
                 return new GuardDecision.Refuse(shotRefusal);
             }
 
-            if (!IsMovable(transport, command, out var moveRefusal))
+            if (!IsMovable(cameraId, transport, command, out var moveRefusal))
             {
                 return Refuse(camera, command, shot, moveRefusal);
             }
         }
-        else if (!IsMovable(transport, command, out var moveRefusal))
+        else if (!IsMovable(cameraId, transport, command, out var moveRefusal))
         {
             return Refuse(camera, command, shot: null, moveRefusal);
         }
@@ -168,34 +186,93 @@ internal sealed class ActuationGuard
         return new GuardDecision.Allow();
     }
 
-    /// <summary>Follow steering is exempt from the confirmation but still needs a usable switcher and a Camera that is Next or Live.</summary>
-    public GuardDecision EvaluateFollowSteering(string cameraId, int panCounts, int tiltCounts, SwitcherSnapshot snapshot)
+    /// <summary>
+    /// Follow steering is exempt from the confirmation but still needs a usable switcher, an online
+    /// Camera, a target inside travel, and a Camera that is following and is Next or Live.
+    /// </summary>
+    public GuardDecision EvaluateFollowSteering(
+        string cameraId,
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        SwitcherSnapshot snapshot)
     {
-        var command = new FollowSteer(panCounts, tiltCounts);
+        var command = new FollowSteer(panVelocity, tiltVelocity, zoomCounts);
 
         if (!TryTarget(cameraId, out var camera, out var transport, out var refusal))
         {
             return new GuardDecision.Refuse(refusal);
         }
 
+        if (snapshot.IsUsable)
+        {
+            PruneFollowsLeftBehind(snapshot, exceptCameraId: cameraId);
+        }
+
         if (!IsFollowing(cameraId))
         {
-            return Refuse(camera, command, shot: null, "it is not following, so there is no Follow steering to apply.");
+            SafetyStopCause? endedCause;
+            lock (_gate)
+            {
+                _lastEnded.Remove(cameraId, out var cause);
+                endedCause = cause;
+            }
+
+            var reason = endedCause switch
+            {
+                SafetyStopCause.SwitcherUnknown when !snapshot.IsUsable => SwitcherUnknownReason,
+                SafetyStopCause.LeftNextOrLive when snapshot.IsUsable &&
+                    !IsOnNextOrLive(snapshot, camera.SwitcherInput) =>
+                    "it is no longer on Next or Live, so its Follow stopped and the steering was not sent.",
+                SafetyStopCause.Offline when transport.State != CameraConnectionState.Online =>
+                    transport.State == CameraConnectionState.Offline
+                        ? "the camera is offline, so the steering was not sent."
+                        : "the camera is still connecting, so the steering was not sent.",
+                _ => "it is not following, so there is no Follow steering to apply.",
+            };
+            return Refuse(camera, command, shot: null, reason);
         }
 
         if (!snapshot.IsUsable)
         {
+            EndFollow(
+                cameraId,
+                SafetyStopCause.SwitcherUnknown,
+                "the switcher state is unknown or disconnected",
+                snapshot.Phase.ToString(),
+                queueStop: true);
             return Refuse(camera, command, shot: null, SwitcherUnknownReason);
         }
 
         if (transport.State != CameraConnectionState.Online)
         {
-            return Refuse(camera, command, shot: null, "the camera is offline, so the steering was not sent.");
+            if (transport.State == CameraConnectionState.Offline)
+            {
+                EndFollow(
+                    cameraId,
+                    SafetyStopCause.Offline,
+                    "the camera went offline",
+                    snapshot.Phase.ToString(),
+                    queueStop: true);
+            }
+
+            return Refuse(
+                camera,
+                command,
+                shot: null,
+                transport.State == CameraConnectionState.Offline
+                    ? "the camera is offline, so the steering was not sent."
+                    : "the camera is still connecting, so the steering was not sent.");
         }
 
         if (!IsOnNextOrLive(snapshot, camera.SwitcherInput))
         {
-            EndFollow(cameraId);
+            EndFollow(
+                cameraId,
+                SafetyStopCause.LeftNextOrLive,
+                "it is no longer on Next or Live after a Cut or staging change",
+                snapshot.Phase.ToString(),
+                queueStop: true);
             return Refuse(
                 camera,
                 command,
@@ -203,7 +280,7 @@ internal sealed class ActuationGuard
                 "it is no longer on Next or Live, so its Follow stopped and the steering was not sent.");
         }
 
-        if (!IsMovable(transport, command, out var moveRefusal))
+        if (!IsMovable(cameraId, transport, command, out var moveRefusal))
         {
             return Refuse(camera, command, shot: null, moveRefusal);
         }
@@ -271,15 +348,35 @@ internal sealed class ActuationGuard
         }
     }
 
-    /// <summary>
-    /// The nearest saved Shot a following Camera now holds, or null when it holds none. Recorded
-    /// for the Follow runtime that does not exist yet: internal, and only a test reads it.
-    /// </summary>
+    /// <summary>The calibration set the guard checks guarded Follow travel against; null when none is loaded.</summary>
+    internal CalibrationSet? Calibration => _calibration;
+
+    public IReadOnlyList<string> FollowingCameras
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _following.Keys];
+            }
+        }
+    }
+
+    /// <summary>The nearest saved Shot a following Camera now holds, or null when it holds none.</summary>
     public string? FollowShot(string cameraId)
     {
         lock (_gate)
         {
-            return _following.TryGetValue(cameraId, out var shotId) ? shotId : null;
+            return _following.TryGetValue(cameraId, out var binding) ? binding.ShotId : null;
+        }
+    }
+
+    /// <summary>The shot size Follow should hold after a manual zoom, or null when none was declared or retargeted.</summary>
+    public ShotSize? FollowShotSize(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _following.TryGetValue(cameraId, out var binding) ? binding.Size : null;
         }
     }
 
@@ -288,26 +385,105 @@ internal sealed class ActuationGuard
         lock (_gate)
         {
             // Re-starting a running Follow keeps its retargeted shot instead of clearing it.
-            _following.TryAdd(cameraId, null);
+            _lastEnded.Remove(cameraId);
+            _following.TryAdd(cameraId, new FollowBinding(null, null));
         }
     }
 
-    public bool EndFollow(string cameraId)
+    public bool EndFollow(
+        string cameraId,
+        SafetyStopCause cause,
+        string reason,
+        string switcherPhase,
+        bool queueStop)
     {
+        string? cameraName;
         lock (_gate)
         {
-            return _following.Remove(cameraId);
-        }
-    }
-
-    public void RetargetFollow(string cameraId, string? shotId)
-    {
-        lock (_gate)
-        {
-            if (_following.ContainsKey(cameraId))
+            if (!_following.Remove(cameraId))
             {
-                _following[cameraId] = shotId;
+                return false;
             }
+
+            cameraName = _cameras.TryGetValue(cameraId, out var camera) ? camera.Name : cameraId;
+            _lastEnded[cameraId] = cause;
+            if (queueStop)
+            {
+                _endedFollows.Add(new EndedFollow(cameraId, cause));
+            }
+        }
+
+        _log.Information(
+            "actuation.follow.stopped",
+            $"{cameraName} stopped following: {reason}.",
+            ("camera", cameraId),
+            ("command", "follow"),
+            ("switcher-phase", switcherPhase),
+            ("reason", reason),
+            ("cause", cause.ToString()),
+            ("outcome", "Stopped"));
+        return true;
+    }
+
+    public IReadOnlyList<EndedFollow> TakeEndedFollows()
+    {
+        lock (_gate)
+        {
+            if (_endedFollows.Count == 0)
+            {
+                return [];
+            }
+
+            var ended = _endedFollows.ToArray();
+            _endedFollows.Clear();
+            return ended;
+        }
+    }
+
+    public IReadOnlyList<string> EndAllFollows(
+        SafetyStopCause cause,
+        string reason,
+        string switcherPhase)
+    {
+        List<string> cameraIds;
+        lock (_gate)
+        {
+            cameraIds = [.. _following.Keys];
+            _following.Clear();
+            foreach (var cameraId in cameraIds)
+            {
+                _lastEnded[cameraId] = cause;
+            }
+        }
+
+        foreach (var cameraId in cameraIds)
+        {
+            var name = _cameras.TryGetValue(cameraId, out var camera) ? camera.Name : cameraId;
+            _log.Information(
+                "actuation.follow.stopped",
+                $"{name} stopped following: {reason}.",
+                ("camera", cameraId),
+                ("command", "follow"),
+                ("switcher-phase", switcherPhase),
+                ("reason", reason),
+                ("cause", cause.ToString()),
+                ("outcome", "Stopped"));
+        }
+
+        return cameraIds;
+    }
+
+    public void RetargetFollow(string cameraId, ShotConfig? shot)
+    {
+        lock (_gate)
+        {
+            if (!_following.TryGetValue(cameraId, out var binding))
+            {
+                return;
+            }
+
+            var size = shot?.Size ?? binding.Size;
+            _following[cameraId] = new FollowBinding(shot?.Id, size);
         }
     }
 
@@ -337,34 +513,28 @@ internal sealed class ActuationGuard
     }
 
     /// <summary>A camera left behind by a Cut or a staging change stops following by itself (ADR 0004).</summary>
-    private void PruneFollowsLeftBehind(SwitcherSnapshot snapshot)
+    private void PruneFollowsLeftBehind(SwitcherSnapshot snapshot, string? exceptCameraId = null)
     {
-        List<string> leftBehind = [];
+        List<string> leftBehind;
 
         lock (_gate)
         {
-            foreach (var cameraId in _following.Keys)
-            {
-                if (_cameras.TryGetValue(cameraId, out var camera) &&
+            leftBehind = _following.Keys
+                .Where(cameraId =>
+                    !string.Equals(cameraId, exceptCameraId, StringComparison.Ordinal) &&
+                    _cameras.TryGetValue(cameraId, out var camera) &&
                     !IsOnNextOrLive(snapshot, camera.SwitcherInput))
-                {
-                    leftBehind.Add(cameraId);
-                }
-            }
+                .ToList();
+        }
 
-            foreach (var cameraId in leftBehind)
-            {
-                _following.Remove(cameraId);
-                var name = _cameras.TryGetValue(cameraId, out var camera) ? camera.Name : cameraId;
-                _log.Information(
-                    "actuation.follow.stopped",
-                    $"{name} stopped following: it is no longer on Next or Live.",
-                    ("camera", cameraId),
-                    ("command", "follow"),
-                    ("switcher-phase", snapshot.Phase.ToString()),
-                    ("reason", "it is no longer on Next or Live after a Cut or staging change"),
-                    ("outcome", "Stopped"));
-            }
+        foreach (var cameraId in leftBehind)
+        {
+            EndFollow(
+                cameraId,
+                SafetyStopCause.LeftNextOrLive,
+                "it is no longer on Next or Live after a Cut or staging change",
+                snapshot.Phase.ToString(),
+                queueStop: true);
         }
     }
 
@@ -454,7 +624,7 @@ internal sealed class ActuationGuard
         shot.ZoomCounts is { } zoom &&
         CameraRanges.InRange(zoom);
 
-    private static bool IsMovable(ICameraTransport transport, CameraCommand command, out string refusal)
+    private bool IsMovable(string cameraId, ICameraTransport transport, CameraCommand command, out string refusal)
     {
         if (command is StopCamera or RecallShot or StartFollowCommand)
         {
@@ -464,8 +634,9 @@ internal sealed class ActuationGuard
 
         if (transport.LastPosition is not { } position)
         {
-            refusal =
-                "the camera has not reported its position, so a relative move cannot be aimed. Nothing was sent.";
+            refusal = command is FollowSteer
+                ? "the camera has not reported its position, so Follow steering cannot be checked against its calibrated travel. Nothing was sent."
+                : "the camera has not reported its position, so a relative move cannot be aimed. Nothing was sent.";
             return false;
         }
 
@@ -483,11 +654,14 @@ internal sealed class ActuationGuard
                 break;
 
             case FollowSteer steer:
-                if (!CameraRanges.InRange(position.PanCounts + (long)steer.PanCounts) ||
-                    !CameraRanges.InRange(position.TiltCounts + (long)steer.TiltCounts))
+                if (!TryGetCalibrationSetup(cameraId, out var setup, out var calibrationRefusal))
                 {
-                    refusal =
-                        "the steering would move outside the position range the camera reports. Nothing was sent.";
+                    refusal = calibrationRefusal;
+                    return false;
+                }
+
+                if (!IsFollowSteerWithinTravel(setup, position, steer, out refusal))
+                {
                     return false;
                 }
 
@@ -508,11 +682,106 @@ internal sealed class ActuationGuard
         return true;
     }
 
+    private bool TryGetCalibrationSetup(string cameraId, out CameraSetup setup, out string refusal)
+    {
+        var calibration = _calibration?.Find(cameraId);
+        if (calibration is null)
+        {
+            setup = null!;
+            refusal = _calibration is null
+                ? "no calibration file is loaded, so Follow steering cannot be checked against travel. Nothing was sent."
+                : $"camera '{cameraId}' has no calibration entry, so Follow steering cannot be checked against travel. Nothing was sent.";
+            return false;
+        }
+
+        if (!CameraSetup.TryFromCalibration(calibration, out var built, out var readiness))
+        {
+            setup = null!;
+            refusal =
+                $"the camera calibration cannot drive it ({readiness}), so Follow steering " +
+                "cannot be checked against travel. Nothing was sent.";
+            return false;
+        }
+
+        setup = built;
+        refusal = string.Empty;
+        return true;
+    }
+
+    private static bool IsFollowSteerWithinTravel(
+        CameraSetup setup,
+        CameraPosition position,
+        FollowSteer steer,
+        out string refusal)
+    {
+        const double epsilon = 1e-6;
+
+        var maxZoom = setup.Lens.MaxPosition ?? 0;
+        if (steer.ZoomCounts < 0 || steer.ZoomCounts > maxZoom)
+        {
+            refusal =
+                $"the zoom target {steer.ZoomCounts} is outside the position range the camera is calibrated for " +
+                $"(0–{maxZoom:0}). Nothing was sent.";
+            return false;
+        }
+
+        // Pan/tilt are signed velocity codes, not counts to add to a position: check the
+        // commanded direction against the calibrated end stops in room-frame degrees.
+        var panDegrees = setup.PanDegreesFromWireCounts(position.PanCounts);
+        var tiltDegrees = setup.TiltDegreesFromWireCounts(position.TiltCounts);
+        var hasPanTiltDemand = steer.PanVelocity != 0 || steer.TiltVelocity != 0;
+        var outsideTravel =
+            panDegrees > setup.PanMaxDegrees + epsilon ||
+            panDegrees < setup.PanMinDegrees - epsilon ||
+            tiltDegrees > setup.TiltMaxDegrees + epsilon ||
+            tiltDegrees < setup.TiltMinDegrees - epsilon;
+
+        if (hasPanTiltDemand && outsideTravel)
+        {
+            refusal =
+                "the camera's reported position is outside its calibrated travel, so the steering would leave " +
+                "travel. Nothing was sent.";
+            return false;
+        }
+
+        if (steer.PanVelocity > 0 && panDegrees >= setup.PanMaxDegrees - epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated pan end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        if (steer.PanVelocity < 0 && panDegrees <= setup.PanMinDegrees + epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated pan end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        var tiltRoomDirection = Math.Sign(steer.TiltVelocity) * Math.Sign(setup.TiltSign);
+        if (tiltRoomDirection > 0 && tiltDegrees >= setup.TiltMaxDegrees - epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated tilt end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        if (tiltRoomDirection < 0 && tiltDegrees <= setup.TiltMinDegrees + epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated tilt end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        refusal = string.Empty;
+        return true;
+    }
+
     private static bool IsOnLive(SwitcherSnapshot snapshot, int input) =>
         snapshot.Live == input ||
         (snapshot.Phase == SwitcherPhase.InTransition && snapshot.LiveInputs.Contains(input));
 
-    private static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
+    internal static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
         IsOnLive(snapshot, input) || snapshot.Next == input;
 
     private ConfirmationRequest CreateConfirmation(
@@ -523,12 +792,20 @@ internal sealed class ActuationGuard
     {
         var volunteer = CommandText.Volunteer(command, camera.Name, shot);
         var effect = CommandText.Effect(command, shot);
+        var followEffect = IsFollowing(camera.Id)
+            ? command switch
+            {
+                PanTiltNudge or RecallShot => " Confirming also ends Follow on this camera.",
+                ZoomStep => " Follow stays running and retargets its shot size.",
+                _ => string.Empty,
+            }
+            : string.Empty;
         var liveSentence = incoming
             ? $"A transition is in progress, so {camera.Name}'s picture is already going on the Live output."
             : $"{camera.Name} is the camera on Live. The congregation and the stream are watching its picture right now.";
         var detail =
             $"{liveSentence}\n\n" +
-            $"If you confirm, ShoresVid will {volunteer}. {effect}\n\n" +
+            $"If you confirm, ShoresVid will {volunteer}. {effect}{followEffect}\n\n" +
             $"Cancel leaves {camera.Name} exactly as it is.";
 
         var now = _time.GetUtcNow();
@@ -566,7 +843,11 @@ internal sealed class ActuationGuard
             : pending.Request.CameraId;
 
     private sealed record PendingConfirmation(ConfirmationRequest Request, bool ForLive);
+
+    private sealed record FollowBinding(string? ShotId, ShotSize? Size);
 }
+
+internal sealed record EndedFollow(string CameraId, SafetyStopCause Cause);
 
 internal enum ConfirmationTakeKind
 {

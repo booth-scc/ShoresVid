@@ -1,6 +1,7 @@
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Switcher;
 using ShoresVid.Core.Tests.Cameras;
@@ -173,6 +174,8 @@ internal sealed class ManualClock : TimeProvider
 
 internal sealed record PanTiltCall(ushort PanCounts, ushort TiltCounts, byte PanSpeed, byte TiltSpeed);
 
+internal sealed record FollowSteerCall(int PanVelocity, int TiltVelocity, int ZoomCounts);
+
 internal sealed class FakeCameraTransport : ICameraTransport
 {
     public required string CameraId { get; init; }
@@ -195,9 +198,16 @@ internal sealed class FakeCameraTransport : ICameraTransport
     /// <summary>When set, a stop waits on this task and ignores the token, like a wedged transport.</summary>
     public Task<CameraMoveResult>? StopWaitsFor { get; set; }
 
+    /// <summary>When set, StopAsync faults with this exception.</summary>
+    public Exception? StopThrows { get; set; }
+
     public List<PanTiltCall> Moves { get; } = [];
 
     public List<ushort> Zooms { get; } = [];
+
+    public List<FollowSteerCall> Steers { get; } = [];
+
+    public List<string> Operations { get; } = [];
 
     public int StopCalls { get; private set; }
 
@@ -218,6 +228,7 @@ internal sealed class FakeCameraTransport : ICameraTransport
         CancellationToken cancellationToken = default)
     {
         Moves.Add(new PanTiltCall(panCounts, tiltCounts, panSpeed, tiltSpeed));
+        Operations.Add($"move {panCounts} {tiltCounts}");
         return Task.FromResult(MoveResult);
     }
 
@@ -226,14 +237,32 @@ internal sealed class FakeCameraTransport : ICameraTransport
         CancellationToken cancellationToken = default)
     {
         Zooms.Add(zoomCounts);
+        Operations.Add($"zoom {zoomCounts}");
+        return Task.FromResult(MoveResult);
+    }
+
+    public Task<CameraMoveResult> FollowSteerAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default)
+    {
+        Steers.Add(new FollowSteerCall(panVelocity, tiltVelocity, zoomCounts));
+        Operations.Add($"steer {panVelocity} {tiltVelocity} {zoomCounts}");
         return Task.FromResult(MoveResult);
     }
 
     public Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
     {
         StopCalls++;
+        Operations.Add("stop");
         DroppedMoves += QueuedMoves;
         QueuedMoves = 0;
+        if (StopThrows is { } exception)
+        {
+            return Task.FromException<CameraMoveResult>(exception);
+        }
+
         return StopWaitsFor ?? Task.FromResult(StopResult);
     }
 
@@ -252,7 +281,9 @@ internal sealed class GuardFixture
     public GuardFixture(
         int live = 1,
         int next = 3,
-        CameraConnectionState state = CameraConnectionState.Online)
+        CameraConnectionState state = CameraConnectionState.Online,
+        IReadOnlyList<ShotConfig>? shots = null,
+        CalibrationSet? calibration = null)
     {
         Switcher = new MutableSwitcher();
         Switcher.Stable(live, next);
@@ -285,11 +316,11 @@ internal sealed class GuardFixture
             new(Maki, "Cam-2S Maki", "Maki Ultra", "127.0.0.3", CameraKind.Fixed, 2, "MAKI (NDI)"),
         };
 
-        Shots = new ShotConfig[]
+        Shots = shots ?? new ShotConfig[]
         {
-            new("wide-cam-1", Cam1, "Wide", 900, 1900, 2000),
-            new("close-cam-1", Cam1, "Close – lectern", 1100, 2100, 4000),
-            new("wide-cam-3", Cam3, "Wide", 400, 500, 600),
+            new("wide-cam-1", Cam1, "Wide", 900, 1900, 2000, ShotSize.Full),
+            new("close-cam-1", Cam1, "Close – lectern", 1100, 2100, 4000, ShotSize.Close),
+            new("wide-cam-3", Cam3, "Wide", 400, 500, 600, ShotSize.Waist),
             new("unsaved-cam-3", Cam3, "Not saved yet", null, null, null),
         };
 
@@ -299,8 +330,36 @@ internal sealed class GuardFixture
             Shots,
             Transports,
             Log,
-            Clock);
+            Clock,
+            calibration: calibration ?? DefaultCalibration());
     }
+
+    /// <summary>A complete signed calibration whose pan/tilt travel contains the fixture positions.</summary>
+    public static CameraCalibration CalibrationFor(string cameraId, bool inverted = false, double zoomMax = 16384) =>
+        new(
+            Id: cameraId,
+            Model: "BirdDog X4 Ultra",
+            Ip: "192.168.10.183",
+            Mount: new CameraMount("test mount", inverted, HomePanCounts: 0, HomeTiltCounts: 0)
+            {
+                PositionSpace = "signed",
+            },
+            Pan: new AxisCalibration(14.4, MinCounts: -2000, MaxCounts: 2000),
+            Tilt: new AxisCalibration(14.4, MinCounts: -1000, MaxCounts: 3000),
+            Zoom: new ZoomCalibration(
+                zoomMax,
+                [new HfovSample(0, 60), new HfovSample(zoomMax, 3.5)])
+            {
+                WideEnd = "low",
+            },
+            Speed: new SpeedCalibration(15, 15, 15, 15),
+            Latency: new LatencyCalibration(null, 0));
+
+    public static CalibrationSet DefaultCalibration() =>
+        new(
+            [CalibrationFor(Cam1), CalibrationFor(Cam3)],
+            CalibrationSource.File,
+            "test-calibration.json");
 
     public MutableSwitcher Switcher { get; }
 

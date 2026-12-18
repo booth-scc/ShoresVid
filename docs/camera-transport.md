@@ -22,15 +22,24 @@ internal interface ICameraTransport : IAsyncDisposable
 
     Task<CameraMoveResult> MoveToAsync(ushort pan, ushort tilt, byte panSpeed = 10, byte tiltSpeed = 10, ...);
     Task<CameraMoveResult> ZoomToAsync(ushort zoom, ...);
+    Task<CameraMoveResult> FollowSteerAsync(int panVelocity, int tiltVelocity, int zoomCounts, ...);
     Task<CameraMoveResult> StopAsync(...);   // says whether the camera acknowledged it
     Task<CameraPosition?> PollPositionAsync(...);
 }
 ```
 
+`FollowSteerAsync` is the internal Follow-steering operation: it sends the documented PTZ Direct
+pan/tilt velocity command (`81 01 06 01 vv ww 0p 0q FF`, with the explicit `81 01 06 01 03 03 03 03 FF`
+stop form when both axes are zero) followed by the absolute zoom command (`81 01 04 47 0p0q0r0s FF`).
+Direct speed codes are 0–24 pan and 0–20 tilt (research §3, §9 item 2); signed velocities are clamped to
+those maxima. It is the only steering operation on the transport. A newer steering tick supersedes
+the older pending tick instead of queueing, an explicit stop drops pending steering, and the
+operation is reachable only through `CameraCommandService.SteerFollowAsync`.
+
 - One `ViscaCameraTransport` per Camera. The Maki is a `fixed` source and gets none.
 - Both the interface and the transport are **internal** to Core. The app reaches a camera only
   through `CameraCommandService`, whose Actuation guard decides whether a command may be sent
-  ([`docs/actuation-guard.md`](actuation-guard.md)); the tests are the only friend assembly.
+  ([`docs/actuation-guard.md`](actuation-guard.md)); the test assemblies are the only friend assemblies.
 - The raw wire layer under them is **internal** too: `IViscaDatagramLink`,
   `UdpViscaDatagramLink`, `ViscaCommands`, `ViscaDatagram`, `ViscaPacketType`, `ViscaReply` and
   `ViscaReplyParser`. No assembly outside Core can name a datagram link or an encoder, so it cannot
@@ -60,6 +69,8 @@ internal interface ICameraTransport : IAsyncDisposable
 | One idempotent retry, absolute moves only | `MaxAttemptsPerMove = 2`; inquiries are not retried; the port exposes no relative move | `A_lost_command_is_retried_once...`, `A_lost_completion_is_retried_once...`, `An_unanswered_heartbeat_inquiry_is_not_retried` |
 | Errors surfaced, not swallowed | `90 60 03` → `BufferFull`; other codes → `Rejected`; both logged | `Buffer_full_is_surfaced_and_never_retried`, `A_camera_error_is_surfaced_and_never_retried` |
 | Explicit stop preempts and clears the queue | stop is sent now, queued moves complete `Preempted` | `A_stop_is_sent_now_and_drops_every_queued_move` |
+| Follow steering supersedes, never queues | one latest pending Follow tick; older pending/in-flight tick reports `Preempted`; stop clears it | `A_newer_follow_steering_tick_supersedes_the_older_one_instead_of_queueing`, `A_stop_clears_pending_follow_steering_so_it_never_resurfaces` |
+| Follow steering uses the documented velocity and absolute zoom forms | PTZ Direct velocity + absolute zoom bytes; zero velocity emits the explicit stop form | `Follow_steering_sends_the_documented_pan_tilt_velocity_and_absolute_zoom`, `A_zero_follow_velocity_sends_the_explicit_stop_and_the_absolute_zoom` |
 | Stop is idempotent and reports delivery | repeat calls are safe and still send the stop; the result says whether the camera acknowledged it | `Repeating_a_stop_is_safe_and_still_sends_the_stop` |
 | Dispose stops best effort and logs | bounded stop budget, success/failure log | `Dispose_sends_the_stop_best_effort_and_logs_the_outcome`, `Dispose_abandons_queued_moves...` |
 | 10 Hz poll cap, one inquiry outstanding | interval gate in `PollCoreAsync` | `Polling_never_exceeds_the_configured_interval`, `One_outstanding_inquiry_is_enforced...` |

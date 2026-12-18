@@ -83,6 +83,11 @@ public sealed record CalibrationSet(
         return ReferenceDefaults;
     }
 
+    private static string EstimateSource(string? source, string field) =>
+        string.IsNullOrWhiteSpace(source)
+            ? $"declared {field} (no source recorded; not measured)"
+            : source;
+
     private static CameraCalibration Merge(CameraDto dto)
     {
         var fallback = ReferenceCamera;
@@ -129,21 +134,23 @@ public sealed record CalibrationSet(
 
         var measuredSamples = Samples(dto.Zoom?.HfovDegrees);
         var estimateSamples = Samples(dto.Zoom?.HfovEstimateDegrees);
-        var estimated = false;
-        var estimatedFields = new List<string>();
+        var estimatedFields = new List<EstimatedGeometryField>();
 
         HfovSample[] samples;
-        if (measuredSamples.Length >= 2)
+        var hfovFromEstimate = false;
+        if (measuredSamples.Length > 0)
         {
             samples = measuredSamples;
         }
         else if (estimateSamples.Length >= 2)
         {
             // A declared vendor curve, not a measurement (ADR 0005). It is usable, but the camera
-            // must be flagged as estimated rather than quietly treated as measured.
+            // must be flagged with its source rather than quietly treated as measured.
             samples = estimateSamples;
-            estimated = true;
-            estimatedFields.Add("zoom.hfovEstimateDegrees");
+            hfovFromEstimate = true;
+            estimatedFields.Add(new EstimatedGeometryField(
+                "zoom.hfovEstimateDegrees",
+                EstimateSource(dto.Zoom?.HfovEstimateSource, "zoom.hfovEstimateDegrees")));
         }
         else
         {
@@ -158,10 +165,12 @@ public sealed record CalibrationSet(
         var wideEnd = dto.Zoom?.WideEnd;
         if (wideEnd is not ("low" or "high"))
         {
-            if (estimated && samples.Length >= 2)
+            if (hfovFromEstimate && samples.Length >= 2)
             {
                 wideEnd = samples[0].Hfov >= samples[^1].Hfov ? "low" : "high";
-                estimatedFields.Add("zoom.wideEnd");
+                estimatedFields.Add(new EstimatedGeometryField(
+                    "zoom.wideEnd",
+                    "assumed from zoom.hfovEstimateDegrees direction because zoom.wideEnd was not observed (ADR 0005)"));
             }
             else
             {
@@ -170,42 +179,63 @@ public sealed record CalibrationSet(
             }
         }
 
-        SpeedCalibration speed;
+        // Measured speed wins per field over the declared estimate, mirroring Core: a positive
+        // measured field is not marked estimated. A null or non-positive measured value uses a
+        // positive estimate; with no positive estimate the measured value is kept as-is (and the
+        // drive gate refuses it). Each field that uses speedEstimate is recorded individually as
+        // speedEstimate.<field> with its source.
+        var measuredSpeed = dto.Speed;
         var estimatedSpeed = dto.SpeedEstimate;
-        if (HasAllSpeeds(
-                dto.Speed?.PanDegPerSecondWide,
-                dto.Speed?.PanDegPerSecondTele,
-                dto.Speed?.TiltDegPerSecondWide,
-                dto.Speed?.TiltDegPerSecondTele))
+
+        double SpeedField(
+            double? measured,
+            double? estimated,
+            double fallbackValue,
+            string field)
         {
-            speed = new SpeedCalibration(
-                dto.Speed!.PanDegPerSecondWide!.Value,
-                dto.Speed.PanDegPerSecondTele!.Value,
-                dto.Speed.TiltDegPerSecondWide!.Value,
-                dto.Speed.TiltDegPerSecondTele!.Value);
+            if (measured is > 0)
+            {
+                return measured.Value;
+            }
+
+            if (estimated is > 0)
+            {
+                var key = $"speedEstimate.{field}";
+                estimatedFields.Add(new EstimatedGeometryField(
+                    key,
+                    EstimateSource(estimatedSpeed?.Source, key)));
+                return estimated.Value;
+            }
+
+            if (measured is { } value)
+            {
+                return value;
+            }
+
+            return Fallback(fallbackValue, $"speed.{field}");
         }
-        else if (HasAllSpeeds(
-                     estimatedSpeed?.PanDegPerSecondWide,
-                     estimatedSpeed?.PanDegPerSecondTele,
-                     estimatedSpeed?.TiltDegPerSecondWide,
-                     estimatedSpeed?.TiltDegPerSecondTele))
-        {
-            speed = new SpeedCalibration(
-                estimatedSpeed!.PanDegPerSecondWide!.Value,
-                estimatedSpeed.PanDegPerSecondTele!.Value,
-                estimatedSpeed.TiltDegPerSecondWide!.Value,
-                estimatedSpeed.TiltDegPerSecondTele!.Value);
-            estimated = true;
-            estimatedFields.Add("speedEstimate");
-        }
-        else
-        {
-            speed = new SpeedCalibration(
-                Use(dto.Speed?.PanDegPerSecondWide, fallback.Speed.PanDegPerSecondWide, "speed.panDegPerSecondWide"),
-                Use(dto.Speed?.PanDegPerSecondTele, fallback.Speed.PanDegPerSecondTele, "speed.panDegPerSecondTele"),
-                Use(dto.Speed?.TiltDegPerSecondWide, fallback.Speed.TiltDegPerSecondWide, "speed.tiltDegPerSecondWide"),
-                Use(dto.Speed?.TiltDegPerSecondTele, fallback.Speed.TiltDegPerSecondTele, "speed.tiltDegPerSecondTele"));
-        }
+
+        var speed = new SpeedCalibration(
+            SpeedField(
+                measuredSpeed?.PanDegPerSecondWide,
+                estimatedSpeed?.PanDegPerSecondWide,
+                fallback.Speed.PanDegPerSecondWide,
+                "panDegPerSecondWide"),
+            SpeedField(
+                measuredSpeed?.PanDegPerSecondTele,
+                estimatedSpeed?.PanDegPerSecondTele,
+                fallback.Speed.PanDegPerSecondTele,
+                "panDegPerSecondTele"),
+            SpeedField(
+                measuredSpeed?.TiltDegPerSecondWide,
+                estimatedSpeed?.TiltDegPerSecondWide,
+                fallback.Speed.TiltDegPerSecondWide,
+                "tiltDegPerSecondWide"),
+            SpeedField(
+                measuredSpeed?.TiltDegPerSecondTele,
+                estimatedSpeed?.TiltDegPerSecondTele,
+                fallback.Speed.TiltDegPerSecondTele,
+                "tiltDegPerSecondTele"));
 
         var latency = new LatencyCalibration(
             dto.LatencyMs?.CommandToMotion is { } commandToMotion
@@ -239,7 +269,7 @@ public sealed record CalibrationSet(
         {
             Fixed = dto.Fixed ?? false,
             Status = dto.Status,
-            UsesEstimatedGeometry = estimated,
+            UsesEstimatedGeometry = estimatedFields.Count > 0,
             EstimatedFields = estimatedFields,
             FallbackFields = fallbacks,
         };
@@ -251,13 +281,6 @@ public sealed record CalibrationSet(
             .Select(s => new HfovSample(s.Position!.Value, s.Hfov!.Value))
             .OrderBy(s => s.Position)
             .ToArray();
-
-    private static bool HasAllSpeeds(
-        double? panWide,
-        double? panTele,
-        double? tiltWide,
-        double? tiltTele) =>
-        panWide is > 0 && panTele is > 0 && tiltWide is > 0 && tiltTele is > 0;
 
     private static CameraCalibration CreateReferenceCamera()
     {

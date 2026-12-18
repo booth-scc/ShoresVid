@@ -34,6 +34,17 @@ internal interface ICameraTransport : IAsyncDisposable
     Task<CameraMoveResult> ZoomToAsync(ushort zoomCounts, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Offers a Follow steering tick: pan/tilt velocity and an absolute zoom position. A newer tick
+    /// supersedes an older pending tick instead of queueing behind it. Reachable only through the
+    /// Actuation guard's Follow-steering entry point.
+    /// </summary>
+    Task<CameraMoveResult> FollowSteerAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sends the explicit stop now, drops every queued move, and abandons the move in flight.
     /// Repeated calls are safe; each one still sends the stop. The result says whether the camera
     /// acknowledged it, so a safety stop that could not be delivered can be reported rather than

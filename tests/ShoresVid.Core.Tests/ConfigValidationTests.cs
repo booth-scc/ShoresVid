@@ -219,6 +219,38 @@ public class ConfigValidationTests
     }
 
     [Fact]
+    public void An_invalid_shot_size_is_rejected_by_name_and_lists_the_three_sizes()
+    {
+        using var fixture = new ConfigFixture();
+        fixture.WriteConfig(Mutate(root => root["shots"]![0]!["size"] = "head"));
+
+        var result = ConfigLoader.Load(fixture.ConfigPath);
+
+        Assert.False(result.IsValid);
+        var error = Single(result, ConfigErrorCodes.ShotSizeInvalid);
+        Assert.Contains("shots[0].size", error.Message);
+        Assert.Contains("head", error.Message);
+        Assert.Contains("full", error.Message);
+        Assert.Contains("waist", error.Message);
+        Assert.Contains("close", error.Message);
+    }
+
+    [Theory]
+    [InlineData("full", ShotSize.Full)]
+    [InlineData("waist", ShotSize.Waist)]
+    [InlineData("close", ShotSize.Close)]
+    public void Each_documented_shot_size_loads(string text, ShotSize expected)
+    {
+        using var fixture = new ConfigFixture();
+        fixture.WriteConfig(Mutate(root => root["shots"]![0]!["size"] = text));
+
+        var result = ConfigLoader.Load(fixture.ConfigPath);
+
+        Assert.True(result.IsValid, result.DescribeErrors());
+        Assert.Equal(expected, result.Config!.Shots[0].Size);
+    }
+
+    [Fact]
     public void A_preview_bandwidth_outside_zero_to_one_hundred_is_rejected()
     {
         using var fixture = new ConfigFixture();

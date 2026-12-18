@@ -1,4 +1,5 @@
 using ShoresVid.Core.Cameras;
+using ShoresVid.Core.Safety;
 
 namespace ShoresVid.Core.Actuation;
 
@@ -10,18 +11,37 @@ public abstract record CommandOutcome
 {
     public abstract string Message { get; }
 
+    /// <summary>Set when this outcome ended Follow and sent an explicit safety stop.</summary>
+    public virtual SafetyStopCause? Cause => null;
+
+    /// <summary>How the explicit Follow stop was delivered, when this outcome sent one.</summary>
+    public virtual SafetyStopDelivery? Delivery => null;
+
+    /// <summary>True only when an explicit Follow stop was delivered.</summary>
+    public virtual bool Delivered => Delivery == SafetyStopDelivery.Delivered;
+
     /// <summary>The guard permitted the command and it was offered to the transport.</summary>
     public sealed record Applied : CommandOutcome
     {
-        public Applied(string message, IReadOnlyList<CameraMoveResult> transportResults)
+        public Applied(
+            string message,
+            IReadOnlyList<CameraMoveResult> transportResults,
+            SafetyStopCause? cause = null,
+            SafetyStopDelivery? delivery = null)
         {
             Message = message;
             TransportResults = transportResults;
+            Cause = cause;
+            Delivery = delivery;
         }
 
         public override string Message { get; }
 
         public IReadOnlyList<CameraMoveResult> TransportResults { get; }
+
+        public override SafetyStopCause? Cause { get; }
+
+        public override SafetyStopDelivery? Delivery { get; }
     }
 
     /// <summary>The command was not sent; a single-use confirmation now waits.</summary>

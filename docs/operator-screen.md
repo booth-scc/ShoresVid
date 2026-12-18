@@ -98,7 +98,8 @@ confirmation is open, pressing any control (including a hold or `Save shot`) doe
 
 **Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
 Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
-so. Follow's binding and interlock remain where #13 left them, waiting for its own ticket.
+so. Follow's binding, guarded steering, stop path and shot-size retarget live in Core, waiting for
+their screen ticket.
 
 **Next's copy names the Stream Deck.** The prototype said *goes Live only when you press CUT*. This
 screen has no CUT, so the sentence would point at a button that is not there. It now says the
@@ -120,7 +121,8 @@ The pad and zoom buttons are **press-and-hold**, and that is the product path fo
 lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, repeats it every
 **200 ms** while held, and renews the lease every **100 ms** (10 Hz). The window's 50 ms timer pumps
 both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
-`WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`) ends the hold; the supervisor's stop is shown
+`WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`, `VolunteerStop`, `LeftNextOrLive`,
+`SwitcherUnknown`) ends the hold; the supervisor's stop is shown
 with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
 moved, so no stop is sent — and shows one dialog, never one per repeat. If a supervisor stop
 arrives while a nudge is in flight, that generation of the hold is finished: the screen starts no

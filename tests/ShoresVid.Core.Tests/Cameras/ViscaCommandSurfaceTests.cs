@@ -36,6 +36,8 @@ public class ViscaCommandSurfaceTests
             ViscaCommands.PanTiltAbsolute(panCounts: 0, tiltCounts: 0, panSpeed: 1, tiltSpeed: 1),
             ViscaCommands.ZoomAbsolute(0),
             ViscaCommands.PanTiltStop(),
+            ViscaCommands.PanTiltDirect(panSpeed: 6, tiltSpeed: 3, panDirection: ViscaCommands.PanRight, tiltDirection: ViscaCommands.TiltUp),
+            ViscaCommands.PanTiltVelocity(panVelocity: -6, tiltVelocity: 3),
             ViscaCommands.PanTiltPositionInquiry(),
             ViscaCommands.ZoomPositionInquiry(),
         };
@@ -48,23 +50,25 @@ public class ViscaCommandSurfaceTests
     }
 
     [Fact]
-    public void The_builder_surface_has_not_grown_without_a_documented_shape()
+    public void The_public_surface_is_an_exact_allow_list_with_no_duplicate_overloads()
     {
         var builders = typeof(ViscaCommands)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(method => method.ReturnType == typeof(byte[]))
-            .Where(method => method.Name.EndsWith("Absolute") || method.Name.EndsWith("Stop") || method.Name.EndsWith("Inquiry"))
-            .Select(method => method.Name)
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Select(method =>
+                $"{method.Name}({string.Join(", ", method.GetParameters().Select(parameter => parameter.ParameterType.Name))})")
+            .OrderBy(signature => signature, StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(
             [
-                "PanTiltAbsolute",
-                "PanTiltPositionInquiry",
-                "PanTiltStop",
-                "ZoomAbsolute",
-                "ZoomPositionInquiry",
+                "EncodePosition(UInt16)",
+                "PanTiltAbsolute(UInt16, UInt16, Byte, Byte)",
+                "PanTiltDirect(Byte, Byte, Byte, Byte)",
+                "PanTiltPositionInquiry()",
+                "PanTiltStop()",
+                "PanTiltVelocity(Int32, Int32)",
+                "ZoomAbsolute(UInt16)",
+                "ZoomPositionInquiry()",
             ],
             builders);
     }

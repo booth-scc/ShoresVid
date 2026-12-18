@@ -1,7 +1,9 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Cameras.Visca;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
+using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.Core.Actuation;
@@ -17,6 +19,8 @@ public sealed class CameraCommandService : IAsyncDisposable
     private readonly IReadOnlyDictionary<string, ICameraTransport> _transports;
     private readonly ActuationGuard _guard;
     private readonly IAppLog _log;
+    private readonly Lock _stopGate = new();
+    private Func<string, SafetyStopCause, CancellationToken, Task<SafetyStopOutcome>>? _stopWithCause;
     private int _disposed;
 
     public CameraCommandService(
@@ -24,14 +28,16 @@ public sealed class CameraCommandService : IAsyncDisposable
         ShoresVidConfig config,
         IAppLog log,
         TimeProvider? timeProvider = null,
-        ViscaCameraOptions? transportOptions = null)
+        ViscaCameraOptions? transportOptions = null,
+        CalibrationSet? calibration = null)
         : this(
             switcher,
             Cameras(config),
             Shots(config),
             BuildTransports(config, log, transportOptions),
             log,
-            timeProvider)
+            timeProvider,
+            calibration: calibration)
     {
     }
 
@@ -42,7 +48,8 @@ public sealed class CameraCommandService : IAsyncDisposable
         IReadOnlyDictionary<string, ICameraTransport> transports,
         IAppLog log,
         TimeProvider? timeProvider = null,
-        TimeSpan? confirmationLifetime = null)
+        TimeSpan? confirmationLifetime = null,
+        CalibrationSet? calibration = null)
     {
         ArgumentNullException.ThrowIfNull(switcher);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -59,7 +66,13 @@ public sealed class CameraCommandService : IAsyncDisposable
             transports,
             timeProvider ?? TimeProvider.System,
             confirmationLifetime ?? ActuationGuard.DefaultConfirmationLifetime,
-            log);
+            log,
+            calibration);
+        _switcher.Changed += OnSwitcherChanged;
+        foreach (var transport in _transports.Values.Distinct())
+        {
+            transport.StateChanged += OnCameraStateChanged;
+        }
     }
 
     /// <summary>The transports and guard bindings the safety supervisor shares; never public.</summary>
@@ -69,7 +82,43 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
 
+    /// <summary>The calibration set the guard checks guarded Follow travel against; null when none is loaded.</summary>
+    internal CalibrationSet? Calibration => _guard.Calibration;
+
+    internal IReadOnlyList<string> FollowingCameras => _guard.FollowingCameras;
+
     internal string? FollowShot(string cameraId) => _guard.FollowShot(cameraId);
+
+    internal ShotSize? FollowShotSize(string cameraId) => _guard.FollowShotSize(cameraId);
+
+    /// <summary>
+    /// The safety supervisor attaches itself as the owner of Follow stop causes. Without one (the
+    /// module used on its own in tests), the service still sends the stop and logs the same event.
+    /// </summary>
+    internal void SetStopWithCauseHandler(
+        Func<string, SafetyStopCause, CancellationToken, Task<SafetyStopOutcome>>? handler)
+    {
+        lock (_stopGate)
+        {
+            _stopWithCause = handler;
+        }
+    }
+
+    internal bool EndFollow(
+        string cameraId,
+        SafetyStopCause cause,
+        string reason,
+        bool queueStop = false)
+    {
+        var snapshot = _switcher.Current;
+        return _guard.EndFollow(cameraId, cause, reason, snapshot.Phase.ToString(), queueStop);
+    }
+
+    internal IReadOnlyList<string> EndAllFollows(SafetyStopCause cause, string reason)
+    {
+        var snapshot = _switcher.Current;
+        return _guard.EndAllFollows(cause, reason, snapshot.Phase.ToString());
+    }
 
     /// <summary>
     /// Tells the guard about a Shot that was just saved, so recall works without a restart. It
@@ -193,42 +242,79 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     /// <summary>
     /// Follow steering. Exempt from the confirmation (ADR 0004), but only while the Camera is
-    /// following and is Next or Live. It never ends Follow.
+    /// following, is Next or Live, the switcher is usable, the Camera is online and the target is
+    /// inside travel. A refused tick moves nothing and is logged.
     /// </summary>
     public async Task<CommandOutcome> SteerFollowAsync(
         string cameraId,
-        int panCounts,
-        int tiltCounts,
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
 
-        var command = new FollowSteer(panCounts, tiltCounts);
+        var command = new FollowSteer(panVelocity, tiltVelocity, zoomCounts);
         var snapshot = _switcher.Current;
-        var decision = _guard.EvaluateFollowSteering(cameraId, panCounts, tiltCounts, snapshot);
+        var decision = _guard.EvaluateFollowSteering(
+            cameraId,
+            panVelocity,
+            tiltVelocity,
+            zoomCounts,
+            snapshot);
         return await ResolveAsync(cameraId, command, decision, snapshot, cancellationToken)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Stops Follow without a picture change and without the guard: it removes the binding and sends no camera command.</summary>
-    public void StopFollow(string cameraId)
+    /// <summary>Steering without an explicit zoom target keeps the current reported zoom position.</summary>
+    public Task<CommandOutcome> SteerFollowAsync(
+        string cameraId,
+        int panVelocity,
+        int tiltVelocity,
+        CancellationToken cancellationToken = default)
+    {
+        var zoom = Status(cameraId).LastPosition?.ZoomCounts ?? 0;
+        return SteerFollowAsync(cameraId, panVelocity, tiltVelocity, zoom, cancellationToken);
+    }
+
+    /// <summary>
+    /// Stops Follow always: no confirmation, whatever the switcher or camera state. It ends the
+    /// Follow binding and sends the explicit stop with cause VolunteerStop, reporting delivery.
+    /// </summary>
+    public async Task<CommandOutcome> StopFollowAsync(
+        string cameraId,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
 
-        if (!_guard.EndFollow(cameraId))
+        if (!_guard.TryCamera(cameraId, out var camera) ||
+            camera.Kind != CameraKind.Ptz ||
+            !_transports.ContainsKey(cameraId))
         {
-            return;
+            var reason = camera is null
+                ? $"Refused: there is no camera '{cameraId}' in the configuration. Nothing was sent."
+                : $"Refused: {camera.Name} is a fixed source, so it has no camera controls. Nothing was sent.";
+            return new CommandOutcome.Refused(reason);
         }
 
-        var camera = _guard.Camera(cameraId);
-        _log.Information(
-            "actuation.follow.stopped",
-            $"{camera.Name} stopped following.",
-            ("camera", cameraId),
-            ("command", "stop-follow"),
-            ("switcher-phase", _switcher.Current.Phase.ToString()),
-            ("reason", "the volunteer stopped Follow"),
-            ("outcome", "Applied"));
+        var phase = _switcher.Current.Phase.ToString();
+        var wasFollowing = _guard.EndFollow(
+            cameraId,
+            SafetyStopCause.VolunteerStop,
+            "the volunteer stopped Follow",
+            phase,
+            queueStop: false);
+
+        if (!wasFollowing)
+        {
+            return new CommandOutcome.Applied(
+                $"Applied: stop Follow on {camera.Name}. It was not following, so no camera command was sent.",
+                []);
+        }
+
+        var stop = await StopForCauseAsync(cameraId, SafetyStopCause.VolunteerStop, cancellationToken)
+            .ConfigureAwait(false);
+        return StopOutcomeToCommand(camera.Name, SafetyStopCause.VolunteerStop, stop);
     }
 
     /// <summary>
@@ -251,9 +337,127 @@ public sealed class CameraCommandService : IAsyncDisposable
             return;
         }
 
+        _switcher.Changed -= OnSwitcherChanged;
+        foreach (var transport in _transports.Values.Distinct())
+        {
+            transport.StateChanged -= OnCameraStateChanged;
+        }
+
+        var phase = _switcher.Current.Phase.ToString();
+        foreach (var cameraId in _guard.FollowingCameras)
+        {
+            if (_guard.EndFollow(
+                    cameraId,
+                    SafetyStopCause.Quit,
+                    "ShoresVid is closing",
+                    phase,
+                    queueStop: false))
+            {
+                await StopForCauseAsync(cameraId, SafetyStopCause.Quit, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
+
         foreach (var transport in _transports.Values.Distinct())
         {
             await transport.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change)
+    {
+        if (Volatile.Read(ref _disposed) != 0 ||
+            change.Current != CameraConnectionState.Offline ||
+            sender is not ICameraTransport transport)
+        {
+            return;
+        }
+
+        var cameraId = transport.CameraId;
+        if (_guard.IsFollowing(cameraId) &&
+            _guard.EndFollow(
+                cameraId,
+                SafetyStopCause.Offline,
+                "the camera went offline",
+                _switcher.Current.Phase.ToString(),
+                queueStop: false))
+        {
+            DispatchStopForCause(cameraId, SafetyStopCause.Offline);
+        }
+    }
+
+    /// <summary>
+    /// Switcher changes end Follow immediately: a Camera left off Next/Live stops with
+    /// LeftNextOrLive, and an unknown or disconnected switcher stops every Follow with
+    /// SwitcherUnknown. The safety supervisor, when attached, owns the stop and its notice.
+    /// </summary>
+    private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        foreach (var cameraId in _guard.FollowingCameras)
+        {
+            if (!snapshot.IsUsable)
+            {
+                EndFollowAndStop(
+                    cameraId,
+                    SafetyStopCause.SwitcherUnknown,
+                    "the switcher state is unknown or disconnected",
+                    snapshot);
+                continue;
+            }
+
+            if (_guard.TryCamera(cameraId, out var camera) &&
+                !ActuationGuard.IsOnNextOrLive(snapshot, camera.SwitcherInput))
+            {
+                EndFollowAndStop(
+                    cameraId,
+                    SafetyStopCause.LeftNextOrLive,
+                    "it is no longer on Next or Live after a Cut or staging change",
+                    snapshot);
+            }
+        }
+    }
+
+    private void EndFollowAndStop(
+        string cameraId,
+        SafetyStopCause cause,
+        string reason,
+        SwitcherSnapshot snapshot)
+    {
+        if (!_guard.EndFollow(cameraId, cause, reason, snapshot.Phase.ToString(), queueStop: false))
+        {
+            return;
+        }
+
+        DispatchStopForCause(cameraId, cause);
+    }
+
+    /// <summary>
+    /// Starts a cause-initiated stop without blocking its event handler, but observes the task so
+    /// a thrown handler or transport is reported as an Undelivered stop instead of vanishing.
+    /// </summary>
+    private void DispatchStopForCause(string cameraId, SafetyStopCause cause) =>
+        _ = ObserveStopForCauseAsync(cameraId, cause);
+
+    private async Task ObserveStopForCauseAsync(string cameraId, SafetyStopCause cause)
+    {
+        try
+        {
+            await StopForCauseAsync(cameraId, cause, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            var camera = _guard.TryCamera(cameraId, out var cameraConfig) ? cameraConfig : null;
+            var outcome = new SafetyStopOutcome(
+                cameraId,
+                cause,
+                SafetyStopDelivery.Undelivered,
+                $"the cause stop failed before reporting: {exception.Message}");
+            LogSafetyStop(cameraId, camera, cause, outcome);
         }
     }
 
@@ -264,6 +468,9 @@ public sealed class CameraCommandService : IAsyncDisposable
         SwitcherSnapshot snapshot,
         CancellationToken cancellationToken)
     {
+        // A command evaluation may have pruned Follows left behind by a Cut or staging change.
+        await StopEndedFollowsAsync(cancellationToken).ConfigureAwait(false);
+
         switch (decision)
         {
             case GuardDecision.Refuse refuse:
@@ -313,15 +520,22 @@ public sealed class CameraCommandService : IAsyncDisposable
                 break;
 
             case PanTiltNudge nudge:
+                if (_guard.EndFollow(
+                        cameraId,
+                        SafetyStopCause.VolunteerStop,
+                        "a manual pan/tilt move ends Follow",
+                        snapshot.Phase.ToString(),
+                        queueStop: false))
+                {
+                    await StopForCauseAsync(cameraId, SafetyStopCause.VolunteerStop, cancellationToken)
+                        .ConfigureAwait(false);
+                    followNote = $" Follow on {camera.Name} ended: a manual pan/tilt ends Follow.";
+                }
+
                 if (!await ApplyNudgeAsync(transport, nudge.PanCounts, nudge.TiltCounts, results, cancellationToken)
                         .ConfigureAwait(false))
                 {
                     return RefuseDuringApply(cameraId, command, snapshot, transport, "the camera stopped reporting its position");
-                }
-
-                if (_guard.EndFollow(cameraId))
-                {
-                    followNote = $" Follow on {camera.Name} ended: a manual pan/tilt ends Follow.";
                 }
 
                 break;
@@ -341,15 +555,36 @@ public sealed class CameraCommandService : IAsyncDisposable
                     var nearest = zoomTarget is { } target
                         ? _guard.NearestShot(cameraId, target)
                         : null;
-                    _guard.RetargetFollow(cameraId, nearest?.Id);
-                    followNote = nearest is null
-                        ? $" Follow is still running on {camera.Name}."
-                        : $" Follow is still running on {camera.Name} and now holds the “{nearest.Name}” shot.";
+                    _guard.RetargetFollow(cameraId, nearest);
+                    followNote = nearest switch
+                    {
+                        null =>
+                            $" Follow is still running on {camera.Name}; no saved shot is near the new zoom, " +
+                            "so the shot size is unchanged.",
+                        { Size: null } =>
+                            $" Follow is still running on {camera.Name}; the nearest shot “{nearest.Name}” has no " +
+                            "declared size, so the shot size is unchanged.",
+                        _ =>
+                            $" Follow is still running on {camera.Name} and will now hold the " +
+                            $"{ShotSizeWords.Key(nearest.Size!.Value)} shot (“{nearest.Name}”).",
+                    };
                 }
 
                 break;
 
             case RecallShot recall:
+                if (_guard.EndFollow(
+                        cameraId,
+                        SafetyStopCause.VolunteerStop,
+                        "a shot recall ends Follow",
+                        snapshot.Phase.ToString(),
+                        queueStop: false))
+                {
+                    await StopForCauseAsync(cameraId, SafetyStopCause.VolunteerStop, cancellationToken)
+                        .ConfigureAwait(false);
+                    followNote = $" Follow on {camera.Name} ended: a shot recall ends Follow.";
+                }
+
                 var panTilt = await transport.MoveToAsync(
                     (ushort)shot!.PanCounts!.Value,
                     (ushort)shot.TiltCounts!.Value,
@@ -363,11 +598,6 @@ public sealed class CameraCommandService : IAsyncDisposable
                         cancellationToken).ConfigureAwait(false));
                 }
 
-                if (_guard.EndFollow(cameraId))
-                {
-                    followNote = $" Follow on {camera.Name} ended: a shot recall ends Follow.";
-                }
-
                 break;
 
             case StartFollowCommand:
@@ -375,12 +605,11 @@ public sealed class CameraCommandService : IAsyncDisposable
                 break;
 
             case FollowSteer steer:
-                if (!await ApplyNudgeAsync(transport, steer.PanCounts, steer.TiltCounts, results, cancellationToken)
-                        .ConfigureAwait(false))
-                {
-                    return RefuseDuringApply(cameraId, command, snapshot, transport, "the camera stopped reporting its position");
-                }
-
+                results.Add(await transport.FollowSteerAsync(
+                    steer.PanVelocity,
+                    steer.TiltVelocity,
+                    steer.ZoomCounts,
+                    cancellationToken).ConfigureAwait(false));
                 break;
         }
 
@@ -413,6 +642,103 @@ public sealed class CameraCommandService : IAsyncDisposable
                 : string.Join(",", results.Select(result => result.Outcome.ToString()))));
 
         return new CommandOutcome.Applied(message, results);
+    }
+
+    private async Task StopEndedFollowsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var ended in _guard.TakeEndedFollows())
+        {
+            await StopForCauseAsync(ended.CameraId, ended.Cause, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<SafetyStopOutcome> StopForCauseAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        CancellationToken cancellationToken)
+    {
+        Func<string, SafetyStopCause, CancellationToken, Task<SafetyStopOutcome>>? handler;
+        lock (_stopGate)
+        {
+            handler = _stopWithCause;
+        }
+
+        if (handler is not null)
+        {
+            return await handler(cameraId, cause, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!_guard.TryCamera(cameraId, out var camera) ||
+            camera.Kind != CameraKind.Ptz ||
+            !_transports.TryGetValue(cameraId, out var transport))
+        {
+            var refused = new SafetyStopOutcome(
+                cameraId,
+                cause,
+                SafetyStopDelivery.Undelivered,
+                "there is no camera connection to send the stop through");
+            LogSafetyStop(cameraId, camera, cause, refused);
+            return refused;
+        }
+
+        CameraMoveResult result;
+        try
+        {
+            result = await transport.StopAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            result = new CameraMoveResult(CameraMoveOutcome.Failed, $"the stop threw: {exception.Message}");
+        }
+
+        var delivered = result.Succeeded;
+        var stopOutcome = new SafetyStopOutcome(
+            cameraId,
+            cause,
+            delivered ? SafetyStopDelivery.Delivered : SafetyStopDelivery.Undelivered,
+            delivered
+                ? "the camera acknowledged the stop"
+                : $"the camera did not confirm the stop: {result.Outcome} — {result.Detail}");
+        LogSafetyStop(cameraId, camera, cause, stopOutcome);
+        return stopOutcome;
+    }
+
+    private void LogSafetyStop(
+        string cameraId,
+        CameraConfig? camera,
+        SafetyStopCause cause,
+        SafetyStopOutcome outcome)
+    {
+        var name = camera?.Name ?? cameraId;
+        var message = outcome.Delivery == SafetyStopDelivery.Delivered
+            ? $"{name} stopped: {cause} ({outcome.Detail})."
+            : $"{name} stop ({cause}) was not delivered: {outcome.Detail}";
+        _log.Write(
+            outcome.Delivery == SafetyStopDelivery.Delivered ? LogLevel.Information : LogLevel.Warning,
+            "safety.stop",
+            message,
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["camera"] = cameraId,
+                ["cause"] = cause.ToString(),
+                ["outcome"] = outcome.Delivery.ToString(),
+                ["detail"] = outcome.Detail,
+            });
+    }
+
+    private static CommandOutcome StopOutcomeToCommand(
+        string cameraName,
+        SafetyStopCause cause,
+        SafetyStopOutcome outcome)
+    {
+        var delivered = outcome.Delivery == SafetyStopDelivery.Delivered;
+        var result = delivered
+            ? new CameraMoveResult(CameraMoveOutcome.Completed, outcome.Detail)
+            : new CameraMoveResult(CameraMoveOutcome.Failed, outcome.Detail);
+        var message = delivered
+            ? $"Applied: stop Follow on {cameraName} ({cause}). {cameraName} stopped: the camera acknowledged the stop."
+            : $"Applied: stop Follow on {cameraName} ({cause}). The camera did not confirm the stop: {outcome.Detail}.";
+        return new CommandOutcome.Applied(message, [result], cause, outcome.Delivery);
     }
 
     private CommandOutcome RefuseDuringApply(
