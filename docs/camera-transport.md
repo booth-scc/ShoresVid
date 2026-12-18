@@ -39,7 +39,7 @@ operation is reachable only through `CameraCommandService.SteerFollowAsync`.
 - One `ViscaCameraTransport` per Camera. The Maki is a `fixed` source and gets none.
 - Both the interface and the transport are **internal** to Core. The app reaches a camera only
   through `CameraCommandService`, whose Actuation guard decides whether a command may be sent
-  ([`docs/actuation-guard.md`](actuation-guard.md)); the tests are the only friend assembly.
+  ([`docs/actuation-guard.md`](actuation-guard.md)); the test assemblies are the only friend assemblies.
 - The raw wire layer under them is **internal** too: `IViscaDatagramLink`,
   `UdpViscaDatagramLink`, `ViscaCommands`, `ViscaDatagram`, `ViscaPacketType`, `ViscaReply` and
   `ViscaReplyParser`. No assembly outside Core can name a datagram link or an encoder, so it cannot

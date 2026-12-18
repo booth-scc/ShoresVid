@@ -348,6 +348,9 @@ internal sealed class ActuationGuard
         }
     }
 
+    /// <summary>The calibration set the guard checks guarded Follow travel against; null when none is loaded.</summary>
+    internal CalibrationSet? Calibration => _calibration;
+
     public IReadOnlyList<string> FollowingCameras
     {
         get

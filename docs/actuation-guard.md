@@ -23,8 +23,9 @@ only way to reach them is `CameraCommandService.SteerFollowAsync`. `OnePathTests
 visibility and scans the public Core surface for a leaked transport, datagram link or encoder; it
 also scans every type in the `ShoresVid.Core.Cameras.Visca` namespace and requires it to be
 non-public, with `ViscaCameraOptions` as the only justified allow-list entry (configuration, not
-wire code). `ShoresVid.Core.Tests` is the only friend assembly, because the transport's own tests
-need to construct one.
+wire code). `ShoresVid.Core.Tests` and `ShoresVid.App.Tests` are the only friend assemblies:
+Core.Tests exercises the transport internals, and App.Tests reads the guard's injected calibration
+in the app composition test. The production App assembly is not a friend.
 
 ## The policy
 

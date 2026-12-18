@@ -1,4 +1,3 @@
-using System.Reflection;
 using ShoresVid.App.Operator;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
@@ -101,9 +100,10 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
             appVersion: "test",
             ports: TestPorts(switcher));
 
-        var calibration = GuardCalibration(session.Commands!);
+        var service = Assert.IsType<CameraCommandService>(session.Commands);
+        var calibration = service.Calibration;
         Assert.NotNull(calibration);
-        Assert.Equal(CalibrationSource.File, calibration.Source);
+        Assert.Equal(CalibrationSource.File, calibration!.Source);
         Assert.Equal(_calibrationPath, calibration.FilePath);
         Assert.Equal("cam-1", Assert.Single(calibration.Cameras).Id);
         Assert.DoesNotContain(log.Events, entry => entry.EventName == "calibration.load.failed");
@@ -129,7 +129,7 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
         var warning = Assert.Single(log.Events, entry => entry.EventName == "calibration.load.failed");
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains(_calibrationPath, warning.Message);
-        Assert.Null(GuardCalibration(session.Commands!));
+        Assert.Null(Assert.IsType<CameraCommandService>(session.Commands).Calibration);
         Assert.Single(session.Screen.Sources);
     }
 
@@ -137,24 +137,4 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
         new(
             CreateSwitcher: () => switcher,
             NdiRuntimeOptions: new NdiRuntimeOptions(SearchDirectories: []));
-
-    /// <summary>
-    /// Reads the guard's injected calibration through the private field because Core's guard is
-    /// internal and ShoresVid.Core.Tests is pinned as Core's only friend assembly. This is the app
-    /// wiring assertion: the same set loaded at session start is the one the service's guard holds.
-    /// </summary>
-    private static CalibrationSet? GuardCalibration(CameraCommandService service)
-    {
-        var guardField = typeof(CameraCommandService).GetField(
-            "_guard",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("CameraCommandService._guard was not found.");
-        var guard = guardField.GetValue(service)
-            ?? throw new InvalidOperationException("CameraCommandService has no guard.");
-        var calibrationField = guard.GetType().GetField(
-            "_calibration",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("ActuationGuard._calibration was not found.");
-        return (CalibrationSet?)calibrationField.GetValue(guard);
-    }
 }

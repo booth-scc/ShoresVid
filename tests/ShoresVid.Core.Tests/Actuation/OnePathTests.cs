@@ -8,8 +8,8 @@ namespace ShoresVid.Core.Tests.Actuation;
 
 /// <summary>
 /// The "one path" check. It is a compile-level property as much as a test: Core's transport types
-/// are internal, so the App assembly cannot name them, and the only friend assembly is the test
-/// project that exercises the transport itself.
+/// are internal, so the App assembly cannot name them, and the only friend assemblies are the two
+/// test projects (one exercises the transport, one reads the guard's loaded calibration).
 /// </summary>
 public class OnePathTests
 {
@@ -22,14 +22,15 @@ public class OnePathTests
     }
 
     [Fact]
-    public void Only_the_test_assembly_is_a_friend_of_Core()
+    public void Only_the_test_assemblies_are_friends_of_Core()
     {
         var friends = typeof(CameraCommandService).Assembly
             .GetCustomAttributes<InternalsVisibleToAttribute>()
             .Select(attribute => attribute.AssemblyName)
+            .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(["ShoresVid.Core.Tests"], friends);
+        Assert.Equal(["ShoresVid.App.Tests", "ShoresVid.Core.Tests"], friends);
     }
 
     [Fact]
