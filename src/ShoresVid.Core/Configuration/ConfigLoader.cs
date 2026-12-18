@@ -355,21 +355,15 @@ public static class ConfigLoader
             return null;
         }
 
-        return size.ToLowerInvariant() switch
+        if (ShotSizeWords.TryParse(size, out var parsed))
         {
-            "full" => ShotSize.Full,
-            "waist" => ShotSize.Waist,
-            "close" => ShotSize.Close,
-            _ => InvalidSize(),
-        };
-
-        ShotSize? InvalidSize()
-        {
-            errors.Add(new ConfigError(
-                ConfigErrorCodes.ShotSizeInvalid,
-                $"{field} must be 'full', 'waist' or 'close'; found '{size}'."));
-            return null;
+            return parsed;
         }
+
+        errors.Add(new ConfigError(
+            ConfigErrorCodes.ShotSizeInvalid,
+            $"{field} must be 'full', 'waist' or 'close'; found '{size}'."));
+        return null;
     }
 
     private static PreviewsConfig? ValidatePreviews(PreviewsDto? previews, List<ConfigError> errors)

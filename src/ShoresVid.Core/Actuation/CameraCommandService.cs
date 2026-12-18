@@ -1,6 +1,7 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Cameras.Visca;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -27,14 +28,16 @@ public sealed class CameraCommandService : IAsyncDisposable
         ShoresVidConfig config,
         IAppLog log,
         TimeProvider? timeProvider = null,
-        ViscaCameraOptions? transportOptions = null)
+        ViscaCameraOptions? transportOptions = null,
+        CalibrationSet? calibration = null)
         : this(
             switcher,
             Cameras(config),
             Shots(config),
             BuildTransports(config, log, transportOptions),
             log,
-            timeProvider)
+            timeProvider,
+            calibration: calibration)
     {
     }
 
@@ -45,7 +48,8 @@ public sealed class CameraCommandService : IAsyncDisposable
         IReadOnlyDictionary<string, ICameraTransport> transports,
         IAppLog log,
         TimeProvider? timeProvider = null,
-        TimeSpan? confirmationLifetime = null)
+        TimeSpan? confirmationLifetime = null,
+        CalibrationSet? calibration = null)
     {
         ArgumentNullException.ThrowIfNull(switcher);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -62,7 +66,8 @@ public sealed class CameraCommandService : IAsyncDisposable
             transports,
             timeProvider ?? TimeProvider.System,
             confirmationLifetime ?? ActuationGuard.DefaultConfirmationLifetime,
-            log);
+            log,
+            calibration);
         _switcher.Changed += OnSwitcherChanged;
         foreach (var transport in _transports.Values.Distinct())
         {
@@ -309,10 +314,6 @@ public sealed class CameraCommandService : IAsyncDisposable
         return StopOutcomeToCommand(camera.Name, SafetyStopCause.VolunteerStop, stop);
     }
 
-    /// <summary>Compatibility alias for the old synchronous name; await it to observe delivery.</summary>
-    public Task<CommandOutcome> StopFollow(string cameraId, CancellationToken cancellationToken = default) =>
-        StopFollowAsync(cameraId, cancellationToken);
-
     /// <summary>
     /// What the screen may say about one source's control link, without exposing a transport. A
     /// fixed source, or an id that has no transport, comes back with no state and no position.
@@ -378,7 +379,7 @@ public sealed class CameraCommandService : IAsyncDisposable
                 _switcher.Current.Phase.ToString(),
                 queueStop: false))
         {
-            _ = StopForCauseAsync(cameraId, SafetyStopCause.Offline, CancellationToken.None);
+            DispatchStopForCause(cameraId, SafetyStopCause.Offline);
         }
     }
 
@@ -407,7 +408,7 @@ public sealed class CameraCommandService : IAsyncDisposable
             }
 
             if (_guard.TryCamera(cameraId, out var camera) &&
-                !IsOnNextOrLive(snapshot, camera.SwitcherInput))
+                !ActuationGuard.IsOnNextOrLive(snapshot, camera.SwitcherInput))
             {
                 EndFollowAndStop(
                     cameraId,
@@ -429,13 +430,33 @@ public sealed class CameraCommandService : IAsyncDisposable
             return;
         }
 
-        _ = StopForCauseAsync(cameraId, cause, CancellationToken.None);
+        DispatchStopForCause(cameraId, cause);
     }
 
-    private static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
-        snapshot.Live == input ||
-        snapshot.Next == input ||
-        (snapshot.Phase == SwitcherPhase.InTransition && snapshot.LiveInputs.Contains(input));
+    /// <summary>
+    /// Starts a cause-initiated stop without blocking its event handler, but observes the task so
+    /// a thrown handler or transport is reported as an Undelivered stop instead of vanishing.
+    /// </summary>
+    private void DispatchStopForCause(string cameraId, SafetyStopCause cause) =>
+        _ = ObserveStopForCauseAsync(cameraId, cause);
+
+    private async Task ObserveStopForCauseAsync(string cameraId, SafetyStopCause cause)
+    {
+        try
+        {
+            await StopForCauseAsync(cameraId, cause, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            var camera = _guard.TryCamera(cameraId, out var cameraConfig) ? cameraConfig : null;
+            var outcome = new SafetyStopOutcome(
+                cameraId,
+                cause,
+                SafetyStopDelivery.Undelivered,
+                $"the cause stop failed before reporting: {exception.Message}");
+            LogSafetyStop(cameraId, camera, cause, outcome);
+        }
+    }
 
     private async Task<CommandOutcome> ResolveAsync(
         string cameraId,
@@ -542,7 +563,7 @@ public sealed class CameraCommandService : IAsyncDisposable
                             "declared size, so the shot size is unchanged.",
                         _ =>
                             $" Follow is still running on {camera.Name} and will now hold the " +
-                            $"{ShotSizeText(nearest.Size!.Value)} shot (“{nearest.Name}”).",
+                            $"{ShotSizeWords.Key(nearest.Size!.Value)} shot (“{nearest.Name}”).",
                     };
                 }
 
@@ -716,14 +737,6 @@ public sealed class CameraCommandService : IAsyncDisposable
             : $"Applied: stop Follow on {cameraName} ({cause}). The camera did not confirm the stop: {outcome.Detail}.";
         return new CommandOutcome.Applied(message, [result], cause, outcome.Delivery);
     }
-
-    private static string ShotSizeText(ShotSize size) =>
-        size switch
-        {
-            ShotSize.Close => "close",
-            ShotSize.Waist => "waist",
-            _ => "full",
-        };
 
     private CommandOutcome RefuseDuringApply(
         string cameraId,

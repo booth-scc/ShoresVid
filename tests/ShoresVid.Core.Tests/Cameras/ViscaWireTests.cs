@@ -75,6 +75,43 @@ public class ViscaWireTests
     }
 
     [Fact]
+    public void Direct_pan_tilt_bounds_are_pan_24_and_tilt_20_and_higher_codes_never_reach_the_wire()
+    {
+        Assert.Equal(
+            Hex("81 01 06 01 18 14 02 01 FF"),
+            ViscaCommands.PanTiltDirect(
+                panSpeed: ViscaCommands.DirectPanSpeedMax,
+                tiltSpeed: ViscaCommands.DirectTiltSpeedMax,
+                panDirection: ViscaCommands.PanRight,
+                tiltDirection: ViscaCommands.TiltUp));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ViscaCommands.PanTiltDirect(25, 20, ViscaCommands.PanRight, ViscaCommands.TiltUp));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ViscaCommands.PanTiltDirect(24, 21, ViscaCommands.PanRight, ViscaCommands.TiltUp));
+
+        Assert.Equal(
+            Hex("81 01 06 01 18 14 02 02 FF"),
+            ViscaCommands.PanTiltVelocity(panVelocity: 500, tiltVelocity: -500));
+        Assert.Equal(
+            Hex("81 01 06 01 03 03 03 03 FF"),
+            ViscaCommands.PanTiltDirect(0, 0, 0x03, 0x03));
+    }
+
+    [Fact]
+    public void Absolute_pan_tilt_bounds_are_pan_1_to_24_and_tilt_1_to_21()
+    {
+        Assert.Equal(
+            Hex("81 01 06 02 18 15 00 00 00 00 00 00 00 00 FF"),
+            ViscaCommands.PanTiltAbsolute(0, 0, panSpeed: 24, tiltSpeed: 21));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => ViscaCommands.PanTiltAbsolute(0, 0, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ViscaCommands.PanTiltAbsolute(0, 0, 1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ViscaCommands.PanTiltAbsolute(0, 0, 25, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ViscaCommands.PanTiltAbsolute(0, 0, 1, 22));
+    }
+
+    [Fact]
     public void Stop_is_the_explicit_ptz_direct_stop_not_silence()
     {
         Assert.Equal(

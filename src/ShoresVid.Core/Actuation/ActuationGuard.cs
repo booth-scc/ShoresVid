@@ -1,5 +1,6 @@
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -31,6 +32,7 @@ internal sealed class ActuationGuard
     private readonly IReadOnlyDictionary<string, CameraConfig> _cameras;
     private volatile IReadOnlyDictionary<string, ShotConfig> _shots;
     private readonly IReadOnlyDictionary<string, ICameraTransport> _transports;
+    private readonly CalibrationSet? _calibration;
     private readonly TimeProvider _time;
     private readonly IAppLog _log;
     private readonly TimeSpan _confirmationLifetime;
@@ -46,7 +48,8 @@ internal sealed class ActuationGuard
         IReadOnlyDictionary<string, ICameraTransport> transports,
         TimeProvider time,
         TimeSpan confirmationLifetime,
-        IAppLog log)
+        IAppLog log,
+        CalibrationSet? calibration = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(shots);
@@ -64,6 +67,7 @@ internal sealed class ActuationGuard
         _cameras = cameras.ToDictionary(camera => camera.Id, StringComparer.Ordinal);
         _shots = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
         _transports = transports;
+        _calibration = calibration;
         _time = time;
         _log = log;
         _confirmationLifetime = confirmationLifetime;
@@ -160,12 +164,12 @@ internal sealed class ActuationGuard
                 return new GuardDecision.Refuse(shotRefusal);
             }
 
-            if (!IsMovable(transport, command, out var moveRefusal))
+            if (!IsMovable(cameraId, transport, command, out var moveRefusal))
             {
                 return Refuse(camera, command, shot, moveRefusal);
             }
         }
-        else if (!IsMovable(transport, command, out var moveRefusal))
+        else if (!IsMovable(cameraId, transport, command, out var moveRefusal))
         {
             return Refuse(camera, command, shot: null, moveRefusal);
         }
@@ -276,7 +280,7 @@ internal sealed class ActuationGuard
                 "it is no longer on Next or Live, so its Follow stopped and the steering was not sent.");
         }
 
-        if (!IsMovable(transport, command, out var moveRefusal))
+        if (!IsMovable(cameraId, transport, command, out var moveRefusal))
         {
             return Refuse(camera, command, shot: null, moveRefusal);
         }
@@ -617,7 +621,7 @@ internal sealed class ActuationGuard
         shot.ZoomCounts is { } zoom &&
         CameraRanges.InRange(zoom);
 
-    private static bool IsMovable(ICameraTransport transport, CameraCommand command, out string refusal)
+    private bool IsMovable(string cameraId, ICameraTransport transport, CameraCommand command, out string refusal)
     {
         if (command is StopCamera or RecallShot or StartFollowCommand)
         {
@@ -627,8 +631,9 @@ internal sealed class ActuationGuard
 
         if (transport.LastPosition is not { } position)
         {
-            refusal =
-                "the camera has not reported its position, so a relative move cannot be aimed. Nothing was sent.";
+            refusal = command is FollowSteer
+                ? "the camera has not reported its position, so Follow steering cannot be checked against its calibrated travel. Nothing was sent."
+                : "the camera has not reported its position, so a relative move cannot be aimed. Nothing was sent.";
             return false;
         }
 
@@ -646,12 +651,14 @@ internal sealed class ActuationGuard
                 break;
 
             case FollowSteer steer:
-                if (!CameraRanges.InRange(position.PanCounts + (long)steer.PanVelocity) ||
-                    !CameraRanges.InRange(position.TiltCounts + (long)steer.TiltVelocity) ||
-                    !CameraRanges.ZoomInRange(steer.ZoomCounts))
+                if (!TryGetCalibrationSetup(cameraId, out var setup, out var calibrationRefusal))
                 {
-                    refusal =
-                        "the steering would move outside the position range the camera reports. Nothing was sent.";
+                    refusal = calibrationRefusal;
+                    return false;
+                }
+
+                if (!IsFollowSteerWithinTravel(setup, position, steer, out refusal))
+                {
                     return false;
                 }
 
@@ -672,11 +679,106 @@ internal sealed class ActuationGuard
         return true;
     }
 
+    private bool TryGetCalibrationSetup(string cameraId, out CameraSetup setup, out string refusal)
+    {
+        var calibration = _calibration?.Find(cameraId);
+        if (calibration is null)
+        {
+            setup = null!;
+            refusal = _calibration is null
+                ? "no calibration file is loaded, so Follow steering cannot be checked against travel. Nothing was sent."
+                : $"camera '{cameraId}' has no calibration entry, so Follow steering cannot be checked against travel. Nothing was sent.";
+            return false;
+        }
+
+        if (!calibration.CanDrive)
+        {
+            setup = null!;
+            refusal =
+                $"the camera calibration cannot drive it ({calibration.DescribeReadiness()}), so Follow steering " +
+                "cannot be checked against travel. Nothing was sent.";
+            return false;
+        }
+
+        setup = CameraSetup.FromCalibration(calibration);
+        refusal = string.Empty;
+        return true;
+    }
+
+    private static bool IsFollowSteerWithinTravel(
+        CameraSetup setup,
+        CameraPosition position,
+        FollowSteer steer,
+        out string refusal)
+    {
+        const double epsilon = 1e-6;
+
+        var maxZoom = setup.Lens.MaxPosition ?? 0;
+        if (steer.ZoomCounts < 0 || steer.ZoomCounts > maxZoom)
+        {
+            refusal =
+                $"the zoom target {steer.ZoomCounts} is outside the position range the camera is calibrated for " +
+                $"(0–{maxZoom:0}). Nothing was sent.";
+            return false;
+        }
+
+        // Pan/tilt are signed velocity codes, not counts to add to a position: check the
+        // commanded direction against the calibrated end stops in room-frame degrees.
+        var panDegrees = setup.PanDegreesFromWireCounts(position.PanCounts);
+        var tiltDegrees = setup.TiltDegreesFromWireCounts(position.TiltCounts);
+        var hasPanTiltDemand = steer.PanVelocity != 0 || steer.TiltVelocity != 0;
+        var outsideTravel =
+            panDegrees > setup.PanMaxDegrees + epsilon ||
+            panDegrees < setup.PanMinDegrees - epsilon ||
+            tiltDegrees > setup.TiltMaxDegrees + epsilon ||
+            tiltDegrees < setup.TiltMinDegrees - epsilon;
+
+        if (hasPanTiltDemand && outsideTravel)
+        {
+            refusal =
+                "the camera's reported position is outside its calibrated travel, so the steering would leave " +
+                "travel. Nothing was sent.";
+            return false;
+        }
+
+        if (steer.PanVelocity > 0 && panDegrees >= setup.PanMaxDegrees - epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated pan end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        if (steer.PanVelocity < 0 && panDegrees <= setup.PanMinDegrees + epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated pan end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        var tiltRoomDirection = Math.Sign(steer.TiltVelocity) * Math.Sign(setup.TiltSign);
+        if (tiltRoomDirection > 0 && tiltDegrees >= setup.TiltMaxDegrees - epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated tilt end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        if (tiltRoomDirection < 0 && tiltDegrees <= setup.TiltMinDegrees + epsilon)
+        {
+            refusal =
+                "the camera is at the calibrated tilt end stop, so steering further would leave travel. Nothing was sent.";
+            return false;
+        }
+
+        refusal = string.Empty;
+        return true;
+    }
+
     private static bool IsOnLive(SwitcherSnapshot snapshot, int input) =>
         snapshot.Live == input ||
         (snapshot.Phase == SwitcherPhase.InTransition && snapshot.LiveInputs.Contains(input));
 
-    private static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
+    internal static bool IsOnNextOrLive(SwitcherSnapshot snapshot, int input) =>
         IsOnLive(snapshot, input) || snapshot.Next == input;
 
     private ConfirmationRequest CreateConfirmation(

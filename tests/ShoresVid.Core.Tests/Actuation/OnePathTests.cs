@@ -171,6 +171,153 @@ public class OnePathTests
     }
 
     [Fact]
+    public void The_public_camera_and_actuation_type_surface_is_exactly_allowlisted()
+    {
+        // Exact allow-list rather than a name scan: any new public wrapper or wire type in the
+        // camera/actuation namespaces changes this list and must justify itself here.
+        var expected = new[]
+        {
+            "ShoresVid.Core.Actuation.CameraCommand",
+            "ShoresVid.Core.Actuation.CameraCommandService",
+            "ShoresVid.Core.Actuation.CameraStatus",
+            "ShoresVid.Core.Actuation.CommandOutcome",
+            "ShoresVid.Core.Actuation.CommandOutcome+Applied",
+            "ShoresVid.Core.Actuation.CommandOutcome+NeedsConfirmation",
+            "ShoresVid.Core.Actuation.CommandOutcome+Refused",
+            "ShoresVid.Core.Actuation.ConfirmationRequest",
+            "ShoresVid.Core.Actuation.PanTiltNudge",
+            "ShoresVid.Core.Actuation.RecallShot",
+            "ShoresVid.Core.Actuation.StartFollowCommand",
+            "ShoresVid.Core.Actuation.StopCamera",
+            "ShoresVid.Core.Actuation.ZoomStep",
+            "ShoresVid.Core.Cameras.CameraConnectionState",
+            "ShoresVid.Core.Cameras.CameraMoveOutcome",
+            "ShoresVid.Core.Cameras.CameraMoveResult",
+            "ShoresVid.Core.Cameras.CameraPosition",
+            "ShoresVid.Core.Cameras.CameraStateChangedEventArgs",
+            "ShoresVid.Core.Cameras.Visca.ViscaCameraOptions",
+        }.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+
+        var actual = typeof(CameraCommandService).Assembly
+            .GetExportedTypes()
+            .Where(type =>
+                type.Namespace == "ShoresVid.Core.Cameras" ||
+                type.Namespace == "ShoresVid.Core.Cameras.Visca" ||
+                type.Namespace == "ShoresVid.Core.Actuation")
+            .Select(type => type.FullName!)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void CameraCommandService_public_methods_are_exactly_the_guarded_entry_points()
+    {
+        var actual = typeof(CameraCommandService)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Select(method =>
+                $"{TypeName(method.ReturnType)} {method.Name}(" +
+                string.Join(", ", method.GetParameters().Select(parameter => TypeName(parameter.ParameterType))) + ")")
+            .OrderBy(signature => signature, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            new[]
+            {
+                "ValueTask DisposeAsync()",
+                "Void Cancel(String)",
+                "Task<CommandOutcome> ConfirmAsync(String, String, CameraCommand, CancellationToken)",
+                "Task<CommandOutcome> ExecuteAsync(String, CameraCommand, CancellationToken)",
+                "Task<CommandOutcome> NudgeAsync(String, Int32, Int32, CancellationToken)",
+                "Task<CommandOutcome> RecallAsync(String, String, CancellationToken)",
+                "Void ReloadShots(IReadOnlyList<ShotConfig>)",
+                "Task<CommandOutcome> StartFollowAsync(String, CancellationToken)",
+                "CameraStatus Status(String)",
+                "Task<CommandOutcome> SteerFollowAsync(String, Int32, Int32, CancellationToken)",
+                "Task<CommandOutcome> SteerFollowAsync(String, Int32, Int32, Int32, CancellationToken)",
+                "Task<CommandOutcome> StopAsync(String, CancellationToken)",
+                "Task<CommandOutcome> StopFollowAsync(String, CancellationToken)",
+                "Task<CommandOutcome> ZoomAsync(String, Int32, CancellationToken)",
+            }.OrderBy(signature => signature, StringComparer.Ordinal).ToArray(),
+            actual);
+
+        Assert.DoesNotContain(actual, signature => signature.Contains("StopFollow(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_internal_camera_transport_has_exactly_one_steering_operation()
+    {
+        var methods = typeof(ICameraTransport)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Where(method => !method.IsSpecialName)
+            .Select(method =>
+                $"{method.Name}({string.Join(", ", method.GetParameters().Select(parameter => TypeName(parameter.ParameterType)))})")
+            .OrderBy(signature => signature, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            [
+                "FollowSteerAsync(Int32, Int32, Int32, CancellationToken)",
+                "MoveToAsync(UInt16, UInt16, Byte, Byte, CancellationToken)",
+                "PollPositionAsync(CancellationToken)",
+                "StopAsync(CancellationToken)",
+                "ZoomToAsync(UInt16, CancellationToken)",
+            ],
+            methods);
+        Assert.Null(typeof(ICameraTransport).GetMethod("SteerFollowAsync"));
+    }
+
+    [Fact]
+    public void No_public_Core_member_exposes_an_internal_type()
+    {
+        var assembly = typeof(CameraCommandService).Assembly;
+        var internalTypes = assembly.GetTypes().Where(type => !type.IsVisible).ToHashSet();
+
+        foreach (var type in assembly.GetExportedTypes())
+        {
+            var members = new List<MemberInfo>();
+            members.AddRange(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+            members.AddRange(type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly));
+            members.AddRange(type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly));
+            members.AddRange(type.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly));
+
+            foreach (var member in members)
+            {
+                var referenced = member switch
+                {
+                    MethodBase method => method.GetParameters().Select(parameter => parameter.ParameterType)
+                        .Append((method as MethodInfo)?.ReturnType ?? typeof(void)),
+                    PropertyInfo property => [property.PropertyType],
+                    FieldInfo field => [field.FieldType],
+                    _ => [],
+                };
+
+                foreach (var referencedType in referenced)
+                {
+                    var exposed = new[] { referencedType }
+                        .Concat(referencedType.IsArray ? [referencedType.GetElementType()!] : [])
+                        .Concat(referencedType.IsGenericType ? referencedType.GetGenericArguments() : [])
+                        .Where(candidate => candidate is not null);
+
+                    foreach (var candidate in exposed)
+                    {
+                        Assert.False(
+                            internalTypes.Contains(candidate),
+                            $"{type.FullName}.{member.Name} exposes internal type {candidate.FullName}");
+                    }
+                }
+            }
+        }
+    }
+
+    private static string TypeName(Type type) =>
+        type.IsGenericType
+            ? $"{type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]}" +
+              $"<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>"
+            : type.Name;
+
+    [Fact]
     public void A_new_camera_command_kind_cannot_be_derived_outside_the_guard_module()
     {
         // The concrete command records are public, but CameraCommand's only instance constructor

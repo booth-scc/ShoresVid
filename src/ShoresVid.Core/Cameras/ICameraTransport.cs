@@ -42,16 +42,7 @@ internal interface ICameraTransport : IAsyncDisposable
         int panVelocity,
         int tiltVelocity,
         int zoomCounts,
-        CancellationToken cancellationToken = default) =>
-        SteerFollowAsync(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
-
-    /// <summary>Alias for <see cref="FollowSteerAsync"/>; one of the two must be implemented.</summary>
-    Task<CameraMoveResult> SteerFollowAsync(
-        int panVelocity,
-        int tiltVelocity,
-        int zoomCounts,
-        CancellationToken cancellationToken = default) =>
-        FollowSteerAsync(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sends the explicit stop now, drops every queued move, and abandons the move in flight.

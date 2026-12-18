@@ -39,9 +39,6 @@ public sealed class FramingController
         Pose = initialPose with { ZoomPosition = Math.Clamp(initialPose.ZoomPosition, 0, MaxZoomPosition) };
     }
 
-    public FramingRule Rule => _rule;
-    public ControllerOptions Options => _options;
-    public CameraSetup Setup => _setup;
     public CameraPose Pose { get; private set; }
 
     private double MaxZoomPosition => _setup.Lens.MaxPosition ?? 0;

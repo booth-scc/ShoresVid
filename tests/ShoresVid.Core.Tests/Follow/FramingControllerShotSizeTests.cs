@@ -8,7 +8,8 @@ public class FramingControllerShotSizeTests
     public void The_shot_scale_drives_zoom_until_the_person_fills_the_wanted_height()
     {
         var rule = FollowTestCamera.Rule() with { ShotScale = 0.72 };
-        var controller = new FramingController(rule, FollowTestCamera.Setup(), CameraPose.Origin);
+        var setup = FollowTestCamera.Setup();
+        var controller = new FramingController(rule, setup, CameraPose.Origin);
         const double angularHeightDegrees = 9.4; // ~1.6 m at 10 m
 
         var zoomPositions = new List<double>();
@@ -17,7 +18,7 @@ public class FramingControllerShotSizeTests
         for (var i = 0; i < 80; i++)
         {
             var zoomNow = controller.Pose.ZoomPosition;
-            var hfovNow = controller.Setup.Lens.HfovAt(zoomNow);
+            var hfovNow = setup.Lens.HfovAt(zoomNow);
             var heightPixels = angularHeightDegrees / (hfovNow / 640);
             var eye = 0.34 * 360; // exactly the rule's eye line, so tilt has nothing to do
 
@@ -28,7 +29,7 @@ public class FramingControllerShotSizeTests
             zoomRates.Add(command.ZoomPositionsPerSecond);
         }
 
-        var finalHfov = controller.Setup.Lens.HfovAt(controller.Pose.ZoomPosition);
+        var finalHfov = setup.Lens.HfovAt(controller.Pose.ZoomPosition);
         var finalHeight = angularHeightDegrees / (finalHfov / 640);
 
         Assert.InRange(finalHeight, 0.72 * 360 - 1, 0.72 * 360 + 1);
@@ -71,7 +72,7 @@ public class FramingControllerShotSizeTests
         for (var i = 0; i < 80; i++)
         {
             var zoomNow = controller.Pose.ZoomPosition;
-            var hfovNow = controller.Setup.Lens.HfovAt(zoomNow);
+            var hfovNow = setup.Lens.HfovAt(zoomNow);
             var heightPixels = angularHeightDegrees / (hfovNow / 640);
             var eye = 0.34 * 360;
             controller.Step(
@@ -79,7 +80,7 @@ public class FramingControllerShotSizeTests
                 TimeSpan.FromSeconds(i * 0.1));
         }
 
-        var finalHeight = angularHeightDegrees / (controller.Setup.Lens.HfovAt(controller.Pose.ZoomPosition) / 640);
+        var finalHeight = angularHeightDegrees / (setup.Lens.HfovAt(controller.Pose.ZoomPosition) / 640);
         Assert.InRange(finalHeight, 0.72 * 360 - 1, 0.72 * 360 + 1);
         Assert.True(controller.Pose.ZoomPosition < FollowTestCamera.MaxZoomPosition,
             "with the wide end high, zooming in moves down from the maximum position");
