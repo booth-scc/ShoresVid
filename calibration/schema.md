@@ -10,10 +10,13 @@ treat an uncalibrated camera as unusable for Follow and say so, rather than sile
 reference defaults. Vendor/documented numbers live under `referenceDefaults` and are labelled as
 defaults.
 
-**Two hand-maintained copies.** `tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs` and
-`prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` each
-deserialize this file; that duplication is deliberate for throwaway prototypes, and both must be
-changed together — a test in each direction parses the committed file.
+**Three hand-maintained copies.** `tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs`,
+`prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` and
+`src/ShoresVid.Core/Follow/CalibrationSet.cs` each deserialize this file; the tool/prototype
+duplication is deliberate for throwaway prototypes, and those two must be changed together — a test
+in each direction parses the committed file. The Core loader is the production consumer: it never
+substitutes `referenceDefaults` for Follow, so a `null` stays missing and the Follow drive gate names
+every missing field.
 
 ## Units
 
@@ -47,14 +50,17 @@ clamp a camera at 0° on one side.
 
 ### What a drive path needs
 
-A camera may be driven when `mount.positionSpace`, both home values, counts/degree, the end-stop
-counts and `zoom.maxPosition` are measured, and the lens/geometry has either a measured
-`zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a declared `zoom.hfovEstimateDegrees`
-curve with its assumed direction. Speed may be measured (`speed`) or declared (`speedEstimate`).
-`CameraCalibration.CanDrive` in the prototype is that gate; `UsesEstimatedGeometry` says the drive
-rested on a declared value rather than a measurement, and `MissingMeasuredFields` names whatever is
-absent. `referenceDefaults` and any placeholder are for layout only. The estimate is the **only**
-allowed substitute, and it is always labelled (ADR 0005).
+A camera may be driven when `mount.positionSpace`, `mount.inverted`, both home values,
+counts/degree, the end-stop counts and `zoom.maxPosition` are measured, and the lens/geometry has
+either a measured `zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a declared
+`zoom.hfovEstimateDegrees` curve with its assumed direction. Speed may be measured (`speed`) or
+declared (`speedEstimate`). `CameraCalibration.CanDrive` and `MissingMeasuredFields` in
+`src/ShoresVid.Core/Follow` are that gate (the prototype mirrors them for layout);
+`UsesEstimatedGeometry` says the drive rested on a declared value rather than a measurement, and
+`EstimatedFields` records each declared field with its source. `MissingMeasuredFields` names whatever
+is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a measured `speed`
+wins over `speedEstimate`; `referenceDefaults` and any placeholder are for layout only. The estimate
+is the **only** allowed substitute, and it is always labelled (ADR 0005).
 
 `zoom.wideEnd` is normally required because research §4.2 leaves the direction of the zoom axis
 OUTSTANDING. An estimate that is anchored at `0x0000` defines its own direction; the consumer may

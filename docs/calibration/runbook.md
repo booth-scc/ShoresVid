@@ -157,13 +157,18 @@ and re-run when it is healthy.
 
 At startup the app reads `calibration/cameras.json` and, for each camera:
 
-- **Unavailable:** only when `countsPerDegree` is null or both `zoom.hfovDegrees` and
-  `zoom.hfovEstimateDegrees` are empty. Follow is refused and the UI names the missing field. Never
-  substitute raw `referenceDefaults`; they are vendor reference numbers, not this camera's geometry.
+- **Unavailable:** when the Follow drive gate is missing any required measurement:
+  `mount.positionSpace`, `mount.inverted`, both homes, pan/tilt `countsPerDegree` and end stops,
+  `zoom.maxPosition`, a lens geometry (a measured table with observed `zoom.wideEnd`, or the
+  declared curve), or speed (measured or declared). Follow is refused and the reason names every
+  missing field. Never substitute raw `referenceDefaults`; they are vendor reference numbers, not
+  this camera's geometry.
 - **Estimated geometry (ADR 0005):** when `zoom.hfovDegrees` is empty but
   `zoom.hfovEstimateDegrees` is not, Follow runs on the vendor-derived curve and the screen says
-  **estimated**, not calibrated. `status: "partial"` with a mechanical-range derivation means the
-  scale is assumed linear, not unavailable. A non-empty `zoom.hfovDegrees` always wins.
+  **estimated**, not calibrated; the estimated fields and their sources are recorded. `status:
+  "partial"` with a mechanical-range derivation means the scale is assumed linear, not unavailable.
+  A non-empty `zoom.hfovDegrees` table always wins over the declared curve, and measured speed wins
+  over `speedEstimate`.
 - **Angle to counts:** `counts = angleDegrees × pan.countsPerDegree` (same for tilt), added to the
   current position in the camera's `mount.positionSpace`. The sign of tilt comes from
   `mount.inverted`.
