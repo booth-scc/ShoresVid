@@ -30,13 +30,31 @@ public sealed record CameraConfig(
     int SwitcherInput,
     string NdiName);
 
+/// <summary>How much of the person a saved Shot frames. Optional on a Shot so old configs stay valid.</summary>
+public enum ShotSize
+{
+    Full,
+    Waist,
+    Close,
+}
+
 public sealed record ShotConfig(
     string Id,
     string CameraId,
     string Name,
     int? PanCounts,
     int? TiltCounts,
-    int? ZoomCounts);
+    int? ZoomCounts,
+    ShotSize? Size = null)
+{
+    public string? SizeKey => Size switch
+    {
+        ShotSize.Full => "full",
+        ShotSize.Waist => "waist",
+        ShotSize.Close => "close",
+        _ => null,
+    };
+}
 
 public sealed record PreviewsConfig(int Bandwidth);
 

@@ -52,7 +52,8 @@ public static class ShotStore
         string configPath,
         string cameraId,
         string name,
-        CameraPosition? position)
+        CameraPosition? position,
+        ShotSize? size = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
 
@@ -116,7 +117,8 @@ public static class ShotStore
             trimmed,
             value.PanCounts,
             value.TiltCounts,
-            value.ZoomCounts);
+            value.ZoomCounts,
+            size);
 
         string original;
         JsonObject root;
@@ -142,7 +144,7 @@ public static class ShotStore
                 shots);
         }
 
-        array.Add(new JsonObject
+        var added = new JsonObject
         {
             ["id"] = saved.Id,
             ["cameraId"] = saved.CameraId,
@@ -150,7 +152,13 @@ public static class ShotStore
             ["panCounts"] = saved.PanCounts,
             ["tiltCounts"] = saved.TiltCounts,
             ["zoomCounts"] = saved.ZoomCounts,
-        });
+        };
+        if (saved.SizeKey is { } sizeKey)
+        {
+            added["size"] = sizeKey;
+        }
+
+        array.Add(added);
 
         var updated = root.ToJsonString(WriteOptions) + Environment.NewLine;
         if (!TryReplace(load.ConfigPath, updated, out var error))
