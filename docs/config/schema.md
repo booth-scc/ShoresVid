@@ -53,8 +53,9 @@ input mapping is **expected, not confirmed** — confirm it at the switcher befo
 
 A path to `calibration/cameras.json` in the shared shape documented in
 [`calibration/schema.md`](../../calibration/schema.md). The app validates that the file
-exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. It does not yet consume the
-measurements; the Follow tickets do.
+exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. Core's Follow geometry module
+loads the measurements through `CalibrationSet` and never substitutes reference defaults for a
+missing field; the operator screen wiring arrives with the Follow panel.
 
 **Path resolution.** An absolute path is used as written. A relative path is resolved against the
 directory containing the config file, so `"calibration/cameras.json"` next to
