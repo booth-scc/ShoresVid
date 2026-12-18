@@ -36,6 +36,8 @@ public class ViscaCommandSurfaceTests
             ViscaCommands.PanTiltAbsolute(panCounts: 0, tiltCounts: 0, panSpeed: 1, tiltSpeed: 1),
             ViscaCommands.ZoomAbsolute(0),
             ViscaCommands.PanTiltStop(),
+            ViscaCommands.PanTiltDirect(panSpeed: 6, tiltSpeed: 3, panDirection: ViscaCommands.PanRight, tiltDirection: ViscaCommands.TiltUp),
+            ViscaCommands.PanTiltVelocity(panVelocity: -6, tiltVelocity: 3),
             ViscaCommands.PanTiltPositionInquiry(),
             ViscaCommands.ZoomPositionInquiry(),
         };
@@ -53,16 +55,24 @@ public class ViscaCommandSurfaceTests
         var builders = typeof(ViscaCommands)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(method => method.ReturnType == typeof(byte[]))
-            .Where(method => method.Name.EndsWith("Absolute") || method.Name.EndsWith("Stop") || method.Name.EndsWith("Inquiry"))
+            .Where(method =>
+                method.Name.EndsWith("Absolute") ||
+                method.Name.EndsWith("Stop") ||
+                method.Name.EndsWith("Inquiry") ||
+                method.Name.EndsWith("Direct") ||
+                method.Name.EndsWith("Velocity"))
             .Select(method => method.Name)
+            .Distinct()
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(
             [
                 "PanTiltAbsolute",
+                "PanTiltDirect",
                 "PanTiltPositionInquiry",
                 "PanTiltStop",
+                "PanTiltVelocity",
                 "ZoomAbsolute",
                 "ZoomPositionInquiry",
             ],

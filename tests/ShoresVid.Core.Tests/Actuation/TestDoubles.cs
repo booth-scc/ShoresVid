@@ -173,6 +173,8 @@ internal sealed class ManualClock : TimeProvider
 
 internal sealed record PanTiltCall(ushort PanCounts, ushort TiltCounts, byte PanSpeed, byte TiltSpeed);
 
+internal sealed record FollowSteerCall(int PanVelocity, int TiltVelocity, int ZoomCounts);
+
 internal sealed class FakeCameraTransport : ICameraTransport
 {
     public required string CameraId { get; init; }
@@ -199,6 +201,10 @@ internal sealed class FakeCameraTransport : ICameraTransport
 
     public List<ushort> Zooms { get; } = [];
 
+    public List<FollowSteerCall> Steers { get; } = [];
+
+    public List<string> Operations { get; } = [];
+
     public int StopCalls { get; private set; }
 
     public event EventHandler<CameraStateChangedEventArgs>? StateChanged;
@@ -218,6 +224,7 @@ internal sealed class FakeCameraTransport : ICameraTransport
         CancellationToken cancellationToken = default)
     {
         Moves.Add(new PanTiltCall(panCounts, tiltCounts, panSpeed, tiltSpeed));
+        Operations.Add($"move {panCounts} {tiltCounts}");
         return Task.FromResult(MoveResult);
     }
 
@@ -226,12 +233,32 @@ internal sealed class FakeCameraTransport : ICameraTransport
         CancellationToken cancellationToken = default)
     {
         Zooms.Add(zoomCounts);
+        Operations.Add($"zoom {zoomCounts}");
         return Task.FromResult(MoveResult);
     }
+
+    public Task<CameraMoveResult> FollowSteerAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default)
+    {
+        Steers.Add(new FollowSteerCall(panVelocity, tiltVelocity, zoomCounts));
+        Operations.Add($"steer {panVelocity} {tiltVelocity} {zoomCounts}");
+        return Task.FromResult(MoveResult);
+    }
+
+    public Task<CameraMoveResult> SteerFollowAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default) =>
+        FollowSteerAsync(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
 
     public Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
     {
         StopCalls++;
+        Operations.Add("stop");
         DroppedMoves += QueuedMoves;
         QueuedMoves = 0;
         return StopWaitsFor ?? Task.FromResult(StopResult);
@@ -252,7 +279,8 @@ internal sealed class GuardFixture
     public GuardFixture(
         int live = 1,
         int next = 3,
-        CameraConnectionState state = CameraConnectionState.Online)
+        CameraConnectionState state = CameraConnectionState.Online,
+        IReadOnlyList<ShotConfig>? shots = null)
     {
         Switcher = new MutableSwitcher();
         Switcher.Stable(live, next);
@@ -285,11 +313,11 @@ internal sealed class GuardFixture
             new(Maki, "Cam-2S Maki", "Maki Ultra", "127.0.0.3", CameraKind.Fixed, 2, "MAKI (NDI)"),
         };
 
-        Shots = new ShotConfig[]
+        Shots = shots ?? new ShotConfig[]
         {
-            new("wide-cam-1", Cam1, "Wide", 900, 1900, 2000),
-            new("close-cam-1", Cam1, "Close – lectern", 1100, 2100, 4000),
-            new("wide-cam-3", Cam3, "Wide", 400, 500, 600),
+            new("wide-cam-1", Cam1, "Wide", 900, 1900, 2000, ShotSize.Full),
+            new("close-cam-1", Cam1, "Close – lectern", 1100, 2100, 4000, ShotSize.Close),
+            new("wide-cam-3", Cam3, "Wide", 400, 500, 600, ShotSize.Waist),
             new("unsaved-cam-3", Cam3, "Not saved yet", null, null, null),
         };
 

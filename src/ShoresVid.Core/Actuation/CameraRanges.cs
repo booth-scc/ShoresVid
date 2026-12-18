@@ -7,7 +7,11 @@ namespace ShoresVid.Core.Actuation;
 /// </summary>
 internal static class CameraRanges
 {
+    public const int ZoomPositionMax = 0x4000;
+
     public static bool InRange(long value) => value is >= 0 and <= ushort.MaxValue;
+
+    public static bool ZoomInRange(long value) => value is >= 0 and <= ZoomPositionMax;
 
     public static bool TryAdd(ushort position, int delta, out ushort next)
     {

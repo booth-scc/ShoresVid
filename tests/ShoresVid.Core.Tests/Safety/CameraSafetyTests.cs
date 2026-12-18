@@ -141,7 +141,7 @@ public class CameraSafetyTests
         Assert.Empty(stops);
         Assert.Equal(0, fixture.Guard.Cam3Transport.StopCalls);
         Assert.IsType<CommandOutcome.Applied>(
-            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0, 1500));
     }
 
     [Fact]
@@ -296,6 +296,113 @@ public class CameraSafetyTests
     }
 
     [Fact]
+    public async Task A_Cut_away_ends_Follow_and_stops_with_cause_LeftNextOrLive()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+
+        fixture.Guard.Switcher.Stable(live: 1, next: 2);
+
+        Assert.False(fixture.Guard.Service.IsFollowing(SafetyFixture.Cam3));
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyFixture.Cam3, stop.CameraId);
+        Assert.Equal(SafetyStopCause.LeftNextOrLive, stop.Cause);
+        Assert.Equal(SafetyStopDelivery.Delivered, stop.Delivery);
+        var entry = Assert.Single(fixture.Guard.Log.Entries, item => item.EventName == "safety.stop");
+        Assert.Equal("LeftNextOrLive", entry.Fields!["cause"]);
+    }
+
+    [Fact]
+    public async Task The_switcher_going_unknown_ends_Follow_and_stops_with_cause_SwitcherUnknown()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+
+        fixture.Guard.Switcher.Unknown();
+
+        Assert.False(fixture.Guard.Service.IsFollowing(SafetyFixture.Cam3));
+        Assert.Equal(1, fixture.Guard.Cam3Transport.StopCalls);
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyStopCause.SwitcherUnknown, stop.Cause);
+        var entry = Assert.Single(fixture.Guard.Log.Entries, item => item.EventName == "safety.stop");
+        Assert.Equal("SwitcherUnknown", entry.Fields!["cause"]);
+    }
+
+    [Fact]
+    public async Task A_following_camera_going_offline_ends_Follow_with_cause_Offline()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+
+        fixture.Guard.Cam3Transport.SetState(CameraConnectionState.Offline);
+
+        Assert.False(fixture.Guard.Service.IsFollowing(SafetyFixture.Cam3));
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyStopCause.Offline, stop.Cause);
+        var entry = Assert.Single(fixture.Guard.Log.Entries, item => item.EventName == "safety.stop");
+        Assert.Equal("Offline", entry.Fields!["cause"]);
+    }
+
+    [Fact]
+    public async Task Quit_ends_every_Follow_and_stops_every_camera_with_cause_Quit()
+    {
+        var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+
+        await fixture.Supervisor.DisposeAsync();
+
+        Assert.False(fixture.Guard.Service.IsFollowing(SafetyFixture.Cam3));
+        Assert.Contains(stops, stop =>
+            stop.CameraId == SafetyFixture.Cam3 && stop.Cause == SafetyStopCause.Quit);
+    }
+
+    [Fact]
+    public async Task Stop_Follow_through_the_service_reaches_the_safety_supervisor_with_its_cause()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+        var request = Assert.IsType<CommandOutcome.NeedsConfirmation>(
+            await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam1)).Request;
+        await fixture.Guard.Service.ConfirmAsync(request.Token, request.CameraId, request.Command);
+
+        var outcome = await fixture.Guard.Service.StopFollowAsync(SafetyFixture.Cam1);
+
+        Assert.IsType<CommandOutcome.Applied>(outcome);
+        Assert.False(fixture.Guard.Service.IsFollowing(SafetyFixture.Cam1));
+        var stop = Assert.Single(stops);
+        Assert.Equal(SafetyFixture.Cam1, stop.CameraId);
+        Assert.Equal(SafetyStopCause.VolunteerStop, stop.Cause);
+        Assert.Equal(SafetyStopDelivery.Delivered, stop.Delivery);
+    }
+
+    [Fact]
+    public async Task A_second_Follow_ended_for_the_same_cause_still_sends_its_own_stop()
+    {
+        await using var fixture = new SafetyFixture(live: 1, next: 3);
+        var stops = new List<SafetyStopOutcome>();
+        fixture.Supervisor.Stopped += (_, outcome) => stops.Add(outcome);
+
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+        await fixture.Guard.Service.NudgeAsync(SafetyFixture.Cam3, 10, 0);
+        await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
+        await fixture.Guard.Service.StopFollowAsync(SafetyFixture.Cam3);
+
+        Assert.Equal(2, stops.Count(stop =>
+            stop.CameraId == SafetyFixture.Cam3 && stop.Cause == SafetyStopCause.VolunteerStop));
+        Assert.Equal(2, fixture.Guard.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
     public async Task A_manual_pan_tilt_or_recall_ends_Follow_while_zoom_does_not()
     {
         await using var fixture = new SafetyFixture(live: 1, next: 3);
@@ -304,17 +411,17 @@ public class CameraSafetyTests
         Assert.IsType<CommandOutcome.Applied>(
             await fixture.Guard.Service.NudgeAsync(SafetyFixture.Cam3, 10, 0));
         Assert.IsType<CommandOutcome.Refused>(
-            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0, 1500));
 
         await fixture.Guard.Service.StartFollowAsync(SafetyFixture.Cam3);
         Assert.IsType<CommandOutcome.Applied>(
             await fixture.Guard.Service.ZoomAsync(SafetyFixture.Cam3, 50));
         Assert.IsType<CommandOutcome.Applied>(
-            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0, 1500));
 
         Assert.IsType<CommandOutcome.Applied>(
             await fixture.Guard.Service.RecallAsync(SafetyFixture.Cam3, "wide-cam-3"));
         Assert.IsType<CommandOutcome.Refused>(
-            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0));
+            await fixture.Guard.Service.SteerFollowAsync(SafetyFixture.Cam3, 10, 0, 1500));
     }
 }

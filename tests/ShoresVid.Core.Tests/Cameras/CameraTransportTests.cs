@@ -44,6 +44,112 @@ public class CameraTransportTests
     }
 
     [Fact]
+    public async Task Follow_steering_sends_the_documented_pan_tilt_velocity_and_absolute_zoom()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera);
+
+        var result = await transport.FollowSteerAsync(
+            panVelocity: 6,
+            tiltVelocity: -3,
+            zoomCounts: 0x0BB8);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, camera.Commands.Count);
+        Assert.Equal(Hex("81 01 06 01 06 03 02 02 FF"), camera.Commands[0].Payload);
+        Assert.Equal(Hex("81 01 04 47 00 0B 0B 08 FF"), camera.Commands[1].Payload);
+    }
+
+    [Fact]
+    public async Task A_zero_follow_velocity_sends_the_explicit_stop_and_the_absolute_zoom()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera);
+
+        var result = await transport.FollowSteerAsync(panVelocity: 0, tiltVelocity: 0, zoomCounts: 0x1000);
+
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(2, camera.Commands.Count);
+        Assert.Equal(Hex("81 01 06 01 03 03 03 03 FF"), camera.Commands[0].Payload);
+        Assert.Equal(Hex("81 01 04 47 01 00 00 00 FF"), camera.Commands[1].Payload);
+    }
+
+    [Fact]
+    public async Task A_newer_follow_steering_tick_supersedes_the_older_one_instead_of_queueing()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(120) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(500),
+            CompletionTimeout = TimeSpan.FromMilliseconds(500),
+            CommandPacing = TimeSpan.FromMilliseconds(1),
+        });
+
+        var first = transport.FollowSteerAsync(panVelocity: 1, tiltVelocity: 0, zoomCounts: 0x1000);
+        await WaitUntilAsync(() => camera.Commands.Any(command =>
+            command.Payload is [0x81, 0x01, 0x06, 0x01, 0x01, ..]));
+
+        var second = transport.FollowSteerAsync(panVelocity: 2, tiltVelocity: 0, zoomCounts: 0x2000);
+
+        var firstResult = await first;
+        Assert.Equal(CameraMoveOutcome.Preempted, firstResult.Outcome);
+        Assert.Contains("superseded", firstResult.Detail);
+
+        var secondResult = await second;
+        Assert.True(secondResult.Succeeded, secondResult.ToString());
+
+        var velocities = camera.Commands
+            .Where(command => command.Payload is [0x81, 0x01, 0x06, 0x01, ..])
+            .Select(command => command.Payload[4])
+            .ToArray();
+        Assert.Equal([1, 2], velocities);
+
+        var zooms = camera.Commands
+            .Where(command => command.Payload is [0x81, 0x01, 0x04, 0x47, ..])
+            .Select(command => (command.Payload[4] << 12) | (command.Payload[5] << 8) |
+                               (command.Payload[6] << 4) | command.Payload[7])
+            .ToArray();
+        Assert.Equal([0x2000], zooms);
+    }
+
+    [Fact]
+    public async Task A_stop_clears_pending_follow_steering_so_it_never_resurfaces()
+    {
+        var camera = new FakeViscaCamera { CompletionDelay = TimeSpan.FromMilliseconds(150) };
+        await using var transport = Create(camera, options: FastOptions() with
+        {
+            AckTimeout = TimeSpan.FromMilliseconds(500),
+            CompletionTimeout = TimeSpan.FromMilliseconds(500),
+            CommandPacing = TimeSpan.FromMilliseconds(1),
+        });
+
+        var inFlight = transport.FollowSteerAsync(panVelocity: 1, tiltVelocity: 0, zoomCounts: 0x1000);
+        await WaitUntilAsync(() => camera.Commands.Any(command =>
+            command.Payload is [0x81, 0x01, 0x06, 0x01, 0x01, ..]));
+        var pending = transport.FollowSteerAsync(panVelocity: 2, tiltVelocity: 0, zoomCounts: 0x2000);
+
+        await transport.StopAsync();
+
+        Assert.Equal(CameraMoveOutcome.Preempted, (await inFlight).Outcome);
+        Assert.Equal(CameraMoveOutcome.Preempted, (await pending).Outcome);
+        Assert.DoesNotContain(camera.Commands, command =>
+            command.Payload is [0x81, 0x01, 0x06, 0x01, 0x02, ..]);
+        Assert.Contains(camera.Commands, IsStop);
+    }
+
+    [Fact]
+    public async Task Follow_steering_with_a_zoom_outside_the_documented_range_is_rejected_before_send()
+    {
+        var camera = new FakeViscaCamera();
+        await using var transport = Create(camera);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            transport.FollowSteerAsync(panVelocity: 1, tiltVelocity: 0, zoomCounts: 0x4001));
+
+        Assert.Empty(camera.Commands);
+    }
+
+    [Fact]
     public async Task Every_command_carries_a_distinct_sequence_number()
     {
         var camera = new FakeViscaCamera();

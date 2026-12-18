@@ -15,6 +15,12 @@ internal static class ViscaCommands
     public const byte TiltSpeedMax = 21;
     public const ushort ZoomPositionMax = 0x4000;
 
+    public const byte PanLeft = 0x01;
+    public const byte PanRight = 0x02;
+    public const byte TiltUp = 0x01;
+    public const byte TiltDown = 0x02;
+    private const byte DirectionStop = 0x03;
+
     /// <summary><c>81 01 06 02 vv ww 0p0p0p0p 0t0t0t0t FF</c> — absolute pan/tilt.</summary>
     public static byte[] PanTiltAbsolute(ushort panCounts, ushort tiltCounts, byte panSpeed, byte tiltSpeed)
     {
@@ -56,6 +62,65 @@ internal static class ViscaCommands
     }
 
     /// <summary>
+    /// <c>81 01 06 01 vv ww 0p 0q FF</c> — the documented PTZ Direct pan/tilt velocity command.
+    /// Direction bytes are 01/02 for the two directions and 03 for stop; the explicit stop form is
+    /// <see cref="PanTiltStop"/>. Speeds are 0–24 pan and 0–20 tilt.
+    /// </summary>
+    public static byte[] PanTiltDirect(byte panSpeed, byte tiltSpeed, byte panDirection, byte tiltDirection)
+    {
+        ValidateSpeed(panSpeed, 0, PanSpeedMax, nameof(panSpeed), "Pan");
+        ValidateSpeed(tiltSpeed, 0, TiltSpeedMax, nameof(tiltSpeed), "Tilt");
+        ValidateDirection(panDirection, nameof(panDirection));
+        ValidateDirection(tiltDirection, nameof(tiltDirection));
+
+        if (panDirection == DirectionStop && tiltDirection == DirectionStop)
+        {
+            return PanTiltStop();
+        }
+
+        return
+        [
+            0x81, 0x01, 0x06, 0x01,
+            panSpeed, tiltSpeed,
+            panDirection, tiltDirection,
+            Terminator,
+        ];
+    }
+
+    /// <summary>
+    /// Maps signed velocity codes to the documented Direct command: positive pan is right, negative
+    /// left; positive tilt is up, negative down; zero is stop. Magnitudes clamp to the documented
+    /// maximum speed codes.
+    /// </summary>
+    public static byte[] PanTiltVelocity(int panVelocity, int tiltVelocity)
+    {
+        var panSpeed = (byte)Math.Clamp(Math.Abs(panVelocity), 0, PanSpeedMax);
+        var tiltSpeed = (byte)Math.Clamp(Math.Abs(tiltVelocity), 0, TiltSpeedMax);
+        var panDirection = panVelocity switch
+        {
+            > 0 => PanRight,
+            < 0 => PanLeft,
+            _ => DirectionStop,
+        };
+        var tiltDirection = tiltVelocity switch
+        {
+            > 0 => TiltUp,
+            < 0 => TiltDown,
+            _ => DirectionStop,
+        };
+
+        return PanTiltDirect(panSpeed, tiltSpeed, panDirection, tiltDirection);
+    }
+
+    /// <summary>Alias for the documented pan/tilt velocity builder.</summary>
+    public static byte[] PanTiltDirect(int panVelocity, int tiltVelocity) =>
+        PanTiltVelocity(panVelocity, tiltVelocity);
+
+    /// <summary>Alias for <see cref="PanTiltDirect(byte, byte, byte, byte)"/>.</summary>
+    public static byte[] PanTiltVelocity(byte panSpeed, byte tiltSpeed, byte panDirection, byte tiltDirection) =>
+        PanTiltDirect(panSpeed, tiltSpeed, panDirection, tiltDirection);
+
+    /// <summary>
     /// <c>81 01 06 01 03 03 03 03 FF</c> — the explicit PTZ Direct stop. Sending nothing is not a
     /// stop: silence leaves the camera doing whatever the last command said.
     /// </summary>
@@ -84,6 +149,17 @@ internal static class ViscaCommands
                 parameter,
                 value,
                 $"{axis} speed must be {min}-{max} (research §1.1).");
+        }
+    }
+
+    private static void ValidateDirection(byte value, string parameter)
+    {
+        if (value is < 0x01 or > 0x03)
+        {
+            throw new ArgumentOutOfRangeException(
+                parameter,
+                value,
+                "Pan/tilt direction must be 01 (one way), 02 (the other way) or 03 (stop).");
         }
     }
 }
