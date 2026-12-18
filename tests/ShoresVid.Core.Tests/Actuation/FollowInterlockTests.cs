@@ -75,11 +75,48 @@ public class FollowInterlockTests
         Assert.Equal(shot.Size, size);
         Assert.Equal(ShotSize.Waist, size);
 
-        // One ShotSize type flows from the config Shot through the guard to the controller rule.
+        // The guard's retargeted ShotSize is what the Follow runtime feeds into the framing rule,
+        // and the controller's zoom converges on that shot's declared height.
+        const double angularHeightDegrees = 9.4; // ~1.6 m at 10 m
         var rule = FramingRule.Default.ForShotSize(size!.Value);
-        var controller = new FramingController(rule, FollowTestCamera.Setup(), CameraPose.Origin);
         Assert.Equal(FramingRule.WaistShotScale, rule.ShotScale);
-        Assert.Equal(0, controller.Pose.PanDegrees);
+
+        (FramingController Controller, double FinalHeight) Run(FramingRule framingRule)
+        {
+            var setup = FollowTestCamera.Setup();
+            var controller = new FramingController(framingRule, setup, CameraPose.Origin);
+            for (var i = 0; i < 80; i++)
+            {
+                var hfovNow = setup.Lens.HfovAt(controller.Pose.ZoomPosition);
+                var heightPixels = angularHeightDegrees / (hfovNow / 640);
+                var eye = framingRule.EyeLineFraction * 360;
+                controller.Step(
+                    new TargetObservation(320, eye - 0.1 * heightPixels, eye + 0.9 * heightPixels, EyeY: eye),
+                    TimeSpan.FromSeconds(i * 0.1));
+            }
+
+            return (controller, angularHeightDegrees / (setup.Lens.HfovAt(controller.Pose.ZoomPosition) / 640));
+        }
+
+        var waist = Run(rule);
+        Assert.InRange(
+            waist.FinalHeight,
+            FramingRule.WaistShotScale * 360 - 1,
+            FramingRule.WaistShotScale * 360 + 1);
+        Assert.True(
+            waist.Controller.Pose.ZoomPosition > 0,
+            "a waist shot is tighter than the wide end, so the controller should zoom in");
+
+        // A different ShotSize settles at a different pose, so the guard's retargeted value is
+        // what selects the framing behaviour rather than a constant in the test.
+        var full = Run(FramingRule.Default.ForShotSize(ShotSize.Full));
+        Assert.InRange(
+            full.FinalHeight,
+            FramingRule.FullShotScale * 360 - 1,
+            FramingRule.FullShotScale * 360 + 1);
+        Assert.True(
+            full.Controller.Pose.ZoomPosition < waist.Controller.Pose.ZoomPosition,
+            "the full shot should settle wider than the guard's waist shot");
     }
 
     [Fact]
@@ -383,6 +420,29 @@ public class FollowInterlockTests
 
         var refused = Assert.IsType<CommandOutcome.Refused>(outcome);
         Assert.Contains("no calibration entry", refused.Message);
+        Assert.Empty(fixture.Cam3Transport.Steers);
+        Assert.True(fixture.Service.IsFollowing(GuardFixture.Cam3));
+    }
+
+    [Fact]
+    public async Task Follow_steering_refuses_when_the_cameras_calibration_cannot_drive_it()
+    {
+        var incomplete = GuardFixture.CalibrationFor(GuardFixture.Cam3) with
+        {
+            Mount = GuardFixture.CalibrationFor(GuardFixture.Cam3).Mount with { Inverted = null },
+        };
+        var calibration = new CalibrationSet(
+            [GuardFixture.CalibrationFor(GuardFixture.Cam1), incomplete],
+            CalibrationSource.File,
+            "test-calibration.json");
+        var fixture = new GuardFixture(live: 1, next: 3, calibration: calibration);
+        await fixture.Service.StartFollowAsync(GuardFixture.Cam3);
+
+        var outcome = await fixture.Service.SteerFollowAsync(GuardFixture.Cam3, 10, 0, 1500);
+
+        var refused = Assert.IsType<CommandOutcome.Refused>(outcome);
+        Assert.Contains("the camera calibration cannot drive it", refused.Message);
+        Assert.Contains("mount.inverted", refused.Message);
         Assert.Empty(fixture.Cam3Transport.Steers);
         Assert.True(fixture.Service.IsFollowing(GuardFixture.Cam3));
     }
