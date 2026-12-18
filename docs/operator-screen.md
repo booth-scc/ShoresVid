@@ -44,8 +44,10 @@ The controls act on the **Camera on Next**. There is no joystick anywhere else a
 has no controls. A camera that is on Live but not on Next cannot be moved from this screen: put it on
 Next on the Stream Deck first. The guard's confirmation is reachable when the command target is both
 Next and Live: during a transition (the incoming Camera is Next and Live), or when the ATEM's preview
-is set to the program input (`Next == Live`). A cut swaps program and preview, so the panel rebinds to
-the new Next, and the camera just cut to cannot be nudged until it is back on Next. That is the
+is set to the program input (`Next == Live`). A Cut or Fade swaps program and preview, so the panel
+rebinds to the new Next, and the camera just cut to cannot be nudged until it is back on Next. A
+program-direct key changes only Live and leaves Next where it was, so the panel stays on whatever
+Camera is on Next; the app never assumes the outgoing Live became Next. That is the
 deliberate consequence of #13 and #16, and it is #8's question. The panel sends every command through
 `CameraCommandService` (through the App's `ICameraCommands` adapter); the view has no transport
 reference. A Live command is not special-cased in the screen: the guard returns

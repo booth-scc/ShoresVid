@@ -28,9 +28,11 @@ Avalonia reference; the app is a thin shell over its view models.
 - **Fail closed.** Switcher `Unknown`/`Disconnected`/`Connecting`, a camera offline, or a transition
   refuses manual commands. A stop is always permitted.
 - **Live moves need a confirmation.** Single use, bound to the camera and command, five seconds.
-- **Live and Next are the switcher's, not the app's.** Companion cuts; ShoresVid reads. A **Cut swaps
-  them** — the outgoing Live becomes Next (`GLOSSARY.md`). The controls follow Next, so the Live
-  confirmation is reachable only while Next and Live name the same Camera.
+- **Live and Next are the switcher's, not the app's.** Companion cuts; ShoresVid reads. A **Cut or
+  Fade swaps** them — the outgoing Live becomes Next — but a program-direct key changes only Live
+  and leaves Next where it was. The app reads both buses and never infers Next from the outgoing
+  Live (`GLOSSARY.md`). The controls follow Next, so the Live confirmation is reachable only while
+  Next and Live name the same Camera.
 - **A camera is never left moving.** Safety stops carry a cause; queued motion does not resume after
   an offline camera returns.
 - **Preview is not Picture.** Tiles and Follow read the NDI Preview; the switcher's program is what

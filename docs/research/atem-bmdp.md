@@ -65,11 +65,14 @@ Companion is tracked. It does **not** settle the packet-level rows above: no dat
 captured, so the raw handshake bytes, the firmware/protocol version, the `PrvI` bytes 4–7 and the
 end-of-transition packet order stay OUTSTANDING, and an auto transition was not exercised.
 
-One observation to re-check rather than rely on: Next read 3 at the first connect and still read 3
-after two program changes, while Live moved 5 → 1 → 3 → 1. Program-direct keys may send only `PrgI`,
-leaving preview where the operator left it, or `PrvI` updates may not be broadcast to this session.
-Which one it is decides whether "the outgoing Live becomes Next" can be assumed when Companion does
-the cutting.
+**Decision: outgoing Live does not become Next.** Next read 3 at the first connect and still read 3
+while Live moved 5 → 1 → 3 → 1 under program-direct keys. A program bus key changes `PrgI` and leaves
+`PrvI` where the operator put it; only a Cut or Fade swaps the two buses. So "the outgoing Live
+becomes Next" cannot be assumed when Companion uses program-direct keys. ShoresVid reads `PrvI` for
+Next and never infers it from the outgoing Live; the state machine already moves Live alone on a
+program change (`A_program_change_moves_live_without_moving_next`). No datagram was captured, so
+whether the switcher sends a `PrvI` repeat or nothing at all is still unconfirmed, but the decision
+does not depend on which: Next is what `PrvI` says, not a guess from the previous `PrgI`.
 
 ---
 
@@ -249,8 +252,10 @@ This is an **INFERENCE**, tested in `SwitcherStateMachineTests`
 (`The_end_of_a_transition_waits_for_both_inputs_before_reporting_stable`) and in the simulated
 end-to-end transition test. Capture the real packet order in §8 to confirm or replace it.
 
-A cut is simpler: no `TrPs(true)` is seen, `PrgI` and `PrvI` swap, and the app moves straight
-from one stable pair to the next.
+A Cut transition is simpler: no `TrPs(true)` is seen, `PrgI` and `PrvI` swap, and the app moves
+straight from one stable pair to the next. A **program-direct** key is not a Cut: it changes `PrgI`
+only, `PrvI` (Next) stays where it was, and the app updates Live without assuming the outgoing Live
+became Next (see the rig observation above).
 
 ---
 
@@ -316,7 +321,9 @@ Record, byte for byte:
 Cut between two inputs 5 times. For each, record the exact `PrgI` and `PrvI` packets (both
 directions of the swap) and whether a `TrPs` packet appears at all. Note whether the two
 commands arrive in one packet or two, and in which order. Confirm bytes 4–7 of `PrvI` are the
-constant `00 0A 13 01` on this firmware.
+constant `00 0A 13 01` on this firmware. Then press a program-direct key for a different input and
+record any `PrgI`/`PrvI` packets: expect `PrgI` to change and `PrvI` to stay, confirming Next is not
+the outgoing Live.
 
 ### Step 3 — a real fade
 

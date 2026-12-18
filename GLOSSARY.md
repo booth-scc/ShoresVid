@@ -14,6 +14,10 @@ _Avoid_: Program, on-air, active
 The source the operator has staged, which the next Cut or Fade puts on Live.
 _Avoid_: Preview source, standby, cue
 
+**Program-direct key**:
+A switcher key that puts its source straight on Live. It changes Live only; Next stays where it was. Not a Cut or Fade.
+_Avoid_: Cut, quick cut, transition
+
 **Cut**:
 An instant change of Live to Next. A Cut **swaps** them: the incoming source is now Live and the outgoing source becomes Next.
 
