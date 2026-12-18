@@ -14,9 +14,12 @@ defaults.
 `prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` and
 `src/ShoresVid.Core/Follow/CalibrationSet.cs` each deserialize this file; the tool/prototype
 duplication is deliberate for throwaway prototypes, and those two must be changed together — a test
-in each direction parses the committed file. The Core loader is the production consumer: it never
-substitutes `referenceDefaults` for Follow, so a `null` stays missing and the Follow drive gate names
-every missing field.
+in each direction parses the committed file. Core's `CalibrationSet` is the production Follow
+reader: it never substitutes `referenceDefaults` for Follow, so a `null` stays missing and the
+Follow drive gate names every missing field. The loader, drive gate and framing controller are
+implemented and tested offline in Core (#30); the camera command service consumes the file for
+guarded travel checks (#31), while the Follow panel/runtime arrive in later tickets
+([operator-screen](../../docs/operator-screen.md)).
 
 ## Units
 
@@ -57,10 +60,11 @@ either a measured `zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a
 declared (`speedEstimate`). `CameraCalibration.CanDrive` and `MissingMeasuredFields` in
 `src/ShoresVid.Core/Follow` are that gate (the prototype mirrors them for layout);
 `UsesEstimatedGeometry` says the drive rested on a declared value rather than a measurement, and
-`EstimatedFields` records each declared field with its source. `MissingMeasuredFields` names whatever
-is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a measured `speed`
-wins over `speedEstimate`; `referenceDefaults` and any placeholder are for layout only. The estimate
-is the **only** allowed substitute, and it is always labelled (ADR 0005).
+`EstimatedFields` records each declared field with its source (a speed field supplied by
+`speedEstimate` is listed as `speedEstimate.<field>`, so a measured field is not marked estimated).
+`MissingMeasuredFields` names whatever is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a measured `speed`
+wins per field over `speedEstimate`; `referenceDefaults` and any placeholder are for layout only.
+The estimate is the **only** allowed substitute, and it is always labelled (ADR 0005).
 
 `zoom.wideEnd` is normally required because research §4.2 leaves the direction of the zoom axis
 OUTSTANDING. An estimate that is anchored at `0x0000` defines its own direction; the consumer may

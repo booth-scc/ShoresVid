@@ -1,12 +1,6 @@
-namespace ShoresVid.Core.Follow;
+using ShoresVid.Core.Configuration;
 
-/// <summary>The three declared Shot sizes and the scale each holds.</summary>
-public enum ShotSize
-{
-    Full,
-    Waist,
-    Close,
-}
+namespace ShoresVid.Core.Follow;
 
 /// <summary>
 /// The numeric definition of a shot — the composition knobs of the Framing rule: eye line, shot

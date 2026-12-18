@@ -1,3 +1,4 @@
+using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Follow;
 
 namespace ShoresVid.Core.Tests.Follow;

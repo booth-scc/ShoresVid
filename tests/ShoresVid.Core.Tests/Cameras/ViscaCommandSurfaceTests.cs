@@ -50,31 +50,25 @@ public class ViscaCommandSurfaceTests
     }
 
     [Fact]
-    public void The_builder_surface_has_not_grown_without_a_documented_shape()
+    public void The_public_surface_is_an_exact_allow_list_with_no_duplicate_overloads()
     {
         var builders = typeof(ViscaCommands)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(method => method.ReturnType == typeof(byte[]))
-            .Where(method =>
-                method.Name.EndsWith("Absolute") ||
-                method.Name.EndsWith("Stop") ||
-                method.Name.EndsWith("Inquiry") ||
-                method.Name.EndsWith("Direct") ||
-                method.Name.EndsWith("Velocity"))
-            .Select(method => method.Name)
-            .Distinct()
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Select(method =>
+                $"{method.Name}({string.Join(", ", method.GetParameters().Select(parameter => parameter.ParameterType.Name))})")
+            .OrderBy(signature => signature, StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(
             [
-                "PanTiltAbsolute",
-                "PanTiltDirect",
-                "PanTiltPositionInquiry",
-                "PanTiltStop",
-                "PanTiltVelocity",
-                "ZoomAbsolute",
-                "ZoomPositionInquiry",
+                "EncodePosition(UInt16)",
+                "PanTiltAbsolute(UInt16, UInt16, Byte, Byte)",
+                "PanTiltDirect(Byte, Byte, Byte, Byte)",
+                "PanTiltPositionInquiry()",
+                "PanTiltStop()",
+                "PanTiltVelocity(Int32, Int32)",
+                "ZoomAbsolute(UInt16)",
+                "ZoomPositionInquiry()",
             ],
             builders);
     }

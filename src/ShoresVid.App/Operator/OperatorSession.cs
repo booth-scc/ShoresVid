@@ -1,5 +1,7 @@
+using System.Text.Json;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
@@ -78,7 +80,24 @@ public sealed class OperatorSession : IAsyncDisposable
         var switcher = new AtemSwitcher(AtemSwitcherOptions.FromConfig(config.Switcher), log);
         switcher.Start();
 
-        var commands = new CameraCommandService(switcher, config, log);
+        CalibrationSet? calibration = null;
+        if (startup.Config.CalibrationPath is { } calibrationPath)
+        {
+            try
+            {
+                calibration = CalibrationSet.Load(calibrationPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                log.Warning(
+                    "calibration.load.failed",
+                    $"The calibration file '{calibrationPath}' could not be loaded for guarded Follow travel checks: " +
+                    exception.Message,
+                    ("path", calibrationPath));
+            }
+        }
+
+        var commands = new CameraCommandService(switcher, config, log, calibration: calibration);
         var safety = new CameraSafetySupervisor(commands, switcher, log, clock);
         var previews = PreviewEngine.Open(config.Cameras, config.Previews, log);
 

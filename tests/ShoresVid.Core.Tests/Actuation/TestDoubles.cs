@@ -1,6 +1,7 @@
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Switcher;
 using ShoresVid.Core.Tests.Cameras;
@@ -197,6 +198,9 @@ internal sealed class FakeCameraTransport : ICameraTransport
     /// <summary>When set, a stop waits on this task and ignores the token, like a wedged transport.</summary>
     public Task<CameraMoveResult>? StopWaitsFor { get; set; }
 
+    /// <summary>When set, StopAsync faults with this exception.</summary>
+    public Exception? StopThrows { get; set; }
+
     public List<PanTiltCall> Moves { get; } = [];
 
     public List<ushort> Zooms { get; } = [];
@@ -248,19 +252,17 @@ internal sealed class FakeCameraTransport : ICameraTransport
         return Task.FromResult(MoveResult);
     }
 
-    public Task<CameraMoveResult> SteerFollowAsync(
-        int panVelocity,
-        int tiltVelocity,
-        int zoomCounts,
-        CancellationToken cancellationToken = default) =>
-        FollowSteerAsync(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
-
     public Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
     {
         StopCalls++;
         Operations.Add("stop");
         DroppedMoves += QueuedMoves;
         QueuedMoves = 0;
+        if (StopThrows is { } exception)
+        {
+            return Task.FromException<CameraMoveResult>(exception);
+        }
+
         return StopWaitsFor ?? Task.FromResult(StopResult);
     }
 
@@ -280,7 +282,8 @@ internal sealed class GuardFixture
         int live = 1,
         int next = 3,
         CameraConnectionState state = CameraConnectionState.Online,
-        IReadOnlyList<ShotConfig>? shots = null)
+        IReadOnlyList<ShotConfig>? shots = null,
+        CalibrationSet? calibration = null)
     {
         Switcher = new MutableSwitcher();
         Switcher.Stable(live, next);
@@ -327,8 +330,36 @@ internal sealed class GuardFixture
             Shots,
             Transports,
             Log,
-            Clock);
+            Clock,
+            calibration: calibration ?? DefaultCalibration());
     }
+
+    /// <summary>A complete signed calibration whose pan/tilt travel contains the fixture positions.</summary>
+    public static CameraCalibration CalibrationFor(string cameraId, bool inverted = false, double zoomMax = 16384) =>
+        new(
+            Id: cameraId,
+            Model: "BirdDog X4 Ultra",
+            Ip: "192.168.10.183",
+            Mount: new CameraMount("test mount", inverted, HomePanCounts: 0, HomeTiltCounts: 0)
+            {
+                PositionSpace = "signed",
+            },
+            Pan: new AxisCalibration(14.4, MinCounts: -2000, MaxCounts: 2000),
+            Tilt: new AxisCalibration(14.4, MinCounts: -1000, MaxCounts: 3000),
+            Zoom: new ZoomCalibration(
+                zoomMax,
+                [new HfovSample(0, 60), new HfovSample(zoomMax, 3.5)])
+            {
+                WideEnd = "low",
+            },
+            Speed: new SpeedCalibration(15, 15, 15, 15),
+            Latency: new LatencyCalibration(null, 0));
+
+    public static CalibrationSet DefaultCalibration() =>
+        new(
+            [CalibrationFor(Cam1), CalibrationFor(Cam3)],
+            CalibrationSource.File,
+            "test-calibration.json");
 
     public MutableSwitcher Switcher { get; }
 

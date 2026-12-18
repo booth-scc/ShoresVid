@@ -163,44 +163,34 @@ public sealed record CalibrationSet(
             }
         }
 
-        SpeedCalibration speed;
+        // Measured speed wins per field over the declared estimate: a measured pan-wide
+        // value does not force the other three fields off their declared caps, and each
+        // field that does use speedEstimate is recorded individually with its source.
         var measuredSpeed = dto.Speed;
         var estimateSpeed = dto.SpeedEstimate;
-        if (HasAllSpeeds(
-                measuredSpeed?.PanDegPerSecondWide,
-                measuredSpeed?.PanDegPerSecondTele,
-                measuredSpeed?.TiltDegPerSecondWide,
-                measuredSpeed?.TiltDegPerSecondTele))
+
+        double? MergeSpeed(double? measured, double? estimate, string field)
         {
-            speed = new SpeedCalibration(
-                measuredSpeed!.PanDegPerSecondWide,
-                measuredSpeed.PanDegPerSecondTele,
-                measuredSpeed.TiltDegPerSecondWide,
-                measuredSpeed.TiltDegPerSecondTele);
+            if (measured is > 0)
+            {
+                return measured;
+            }
+
+            if (estimate is > 0)
+            {
+                var key = $"speedEstimate.{field}";
+                estimatedFields.Add(new EstimatedGeometryField(key, EstimateSource(estimateSpeed?.Source, key)));
+                return estimate;
+            }
+
+            return measured;
         }
-        else if (HasAllSpeeds(
-                     estimateSpeed?.PanDegPerSecondWide,
-                     estimateSpeed?.PanDegPerSecondTele,
-                     estimateSpeed?.TiltDegPerSecondWide,
-                     estimateSpeed?.TiltDegPerSecondTele))
-        {
-            speed = new SpeedCalibration(
-                estimateSpeed!.PanDegPerSecondWide,
-                estimateSpeed.PanDegPerSecondTele,
-                estimateSpeed.TiltDegPerSecondWide,
-                estimateSpeed.TiltDegPerSecondTele);
-            estimatedFields.Add(new EstimatedGeometryField(
-                "speedEstimate",
-                EstimateSource(estimateSpeed.Source, "speedEstimate")));
-        }
-        else
-        {
-            speed = new SpeedCalibration(
-                measuredSpeed?.PanDegPerSecondWide,
-                measuredSpeed?.PanDegPerSecondTele,
-                measuredSpeed?.TiltDegPerSecondWide,
-                measuredSpeed?.TiltDegPerSecondTele);
-        }
+
+        var speed = new SpeedCalibration(
+            MergeSpeed(measuredSpeed?.PanDegPerSecondWide, estimateSpeed?.PanDegPerSecondWide, "panDegPerSecondWide"),
+            MergeSpeed(measuredSpeed?.PanDegPerSecondTele, estimateSpeed?.PanDegPerSecondTele, "panDegPerSecondTele"),
+            MergeSpeed(measuredSpeed?.TiltDegPerSecondWide, estimateSpeed?.TiltDegPerSecondWide, "tiltDegPerSecondWide"),
+            MergeSpeed(measuredSpeed?.TiltDegPerSecondTele, estimateSpeed?.TiltDegPerSecondTele, "tiltDegPerSecondTele"));
 
         var latency = new LatencyCalibration(
             dto.LatencyMs?.CommandToMotion is { } commandToMotion
@@ -248,13 +238,6 @@ public sealed record CalibrationSet(
             .Select(sample => new HfovSample(sample!.Position!.Value, sample.Hfov!.Value))
             .OrderBy(sample => sample.Position)
             .ToArray();
-
-    private static bool HasAllSpeeds(
-        double? panWide,
-        double? panTele,
-        double? tiltWide,
-        double? tiltTele) =>
-        panWide is > 0 && panTele is > 0 && tiltWide is > 0 && tiltTele is > 0;
 
     private sealed class CalibrationFileDto
     {

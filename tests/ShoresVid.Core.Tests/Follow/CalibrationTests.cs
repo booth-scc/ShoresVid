@@ -172,7 +172,8 @@ public class CalibrationTests : IDisposable
             Assert.True(x4.CanDrive, $"{x4.Id} should drive: " + string.Join(", ", x4.MissingMeasuredFields));
             Assert.Empty(x4.MissingMeasuredFields);
             Assert.True(x4.UsesEstimatedGeometry);
-            Assert.DoesNotContain(x4.EstimatedFields, field => field.Field == "speedEstimate");
+            Assert.DoesNotContain(x4.EstimatedFields, field =>
+                field.Field.StartsWith("speedEstimate", StringComparison.Ordinal));
 
             var lens = Assert.Single(x4.EstimatedFields, field => field.Field == "zoom.hfovEstimateDegrees");
             Assert.Contains("vendor-derived", lens.Source);
@@ -321,8 +322,18 @@ public class CalibrationTests : IDisposable
         Assert.Equal(15, estimated.Speed.PanDegPerSecondWide);
         Assert.Equal(15, estimated.Speed.TiltDegPerSecondTele);
         Assert.True(estimated.UsesEstimatedGeometry);
-        var field = Assert.Single(estimated.EstimatedFields, item => item.Field == "speedEstimate");
-        Assert.Equal(speedSource, field.Source);
+        var speedFields = estimated.EstimatedFields
+            .Where(item => item.Field.StartsWith("speedEstimate.", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(
+            [
+                "speedEstimate.panDegPerSecondTele",
+                "speedEstimate.panDegPerSecondWide",
+                "speedEstimate.tiltDegPerSecondTele",
+                "speedEstimate.tiltDegPerSecondWide",
+            ],
+            speedFields.Select(item => item.Field).OrderBy(field => field, StringComparer.Ordinal).ToArray());
+        Assert.All(speedFields, field => Assert.Equal(speedSource, field.Source));
 
         var measuredPath = WriteCameras("""
             {
@@ -354,7 +365,107 @@ public class CalibrationTests : IDisposable
         Assert.Equal(14.2, measured.Speed.PanDegPerSecondWide);
         Assert.Equal(12.0, measured.Speed.TiltDegPerSecondTele);
         Assert.False(measured.UsesEstimatedGeometry);
-        Assert.DoesNotContain(measured.EstimatedFields, item => item.Field == "speedEstimate");
+        Assert.DoesNotContain(measured.EstimatedFields, item =>
+            item.Field.StartsWith("speedEstimate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Partial_measured_speed_wins_per_field_and_only_missing_fields_use_the_declared_estimate()
+    {
+        const string speedSource = "assumed conservative cap fixture; not measured (ADR 0005)";
+        var path = WriteCameras($$"""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14.2, "panDegPerSecondTele": null,
+                "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": null
+              },
+              "speedEstimate": {
+                "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
+                "tiltDegPerSecondWide": 15, "tiltDegPerSecondTele": 15,
+                "source": "{{speedSource}}"
+              }
+            }
+            """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.True(camera.CanDrive);
+        Assert.Equal(14.2, camera.Speed.PanDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.PanDegPerSecondTele);
+        Assert.Equal(12.2, camera.Speed.TiltDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.TiltDegPerSecondTele);
+        Assert.True(camera.UsesEstimatedGeometry);
+
+        var estimated = camera.EstimatedFields
+            .Where(field => field.Field.StartsWith("speedEstimate.", StringComparison.Ordinal))
+            .Select(field => field.Field)
+            .OrderBy(field => field, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            ["speedEstimate.panDegPerSecondTele", "speedEstimate.tiltDegPerSecondTele"],
+            estimated);
+        Assert.DoesNotContain(camera.EstimatedFields, field => field.Field.EndsWith(".panDegPerSecondWide", StringComparison.Ordinal));
+        Assert.DoesNotContain(camera.EstimatedFields, field => field.Field.EndsWith(".tiltDegPerSecondWide", StringComparison.Ordinal));
+        Assert.All(
+            camera.EstimatedFields.Where(field => field.Field.StartsWith("speedEstimate.", StringComparison.Ordinal)),
+            field => Assert.Equal(speedSource, field.Source));
+    }
+
+    [Fact]
+    public void Partial_measured_speed_without_an_estimate_refuses_and_names_the_missing_measured_field()
+    {
+        var path = WriteCameras("""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14.2, "panDegPerSecondTele": null,
+                "tiltDegPerSecondWide": null, "tiltDegPerSecondTele": 11
+              },
+              "speedEstimate": {
+                "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
+                "tiltDegPerSecondWide": null, "tiltDegPerSecondTele": 15,
+                "source": "assumed conservative cap fixture"
+              }
+            }
+            """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.False(camera.CanDrive);
+        Assert.Equal(14.2, camera.Speed.PanDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.PanDegPerSecondTele);
+        Assert.Null(camera.Speed.TiltDegPerSecondWide);
+        Assert.Equal(11, camera.Speed.TiltDegPerSecondTele);
+        Assert.Equal(["speed.tiltDegPerSecondWide"], camera.MissingMeasuredFields);
+        Assert.True(camera.UsesEstimatedGeometry);
+        var field = Assert.Single(
+            camera.EstimatedFields,
+            item => item.Field.StartsWith("speedEstimate.", StringComparison.Ordinal));
+        Assert.Equal("speedEstimate.panDegPerSecondTele", field.Field);
+        Assert.Contains("speed.tiltDegPerSecondWide", camera.DescribeReadiness());
     }
 
     [Fact]
@@ -506,7 +617,8 @@ public class CalibrationTests : IDisposable
         Assert.False(lensIsMeasured.Zoom.HfovIsEstimated);
         Assert.True(lensIsMeasured.UsesEstimatedGeometry);
         Assert.DoesNotContain(lensIsMeasured.EstimatedFields, field => field.Field == "zoom.hfovEstimateDegrees");
-        Assert.Contains(lensIsMeasured.EstimatedFields, field => field.Field == "speedEstimate");
+        Assert.Contains(lensIsMeasured.EstimatedFields, field =>
+            field.Field.StartsWith("speedEstimate.", StringComparison.Ordinal));
 
         var measuredSpeed = WriteCameras("""
             {
@@ -540,7 +652,8 @@ public class CalibrationTests : IDisposable
         Assert.True(speedIsMeasured.UsesEstimatedGeometry);
         Assert.True(speedIsMeasured.Zoom.HfovIsEstimated);
         Assert.Contains(speedIsMeasured.EstimatedFields, field => field.Field == "zoom.hfovEstimateDegrees");
-        Assert.DoesNotContain(speedIsMeasured.EstimatedFields, field => field.Field == "speedEstimate");
+        Assert.DoesNotContain(speedIsMeasured.EstimatedFields, field =>
+            field.Field.StartsWith("speedEstimate", StringComparison.Ordinal));
     }
 
     [Fact]

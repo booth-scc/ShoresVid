@@ -120,13 +120,6 @@ internal sealed class ViscaCameraTransport : ICameraTransport
         CancellationToken cancellationToken = default) =>
         OfferFollowSteer(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
 
-    public Task<CameraMoveResult> SteerFollowAsync(
-        int panVelocity,
-        int tiltVelocity,
-        int zoomCounts,
-        CancellationToken cancellationToken = default) =>
-        OfferFollowSteer(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
-
     public async Task<CameraPosition?> PollPositionAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _disposed) != 0)

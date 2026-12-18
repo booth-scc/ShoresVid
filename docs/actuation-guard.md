@@ -56,10 +56,17 @@ need to construct one.
   `SwitcherUnknown`. A command prune fallback also logs the same `actuation.follow.stopped` event.
 - **Follow steering** has its own entry point: exempt from the confirmation, but refused unless the
   Camera is following, is Next or Live, the switcher is usable, the Camera is online and the target
-  is inside travel. A tick carries signed pan/tilt velocity codes and an absolute zoom position. A
-  refused tick moves nothing and is logged as `actuation.refused`; only a policy refusal (setting,
-  switcher or offline) ends Follow, while a travel refusal leaves it running. Steering never ends a
-  permitted Follow.
+  is inside the calibrated travel. Travel comes from the Camera's calibration, not raw wire limits:
+  the reported pan/tilt counts are converted through the declared position space, home, counts per
+  degree and mount inversion, and a velocity direction that pushes at or past a calibrated end stop
+  is refused with no movement; the absolute zoom target must lie within `0..zoom.maxPosition`. A
+  zero pan/tilt velocity stop tick is not blocked at an end stop. A tick carries signed pan/tilt
+  velocity codes and an absolute zoom position. A refused tick moves nothing and is logged as
+  `actuation.refused`; only a policy refusal (setting, switcher or offline) ends Follow, while a
+  travel or calibration refusal leaves it running. Steering never ends a permitted Follow. A
+  cause-initiated stop (a Cut or staging change, unknown switcher, offline Camera) is dispatched
+  without blocking the event handler, and the task is observed so its delivery or a fault is
+  reported as `safety.stop` with the cause and outcome rather than discarded.
 - **Stop Follow** always passes without a confirmation, including a following Camera on Live that is
   not on Next. It ends the binding and sends the explicit stop with cause `VolunteerStop`, reporting
   the delivery outcome rather than assuming it. Every Follow ending writes one structured
