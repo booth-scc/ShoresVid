@@ -186,6 +186,95 @@ public class CalibrationTests : IDisposable
     }
 
     [Fact]
+    public void Partial_measured_speed_wins_per_field_and_estimated_fields_carry_their_source()
+    {
+        const string speedSource = "assumed conservative cap fixture; not measured";
+        var path = WriteFile($$"""
+        {
+          "cameras": [
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "position": "back left", "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14.2, "panDegPerSecondTele": null,
+                "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": null
+              },
+              "speedEstimate": {
+                "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
+                "tiltDegPerSecondWide": 15, "tiltDegPerSecondTele": 15,
+                "source": "{{speedSource}}"
+              }
+            }
+          ]
+        }
+        """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.True(camera.CanDrive);
+        Assert.Empty(camera.FallbackFields);
+        Assert.True(camera.UsesEstimatedGeometry);
+        Assert.Equal(14.2, camera.Speed.PanDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.PanDegPerSecondTele);
+        Assert.Equal(12.2, camera.Speed.TiltDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.TiltDegPerSecondTele);
+        Assert.Equal(
+            ["speedEstimate.panDegPerSecondTele", "speedEstimate.tiltDegPerSecondTele"],
+            camera.EstimatedFields.Select(field => field.Field).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+        Assert.All(camera.EstimatedFields, field => Assert.Equal(speedSource, field.Source));
+    }
+
+    [Fact]
+    public void A_single_measured_HFOV_point_wins_over_the_estimate_and_refuses_as_incomplete()
+    {
+        var path = WriteFile("""
+        {
+          "cameras": [
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "position": "back left", "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 58 } ],
+                "hfovEstimateDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14.2, "panDegPerSecondTele": 14.0,
+                "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": 12.0
+              }
+            }
+          ]
+        }
+        """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.Single(camera.Zoom.HfovDegrees);
+        Assert.Equal(58, camera.Zoom.HfovDegrees[0].Hfov);
+        Assert.False(camera.UsesEstimatedGeometry);
+        Assert.Empty(camera.EstimatedFields);
+        Assert.Empty(camera.FallbackFields);
+        Assert.False(camera.CanDrive);
+        Assert.Contains("zoom.hfovDegrees", camera.MissingMeasuredFields);
+    }
+
+    [Fact]
     public void Zoom_angles_interpolate_between_table_samples_when_0_is_wide()
     {
         var zoom = new ZoomCalibration(16384,

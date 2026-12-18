@@ -31,7 +31,7 @@ internal interface ICameraTransport : IAsyncDisposable
 `FollowSteerAsync` is the internal Follow-steering operation: it sends the documented PTZ Direct
 pan/tilt velocity command (`81 01 06 01 vv ww 0p 0q FF`, with the explicit `81 01 06 01 03 03 03 03 FF`
 stop form when both axes are zero) followed by the absolute zoom command (`81 01 04 47 0p0q0r0s FF`).
-Direct speed codes are 0–24 pan and 0–20 tilt (research §3, §9.2); signed velocities are clamped to
+Direct speed codes are 0–24 pan and 0–20 tilt (research §3, §9 item 2); signed velocities are clamped to
 those maxima. It is the only steering operation on the transport. A newer steering tick supersedes
 the older pending tick instead of queueing, an explicit stop drops pending steering, and the
 operation is reachable only through `CameraCommandService.SteerFollowAsync`.

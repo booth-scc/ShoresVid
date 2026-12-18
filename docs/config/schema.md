@@ -53,9 +53,12 @@ input mapping is **expected, not confirmed** — confirm it at the switcher befo
 
 A path to `calibration/cameras.json` in the shared shape documented in
 [`calibration/schema.md`](../../calibration/schema.md). The app validates that the file
-exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. Core's Follow geometry module
-loads the measurements through `CalibrationSet` and never substitutes reference defaults for a
-missing field; the operator screen wiring arrives with the Follow panel.
+exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. At session start,
+`OperatorSession` loads the measurements through Core's `CalibrationSet` and injects that set into
+`CameraCommandService` for guarded Follow travel checks; a load failure logs
+`calibration.load.failed` and leaves guarded steering refusing for want of calibration. The loader
+never substitutes reference defaults for a missing field; the Follow panel wiring arrives in a later
+ticket.
 
 **Path resolution.** An absolute path is used as written. A relative path is resolved against the
 directory containing the config file, so `"calibration/cameras.json"` next to

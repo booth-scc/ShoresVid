@@ -66,7 +66,7 @@ internal static class ViscaCommands
     /// <summary>
     /// <c>81 01 06 01 vv ww 0p 0q FF</c> — the documented PTZ Direct pan/tilt velocity command.
     /// Direction bytes are 01/02 for the two directions and 03 for stop; the explicit stop form is
-    /// <see cref="PanTiltStop"/>. Direct speed codes are 0–24 pan and 0–20 tilt (research §3, §9.2);
+    /// <see cref="PanTiltStop"/>. Direct speed codes are 0–24 pan and 0–20 tilt (research §3, §9 item 2);
     /// the absolute command's 01–21 tilt range is separate.
     /// </summary>
     public static byte[] PanTiltDirect(byte panSpeed, byte tiltSpeed, byte panDirection, byte tiltDirection)
