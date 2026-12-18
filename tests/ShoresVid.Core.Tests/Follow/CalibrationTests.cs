@@ -469,6 +469,95 @@ public class CalibrationTests : IDisposable
     }
 
     [Fact]
+    public void Non_positive_measured_speed_uses_a_positive_declared_estimate()
+    {
+        const string speedSource = "assumed conservative cap fixture; not measured";
+        var path = WriteCameras($$"""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 0, "panDegPerSecondTele": -1,
+                "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": 11
+              },
+              "speedEstimate": {
+                "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
+                "tiltDegPerSecondWide": 15, "tiltDegPerSecondTele": 15,
+                "source": "{{speedSource}}"
+              }
+            }
+            """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.True(camera.CanDrive);
+        Assert.Equal(15, camera.Speed.PanDegPerSecondWide);
+        Assert.Equal(15, camera.Speed.PanDegPerSecondTele);
+        Assert.Equal(12.2, camera.Speed.TiltDegPerSecondWide);
+        Assert.Equal(11, camera.Speed.TiltDegPerSecondTele);
+        Assert.True(camera.UsesEstimatedGeometry);
+        Assert.Equal(
+            ["speedEstimate.panDegPerSecondTele", "speedEstimate.panDegPerSecondWide"],
+            camera.EstimatedFields
+                .Where(field => field.Field.StartsWith("speedEstimate.", StringComparison.Ordinal))
+                .Select(field => field.Field)
+                .OrderBy(field => field, StringComparer.Ordinal)
+                .ToArray());
+        Assert.All(
+            camera.EstimatedFields.Where(field => field.Field.StartsWith("speedEstimate.", StringComparison.Ordinal)),
+            field => Assert.Equal(speedSource, field.Source));
+    }
+
+    [Fact]
+    public void Zero_or_negative_measured_speed_with_no_estimate_is_kept_and_refused_by_the_drive_gate()
+    {
+        var path = WriteCameras("""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 60 }, { "position": 16384, "hfov": 3.5 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 0, "panDegPerSecondTele": -2,
+                "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": 11
+              },
+              "speedEstimate": null
+            }
+            """);
+
+        var camera = Assert.Single(CalibrationSet.Load(path).Cameras);
+
+        Assert.Equal(0, camera.Speed.PanDegPerSecondWide);
+        Assert.Equal(-2, camera.Speed.PanDegPerSecondTele);
+        Assert.Equal(12.2, camera.Speed.TiltDegPerSecondWide);
+        Assert.Equal(11, camera.Speed.TiltDegPerSecondTele);
+        Assert.False(camera.CanDrive);
+        Assert.Equal(
+            ["speed.panDegPerSecondWide", "speed.panDegPerSecondTele"],
+            camera.MissingMeasuredFields);
+        Assert.False(camera.UsesEstimatedGeometry);
+        Assert.Empty(camera.EstimatedFields);
+    }
+
+    [Fact]
     public void An_incomplete_measured_HFOV_table_still_wins_over_the_estimate_and_is_refused()
     {
         var path = WriteCameras("""

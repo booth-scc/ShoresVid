@@ -163,9 +163,11 @@ public sealed record CalibrationSet(
             }
         }
 
-        // Measured speed wins per field over the declared estimate: a measured pan-wide
-        // value does not force the other three fields off their declared caps, and each
-        // field that does use speedEstimate is recorded individually with its source.
+        // Measured speed wins per field over the declared estimate: a positive measured pan-wide
+        // value does not force the other three fields off their declared caps. A measured value
+        // that is null or non-positive is treated as absent and uses a positive estimate; with no
+        // positive estimate it is kept as-is and the drive gate refuses it. Each field that does
+        // use speedEstimate is recorded individually with its source.
         var measuredSpeed = dto.Speed;
         var estimateSpeed = dto.SpeedEstimate;
 

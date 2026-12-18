@@ -208,9 +208,27 @@ internal sealed class FakePreviewSource : IPreviewSource
     }
 }
 
+internal sealed record LogEntry(
+    ShoresVid.Core.Logging.LogLevel Level,
+    string EventName,
+    string Message,
+    IReadOnlyDictionary<string, object?>? Fields);
+
 internal sealed class RecordingLog : ShoresVid.Core.Logging.IAppLog
 {
-    public List<(ShoresVid.Core.Logging.LogLevel Level, string EventName, string Message)> Events { get; } = [];
+    private readonly object _gate = new();
+    private readonly List<LogEntry> _events = [];
+
+    public IReadOnlyList<LogEntry> Events
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _events.ToArray();
+            }
+        }
+    }
 
     public bool IsEnabled(ShoresVid.Core.Logging.LogLevel level) => true;
 
@@ -218,8 +236,13 @@ internal sealed class RecordingLog : ShoresVid.Core.Logging.IAppLog
         ShoresVid.Core.Logging.LogLevel level,
         string eventName,
         string message,
-        IReadOnlyDictionary<string, object?>? fields = null) =>
-        Events.Add((level, eventName, message));
+        IReadOnlyDictionary<string, object?>? fields = null)
+    {
+        lock (_gate)
+        {
+            _events.Add(new LogEntry(level, eventName, message, fields));
+        }
+    }
 }
 
 internal sealed class FakeClock : TimeProvider

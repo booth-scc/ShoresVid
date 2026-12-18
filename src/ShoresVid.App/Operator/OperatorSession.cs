@@ -110,18 +110,7 @@ public sealed class OperatorSession : IAsyncDisposable
         CalibrationSet? calibration = null;
         if (startup.Config.CalibrationPath is { } calibrationPath)
         {
-            try
-            {
-                calibration = CalibrationSet.Load(calibrationPath);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
-            {
-                log.Warning(
-                    "calibration.load.failed",
-                    $"The calibration file '{calibrationPath}' could not be loaded for guarded Follow travel checks: " +
-                    exception.Message,
-                    ("path", calibrationPath));
-            }
+            calibration = LoadCalibration(calibrationPath, log);
         }
 
         var commands = new CameraCommandService(switcher, config, log, calibration: calibration);
@@ -216,6 +205,36 @@ public sealed class OperatorSession : IAsyncDisposable
         }
 
         _previewLoopStop.Dispose();
+    }
+
+    private static CalibrationSet? LoadCalibration(string path, IAppLog log)
+    {
+        string reason;
+        try
+        {
+            var loaded = CalibrationSet.Load(path);
+            if (loaded.Source != CalibrationSource.MissingFile)
+            {
+                return loaded;
+            }
+
+            reason = "calibration file does not exist";
+        }
+        catch (JsonException exception)
+        {
+            reason = $"not valid JSON: {exception.Message}";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            reason = $"could not be read: {exception.Message}";
+        }
+
+        log.Warning(
+            "calibration.load.failed",
+            $"The calibration file '{path}' could not be loaded for guarded Follow travel checks: {reason}",
+            ("path", path),
+            ("reason", reason));
+        return null;
     }
 
     private void StartPreviewLoop(IAppLog log)

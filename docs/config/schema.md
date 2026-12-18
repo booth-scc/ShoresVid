@@ -55,8 +55,9 @@ A path to `calibration/cameras.json` in the shared shape documented in
 [`calibration/schema.md`](../../calibration/schema.md). The app validates that the file
 exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. At session start,
 `OperatorSession` loads the measurements through Core's `CalibrationSet` and injects that set into
-`CameraCommandService` for guarded Follow travel checks; a load failure logs
-`calibration.load.failed` and leaves guarded steering refusing for want of calibration. The loader
+`CameraCommandService` for guarded Follow travel checks; a load failure (missing after validation,
+unreadable or malformed) logs `calibration.load.failed` with structured `path` and `reason` fields
+and leaves guarded steering refusing for want of calibration. The loader
 never substitutes reference defaults for a missing field; the Follow panel wiring arrives in a later
 ticket.
 
