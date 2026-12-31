@@ -270,6 +270,21 @@ public class CalibrationTests : IDisposable
         Assert.True(CameraSetup.TryFromCalibration(measured, out var measuredSetup, out var measuredRefusal), measuredRefusal);
         Assert.False(measuredSetup!.IsEstimated);
         Assert.Empty(measuredSetup.EstimatedFields);
+
+        var staleEstimate = measured with
+        {
+            EstimatedFields =
+            [
+                new EstimatedGeometryField(
+                    "latencyMs.commandToMotion",
+                    "stale declared estimate"),
+            ],
+        };
+        Assert.True(
+            CameraSetup.TryFromCalibration(staleEstimate, out var clearedSetup, out var clearedRefusal),
+            clearedRefusal);
+        Assert.False(clearedSetup!.IsEstimated);
+        Assert.Empty(clearedSetup.EstimatedFields);
     }
 
     [Fact]

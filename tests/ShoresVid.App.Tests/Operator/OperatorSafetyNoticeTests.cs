@@ -119,6 +119,51 @@ public class OperatorSafetyNoticeTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData((SafetyStopCause)999)]
+    public void A_missing_or_unknown_cause_uses_the_fallback_wording_on_the_panel_and_tile(SafetyStopCause? cause)
+    {
+        const string fallback = "the camera was stopped";
+        Assert.Equal(fallback, SafetyStopText.Cause(cause));
+        Assert.Equal(fallback, FollowDisplay.DescribeStop(cause, null));
+
+        var follow = new FakeFollowRuntime();
+        follow.SetState(
+            TestConfig.Cam3,
+            FollowState.Stopped,
+            ShotSize.Waist,
+            reason: null,
+            cause: cause);
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            follow: follow);
+
+        var row = screen.Follow.Rows.Single(item => item.CameraId == TestConfig.Cam3);
+        var tile = screen.Sources.Single(source => source.Id == TestConfig.Cam3);
+        Assert.Contains($"Follow stopped: {fallback}", row.StatusText, StringComparison.Ordinal);
+        Assert.Contains($"Follow stopped: {fallback}", tile.FollowText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unknown_cause_is_reported_in_the_notice_with_the_same_fallback_wording()
+    {
+        var safety = new FakeSafetyStops();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            safetyStops: safety);
+
+        safety.Raise((SafetyStopCause)999, SafetyStopDelivery.Delivered);
+        screen.Refresh();
+
+        Assert.Contains("Cam-3 stopped: the camera was stopped.", screen.NoticeText, StringComparison.Ordinal);
+        Assert.Contains("acknowledged the stop", screen.NoticeText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_skipped_stop_changes_nothing_on_screen()
     {

@@ -207,12 +207,8 @@ public sealed record CalibrationSet(
         // With no measured command-to-motion, Follow predicts on ADR 0005's conservative 250 ms
         // estimate. That is a declared estimate too, so it is recorded and labelled **estimated**;
         // a measured commandToMotion clears it.
-        if (commandToMotion is null)
-        {
-            estimatedFields.Add(new EstimatedGeometryField(
-                EstimatedFieldNames.CommandToMotion,
-                ControllerOptions.ConservativeFallbackSource));
-        }
+        var effectiveEstimatedFields =
+            EstimatedGeometryFields.WithCommandToMotionEstimate(estimatedFields, commandToMotion);
 
         var zoom = new ZoomCalibration(dto.Zoom?.MaxPosition, samples)
         {
@@ -235,8 +231,8 @@ public sealed record CalibrationSet(
         {
             Fixed = dto.Fixed ?? false,
             Status = dto.Status,
-            UsesEstimatedGeometry = estimatedFields.Count > 0,
-            EstimatedFields = estimatedFields,
+            UsesEstimatedGeometry = effectiveEstimatedFields.Count > 0,
+            EstimatedFields = effectiveEstimatedFields,
         };
     }
 

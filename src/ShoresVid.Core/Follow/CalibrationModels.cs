@@ -14,6 +14,47 @@ internal static class EstimatedFieldNames
 }
 
 /// <summary>
+/// One source for the declared-estimate list so the calibration loader and a hand-built
+/// <see cref="CameraCalibration"/> agree. With no measured command-to-motion, Follow uses and
+/// records ADR 0005's conservative 250 ms estimate; a measured delay clears that estimate.
+/// </summary>
+internal static class EstimatedGeometryFields
+{
+    public static IReadOnlyList<EstimatedGeometryField> WithCommandToMotionEstimate(
+        IReadOnlyList<EstimatedGeometryField> fields,
+        TimeSpan? commandToMotion)
+    {
+        var hasDelayEstimate = fields.Any(field =>
+            string.Equals(field.Field, EstimatedFieldNames.CommandToMotion, StringComparison.Ordinal));
+
+        if (commandToMotion is not null)
+        {
+            return hasDelayEstimate
+                ? fields
+                    .Where(field => !string.Equals(
+                        field.Field,
+                        EstimatedFieldNames.CommandToMotion,
+                        StringComparison.Ordinal))
+                    .ToArray()
+                : fields;
+        }
+
+        if (hasDelayEstimate)
+        {
+            return fields;
+        }
+
+        return
+        [
+            .. fields,
+            new EstimatedGeometryField(
+                EstimatedFieldNames.CommandToMotion,
+                ControllerOptions.ConservativeFallbackSource),
+        ];
+    }
+}
+
+/// <summary>
 /// Where the camera hangs and how it was homed; recorded by the calibration run. Every field is
 /// nullable because a null in the calibration file means "not measured" and is never replaced with a
 /// reference placeholder.
