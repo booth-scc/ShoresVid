@@ -494,9 +494,13 @@ public class OperatorFollowPanelTests
                            type.Namespace.StartsWith("ShoresVid.App.Operator", StringComparison.Ordinal))
             .ToArray();
 
+        var appDirectory = TestRepository.PathTo("src", "ShoresVid.App");
+        var xamlFiles = EnumerateXamlFiles(appDirectory);
+        Assert.Contains(xamlFiles, file => Path.GetFileName(file) == "App.axaml");
+        Assert.Contains(xamlFiles, file => Path.GetFileName(file) == "MainWindow.axaml");
+
         var violations = FindViewModelTuningMembers(screenTypes)
-            .Concat(FindXamlTuningViolations(
-                File.ReadAllText(TestRepository.PathTo("src", "ShoresVid.App", "MainWindow.axaml"))))
+            .Concat(FindXamlTuningViolationsInDirectory(appDirectory))
             .ToArray();
 
         Assert.True(
@@ -508,23 +512,62 @@ public class OperatorFollowPanelTests
     [Fact]
     public void The_no_tuning_guard_catches_a_mutated_slider_and_rule_property()
     {
-        var xaml = """
-            <Window xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-              <StackPanel>
-                <Slider Value="{Binding Follow.Rule}" />
-                <ComboBox ItemsSource="{Binding Follow.SpeedChoices}" />
-              </StackPanel>
-            </Window>
-            """;
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "ShoresVid.App.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(directory, "Views"));
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory, "MainWindow.axaml"),
+                """
+                <Window xmlns="https://github.com/avaloniaui"
+                        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                  <StackPanel />
+                </Window>
+                """);
+            File.WriteAllText(
+                Path.Combine(directory, "App.axaml"),
+                """
+                <Application xmlns="https://github.com/avaloniaui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                  <StackPanel>
+                    <Slider Value="{Binding Follow.Rule}" />
+                    <ComboBox ItemsSource="{Binding Follow.SpeedChoices}" />
+                  </StackPanel>
+                </Application>
+                """);
+            File.WriteAllText(
+                Path.Combine(directory, "Views", "Second.axaml"),
+                """
+                <UserControl xmlns="https://github.com/avaloniaui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                  <NumericUpDown Value="{Binding Follow.DeadZone}" />
+                </UserControl>
+                """);
 
-        var xamlViolations = FindXamlTuningViolations(xaml);
-        Assert.Contains(xamlViolations, violation =>
-            violation.Contains("Slider", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(xamlViolations, violation =>
-            violation.Contains("Rule", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(xamlViolations, violation =>
-            violation.Contains("Speed", StringComparison.OrdinalIgnoreCase));
+            var xamlViolations = FindXamlTuningViolationsInDirectory(directory).ToArray();
+
+            Assert.Contains(xamlViolations, violation =>
+                violation.Contains("App.axaml", StringComparison.Ordinal) &&
+                violation.Contains("Slider", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(xamlViolations, violation =>
+                violation.Contains("App.axaml", StringComparison.Ordinal) &&
+                violation.Contains("Rule", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(xamlViolations, violation =>
+                violation.Contains("App.axaml", StringComparison.Ordinal) &&
+                violation.Contains("Speed", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(xamlViolations, violation =>
+                violation.Contains("Views/Second.axaml", StringComparison.Ordinal) &&
+                violation.Contains("DeadZone", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(xamlViolations, violation =>
+                violation.Contains("MainWindow.axaml", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
 
         var memberViolations = FindViewModelTuningMembers([typeof(LeakyTuningViewModel)]);
         Assert.Contains(memberViolations, violation => violation.Contains("Rule", StringComparison.Ordinal));
@@ -592,7 +635,31 @@ public class OperatorFollowPanelTests
         return false;
     }
 
-    private static IEnumerable<string> FindXamlTuningViolations(string xaml)
+    private static string[] EnumerateXamlFiles(string directory) =>
+        Directory.EnumerateFiles(directory, "*.axaml", SearchOption.AllDirectories)
+            .Where(path =>
+            {
+                var relative = Path.GetRelativePath(directory, path);
+                return !relative
+                    .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => segment is "bin" or "obj");
+            })
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+
+    private static IEnumerable<string> FindXamlTuningViolationsInDirectory(string directory)
+    {
+        foreach (var file in EnumerateXamlFiles(directory))
+        {
+            var relativePath = Path.GetRelativePath(directory, file).Replace('\\', '/');
+            foreach (var violation in FindXamlTuningViolations(relativePath, File.ReadAllText(file)))
+            {
+                yield return violation;
+            }
+        }
+    }
+
+    private static IEnumerable<string> FindXamlTuningViolations(string fileName, string xaml)
     {
         var document = XDocument.Parse(xaml);
         var forbiddenControls = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -606,7 +673,7 @@ public class OperatorFollowPanelTests
         {
             if (forbiddenControls.Contains(element.Name.LocalName))
             {
-                yield return $"MainWindow.axaml contains forbidden tuning control <{element.Name.LocalName}>";
+                yield return $"{fileName} contains forbidden tuning control <{element.Name.LocalName}>";
             }
 
             foreach (var attribute in element.Attributes())
@@ -621,7 +688,7 @@ public class OperatorFollowPanelTests
                     if (MatchesTuningToken(attribute.Value, token))
                     {
                         yield return
-                            $"MainWindow.axaml binds {element.Name.LocalName}.{attribute.Name.LocalName} " +
+                            $"{fileName} binds {element.Name.LocalName}.{attribute.Name.LocalName} " +
                             $"to tuning term '{token}' ({attribute.Value})";
                     }
                 }
