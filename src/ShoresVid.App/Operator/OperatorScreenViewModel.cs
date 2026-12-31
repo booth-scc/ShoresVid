@@ -926,20 +926,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             .FirstOrDefault(camera => string.Equals(camera.Id, outcome.CameraId, StringComparison.Ordinal))
             ?.Name ?? outcome.CameraId;
 
-        var cause = outcome.Cause switch
-        {
-            SafetyStopCause.Quit => "ShoresVid is closing",
-            SafetyStopCause.NextChanged => "the switcher moved Next to another camera",
-            SafetyStopCause.WentLive => "the camera went Live",
-            SafetyStopCause.LeaseLost => "the control stopped renewing",
-            SafetyStopCause.Released => "the control was released",
-            SafetyStopCause.Offline => "the camera's control link went offline",
-            SafetyStopCause.VolunteerStop => "the volunteer stopped Follow",
-            SafetyStopCause.LeftNextOrLive => "the camera is no longer on Next or Live",
-            SafetyStopCause.SwitcherUnknown => "the switcher state is unknown",
-            SafetyStopCause.PerceptionFault => "perception faulted while following",
-            _ => "the camera was stopped",
-        };
+        var cause = SafetyStopText.Cause(outcome.Cause);
 
         var delivery = outcome.Delivery switch
         {

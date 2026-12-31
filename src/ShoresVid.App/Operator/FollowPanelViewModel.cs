@@ -315,24 +315,6 @@ internal static class FollowDisplay
 
     public static string DescribeStop(SafetyStopCause? cause, string? reason)
     {
-        if (!string.IsNullOrWhiteSpace(reason))
-        {
-            return reason;
-        }
-
-        return cause switch
-        {
-            SafetyStopCause.Quit => "ShoresVid is closing",
-            SafetyStopCause.NextChanged => "the switcher moved Next to another camera",
-            SafetyStopCause.WentLive => "the camera went Live",
-            SafetyStopCause.LeaseLost => "the control stopped renewing",
-            SafetyStopCause.Released => "the control was released",
-            SafetyStopCause.Offline => "the camera went offline",
-            SafetyStopCause.VolunteerStop => "the volunteer stopped Follow",
-            SafetyStopCause.LeftNextOrLive => "the camera is no longer on Next or Live",
-            SafetyStopCause.SwitcherUnknown => "the switcher state is unknown",
-            SafetyStopCause.PerceptionFault => "perception faulted while following",
-            _ => "Follow ended",
-        };
+        return !string.IsNullOrWhiteSpace(reason) ? reason : SafetyStopText.Cause(cause);
     }
 }

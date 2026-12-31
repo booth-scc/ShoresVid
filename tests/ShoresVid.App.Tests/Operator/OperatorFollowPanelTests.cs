@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Xml.Linq;
 using ShoresVid.App.Operator;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
@@ -487,18 +489,151 @@ public class OperatorFollowPanelTests
     [Fact]
     public void The_screen_has_no_Follow_tuning_controls()
     {
-        var publicMembers = typeof(OperatorScreenViewModel).GetMembers()
-            .Concat(typeof(FollowPanelViewModel).GetMembers())
-            .Concat(typeof(FollowCameraViewModel).GetMembers())
-            .Select(member => member.Name)
+        var screenTypes = typeof(OperatorScreenViewModel).Assembly.GetExportedTypes()
+            .Where(type => type.Namespace is not null &&
+                           type.Namespace.StartsWith("ShoresVid.App.Operator", StringComparison.Ordinal))
             .ToArray();
 
-        Assert.DoesNotContain(publicMembers, name =>
-            name.Contains("Tune", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("Slider", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("DeadZone", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("Easing", StringComparison.OrdinalIgnoreCase) ||
-            name.Contains("LeadRoom", StringComparison.OrdinalIgnoreCase));
+        var violations = FindViewModelTuningMembers(screenTypes)
+            .Concat(FindXamlTuningViolations(
+                File.ReadAllText(TestRepository.PathTo("src", "ShoresVid.App", "MainWindow.axaml"))))
+            .ToArray();
+
+        Assert.True(
+            violations.Length == 0,
+            "Follow tuning surface found on the screen:" + Environment.NewLine +
+            string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void The_no_tuning_guard_catches_a_mutated_slider_and_rule_property()
+    {
+        var xaml = """
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <StackPanel>
+                <Slider Value="{Binding Follow.Rule}" />
+                <ComboBox ItemsSource="{Binding Follow.SpeedChoices}" />
+              </StackPanel>
+            </Window>
+            """;
+
+        var xamlViolations = FindXamlTuningViolations(xaml);
+        Assert.Contains(xamlViolations, violation =>
+            violation.Contains("Slider", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(xamlViolations, violation =>
+            violation.Contains("Rule", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(xamlViolations, violation =>
+            violation.Contains("Speed", StringComparison.OrdinalIgnoreCase));
+
+        var memberViolations = FindViewModelTuningMembers([typeof(LeakyTuningViewModel)]);
+        Assert.Contains(memberViolations, violation => violation.Contains("Rule", StringComparison.Ordinal));
+        Assert.Contains(memberViolations, violation => violation.Contains("Speed", StringComparison.Ordinal));
+    }
+
+    private static readonly string[] TuningTokens =
+    [
+        "Tune",
+        "Tuning",
+        "Slider",
+        "DeadZone",
+        "Easing",
+        "LeadRoom",
+        "FramingRule",
+        "Rule",
+        "Speed",
+        "EyeLine",
+        "ShotScale",
+        "Horizon",
+        "Acceleration",
+    ];
+
+    private static IEnumerable<string> FindViewModelTuningMembers(IEnumerable<Type> types)
+    {
+        const BindingFlags publicMembers =
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+
+        foreach (var type in types)
+        {
+            foreach (var member in type.GetMembers(publicMembers))
+            {
+                foreach (var token in TuningTokens)
+                {
+                    if (MatchesTuningToken(member.Name, token))
+                    {
+                        yield return $"{type.FullName}.{member.Name} matches tuning term '{token}'";
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool MatchesTuningToken(string text, string token)
+    {
+        var start = 0;
+        while ((start = text.IndexOf(token, start, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var end = start + token.Length;
+            var beforeOk = start == 0 ||
+                           !char.IsLetter(text[start - 1]) ||
+                           (char.IsLower(text[start - 1]) && char.IsUpper(text[start]));
+            var afterOk = end == text.Length ||
+                          !char.IsLower(text[end]) ||
+                          (text[end] == 's' &&
+                           (end + 1 == text.Length || !char.IsLower(text[end + 1])));
+            if (beforeOk && afterOk)
+            {
+                return true;
+            }
+
+            start = end;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> FindXamlTuningViolations(string xaml)
+    {
+        var document = XDocument.Parse(xaml);
+        var forbiddenControls = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Slider",
+            "NumericUpDown",
+            "ToggleSwitch",
+        };
+
+        foreach (var element in document.Descendants())
+        {
+            if (forbiddenControls.Contains(element.Name.LocalName))
+            {
+                yield return $"MainWindow.axaml contains forbidden tuning control <{element.Name.LocalName}>";
+            }
+
+            foreach (var attribute in element.Attributes())
+            {
+                if (!attribute.Value.Contains("Binding", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (var token in TuningTokens)
+                {
+                    if (MatchesTuningToken(attribute.Value, token))
+                    {
+                        yield return
+                            $"MainWindow.axaml binds {element.Name.LocalName}.{attribute.Name.LocalName} " +
+                            $"to tuning term '{token}' ({attribute.Value})";
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed class LeakyTuningViewModel
+    {
+        public double Rule { get; set; }
+
+        public double Speed { get; set; }
     }
 
     private static FakeFollowRuntime LiveFollowConfirmation() => new()
