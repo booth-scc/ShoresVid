@@ -33,6 +33,7 @@ public sealed class PreviewEngine : IDisposable
     private readonly IReadOnlyList<CameraConfig> _cameras;
     private readonly List<NdiPreviewSource> _sources = [];
     private readonly Dictionary<string, NdiPreviewSource> _sourceByCamera = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PreviewFrameTap> _tapByCamera = new(StringComparer.Ordinal);
     private readonly IAppLog _log;
 
     private volatile NdiRuntimeInfo _availability;
@@ -189,6 +190,7 @@ public sealed class PreviewEngine : IDisposable
                 return existing;
             }
 
+            var tap = TapForCamera(camera);
             var source = new NdiPreviewSource(
                 camera.Id,
                 camera.Name,
@@ -196,11 +198,42 @@ public sealed class PreviewEngine : IDisposable
                 Bandwidth,
                 _runtime,
                 () => Preflight(camera.Id),
-                _log);
+                _log,
+                tap);
             _sourceByCamera[camera.Id] = source;
             _sources.Add(source);
             return source;
         }
+    }
+
+    /// <summary>
+    /// The bounded latest-frame tap for one Camera. It is fed by that Camera's existing single
+    /// receiver; asking for the tap never creates a receiver, and asking twice returns the same tap.
+    /// </summary>
+    public PreviewFrameTap FrameTap(string cameraId)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var camera = _cameras.FirstOrDefault(
+                candidate => string.Equals(candidate.Id, cameraId, StringComparison.Ordinal))
+                ?? throw new ArgumentException(
+                    $"No Camera with id '{cameraId}' is configured.", nameof(cameraId));
+
+            return TapForCamera(camera);
+        }
+    }
+
+    private PreviewFrameTap TapForCamera(CameraConfig camera)
+    {
+        if (!_tapByCamera.TryGetValue(camera.Id, out var tap))
+        {
+            tap = new PreviewFrameTap(camera.Id);
+            _tapByCamera[camera.Id] = tap;
+        }
+
+        return tap;
     }
 
     /// <summary>
@@ -291,6 +324,13 @@ public sealed class PreviewEngine : IDisposable
             _directory = null;
             _runtime = null;
             _sources.Clear();
+
+            foreach (var tap in _tapByCamera.Values)
+            {
+                tap.Dispose();
+            }
+
+            _tapByCamera.Clear();
 
             var graceful = joined && error is null;
             var timedOut = !joined;

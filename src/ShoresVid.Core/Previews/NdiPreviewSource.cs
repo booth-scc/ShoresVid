@@ -19,6 +19,7 @@ internal sealed class NdiPreviewSource : IPreviewSource
     private readonly Func<string?> _preflight;
     private readonly IAppLog _log;
     private readonly int _bandwidth;
+    private readonly PreviewFrameTap? _tap;
 
     private IntPtr _receiver;
     private bool _disposed;
@@ -34,7 +35,8 @@ internal sealed class NdiPreviewSource : IPreviewSource
         int bandwidth,
         NdiRuntime? runtime,
         Func<string?> preflight,
-        IAppLog log)
+        IAppLog log,
+        PreviewFrameTap? tap = null)
     {
         CameraId = cameraId;
         CameraName = cameraName;
@@ -43,7 +45,10 @@ internal sealed class NdiPreviewSource : IPreviewSource
         _runtime = runtime;
         _preflight = preflight;
         _log = log;
+        _tap = tap;
     }
+
+    internal PreviewFrameTap? Tap => _tap;
 
     public string CameraId { get; }
 
@@ -255,7 +260,7 @@ internal sealed class NdiPreviewSource : IPreviewSource
         }
     }
 
-    private PreviewFrame? Copy(NdiVideoFrame video, long arrivalTicks)
+    internal PreviewFrame? Copy(NdiVideoFrame video, long arrivalTicks)
     {
         var fourCC = (NdiFourCC)video.FourCC;
         if (!PreviewFrameLayout.TryValidate(video.Xres, video.Yres, video.LineStride, fourCC, out var error))
@@ -270,6 +275,18 @@ internal sealed class NdiPreviewSource : IPreviewSource
             fourCC,
             video.Data,
             arrivalTicks);
+
+        if (_tap is not null)
+        {
+            try
+            {
+                _tap.Publish(frame);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The preview module is shutting down; the tile still gets the frame.
+            }
+        }
 
         _state = PreviewSourceState.Receiving;
         _lastError = null;
