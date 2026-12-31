@@ -30,3 +30,20 @@ livestream PC, and the P/Invoke façade in spike/NdiProbe binds to that installe
 artifact built by build/pack.ps1 carries Processing.NDI.Lib.x64.dll and
 Processing.NDI.Lib.Licenses.txt inside the application folder, which the NDI licence permits; see
 docs/distribution/ndi-licence.md.
+
+Perception models
+-----------------
+The model files shipped in the application's Models folder are ONNX exports from open-mmlab projects,
+licensed under the Apache License, Version 2.0; the full licence text is
+src/ShoresVid.App/Models/LICENSE-APACHE-2.0.txt and the per-file provenance is
+src/ShoresVid.App/Models/provenance.json.
+
+- YOLOX-nano person detector (yolox_nano_person_416.onnx): exported from open-mmlab/mmpose v1.3.2
+  (projects/rtmpose/yolox/humanart/yolox_nano_8xb8-300e_humanart.py and its checkpoint), using
+  open-mmlab/mmdetection v3.3.0. Copyright the OpenMMLab contributors. Licensed under Apache-2.0.
+- RTMPose-M pose estimator (rtmpose_m_256x192.onnx): exported from open-mmlab/mmpose v1.3.2
+  (projects/rtmpose/rtmpose/body_2d_keypoint/rtmpose-m_8xb256-420e_coco-256x192.py and its
+  checkpoint). Copyright the OpenMMLab contributors. Licensed under Apache-2.0.
+
+No Ultralytics or AGPL-licensed model artefact is included, and the app never downloads a model at
+runtime.
