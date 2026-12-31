@@ -78,7 +78,16 @@ public sealed class CameraCommandService : IAsyncDisposable
     /// <summary>The transports and guard bindings the safety supervisor shares; never public.</summary>
     internal IReadOnlyDictionary<string, ICameraTransport> Transports => _transports;
 
+    /// <summary>
+    /// Raised after this service has reacted to a Camera link state change. The Follow runtime
+    /// observes this seam instead of reaching for the transports, so it owns no transport.
+    /// </summary>
+    internal event EventHandler<CameraStateChangedEventArgs>? CameraConnectionChanged;
+
     internal CameraConfig Camera(string cameraId) => _guard.Camera(cameraId);
+
+    /// <summary>The saved Shot the guard currently knows, so Follow reads the same reloaded list.</summary>
+    internal ShotConfig? Shot(string shotId) => _guard.Shot(shotId);
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
 
@@ -123,8 +132,9 @@ public sealed class CameraCommandService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells the guard about a Shot that was just saved, so recall works without a restart. It
-    /// moves no camera and bypasses no policy: the next recall is still evaluated normally.
+    /// Tells the guard about a Shot that was just saved, so recall works without a restart and the
+    /// Follow runtime sees the same Shot list on its next tick. It moves no camera and bypasses no
+    /// policy: the next recall is still evaluated normally.
     /// </summary>
     public void ReloadShots(IReadOnlyList<ShotConfig> shots) => _guard.ReplaceShots(shots);
 
@@ -384,24 +394,28 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change)
     {
-        if (Volatile.Read(ref _disposed) != 0 ||
-            change.Current != CameraConnectionState.Offline ||
-            sender is not ICameraTransport transport)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
-        var cameraId = transport.CameraId;
-        if (_guard.IsFollowing(cameraId) &&
-            _guard.EndFollow(
-                cameraId,
-                SafetyStopCause.Offline,
-                "the camera went offline",
-                _switcher.Current.Phase.ToString(),
-                queueStop: false))
+        if (change.Current == CameraConnectionState.Offline &&
+            sender is ICameraTransport transport)
         {
-            DispatchStopForCause(cameraId, SafetyStopCause.Offline);
+            var cameraId = transport.CameraId;
+            if (_guard.IsFollowing(cameraId) &&
+                _guard.EndFollow(
+                    cameraId,
+                    SafetyStopCause.Offline,
+                    "the camera went offline",
+                    _switcher.Current.Phase.ToString(),
+                    queueStop: false))
+            {
+                DispatchStopForCause(cameraId, SafetyStopCause.Offline);
+            }
         }
+
+        CameraConnectionChanged?.Invoke(this, change);
     }
 
     /// <summary>

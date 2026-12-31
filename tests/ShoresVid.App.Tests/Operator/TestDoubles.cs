@@ -3,6 +3,7 @@ using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Follow;
+using ShoresVid.Core.Perception;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -415,6 +416,222 @@ internal sealed class FakeClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => Now;
 
     public void Advance(TimeSpan by) => Now += by;
+}
+
+/// <summary>
+/// A clock the test moves by hand, including the Follow runtime's 10 Hz timer, so an end-to-end
+/// app test can drive the real runtime and command service without waiting on wall time.
+/// </summary>
+internal sealed class ManualTestClock : TimeProvider
+{
+    private readonly Lock _gate = new();
+    private readonly List<ManualTimer> _timers = [];
+
+    public DateTimeOffset Now { get; private set; } = new(2026, 12, 9, 20, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => Now;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => Now.UtcTicks;
+
+    public override ITimer CreateTimer(
+        TimerCallback callback,
+        object? state,
+        TimeSpan dueTime,
+        TimeSpan period)
+    {
+        var timer = new ManualTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    public void Advance(TimeSpan by)
+    {
+        var target = Now + by;
+
+        while (true)
+        {
+            ManualTimer? due;
+            lock (_gate)
+            {
+                due = _timers
+                    .Where(timer => timer.DueAt is { } at && at <= target)
+                    .OrderBy(timer => timer.DueAt)
+                    .FirstOrDefault();
+
+                if (due is null)
+                {
+                    Now = target;
+                    return;
+                }
+
+                Now = due.DueAt!.Value;
+                if (due.Period is { } period && period > TimeSpan.Zero)
+                {
+                    due.DueAt = Now + period;
+                }
+                else
+                {
+                    due.DueAt = null;
+                    _timers.Remove(due);
+                }
+            }
+
+            due.Fire();
+        }
+    }
+
+    private sealed class ManualTimer(ManualTestClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        public DateTimeOffset? DueAt { get; set; }
+
+        public TimeSpan? Period { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            lock (clock._gate)
+            {
+                clock._timers.Remove(this);
+                Period = period == Timeout.InfiniteTimeSpan ? null : period;
+
+                if (dueTime == Timeout.InfiniteTimeSpan)
+                {
+                    DueAt = null;
+                }
+                else
+                {
+                    DueAt = clock.Now + dueTime;
+                    clock._timers.Add(this);
+                }
+            }
+
+            return true;
+        }
+
+        public void Dispose()
+        {
+            lock (clock._gate)
+            {
+                DueAt = null;
+                clock._timers.Remove(this);
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+
+        public void Fire() => callback(state);
+    }
+}
+
+internal sealed class FakeCameraTransport : ICameraTransport
+{
+    public required string CameraId { get; init; }
+
+    public CameraConnectionState State { get; set; } = CameraConnectionState.Online;
+
+    public CameraPosition? LastPosition { get; set; }
+
+    public List<ushort> Zooms { get; } = [];
+
+    public List<ushort> Moves { get; } = [];
+
+    public int StopCalls { get; private set; }
+
+    public event EventHandler<CameraStateChangedEventArgs>? StateChanged;
+
+    public void SetState(CameraConnectionState next)
+    {
+        var previous = State;
+        State = next;
+        StateChanged?.Invoke(this, new CameraStateChangedEventArgs(previous, next));
+    }
+
+    public Task<CameraMoveResult> MoveToAsync(
+        ushort panCounts,
+        ushort tiltCounts,
+        byte panSpeed = 10,
+        byte tiltSpeed = 10,
+        CancellationToken cancellationToken = default)
+    {
+        Moves.Add(panCounts);
+        return Task.FromResult(Completed);
+    }
+
+    public Task<CameraMoveResult> ZoomToAsync(
+        ushort zoomCounts,
+        CancellationToken cancellationToken = default)
+    {
+        Zooms.Add(zoomCounts);
+        return Task.FromResult(Completed);
+    }
+
+    public Task<CameraMoveResult> FollowSteerAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Completed);
+
+    public Task<CameraMoveResult> StopAsync(CancellationToken cancellationToken = default)
+    {
+        StopCalls++;
+        return Task.FromResult(Completed);
+    }
+
+    public Task<CameraPosition?> PollPositionAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(LastPosition);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private static CameraMoveResult Completed => new(CameraMoveOutcome.Completed, "the fake camera completed the move");
+}
+
+internal sealed class FakePerceptionPort : IPerceptionPort
+{
+    private readonly HashSet<string> _following = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PerceptionCameraStatus> _statuses = new(StringComparer.Ordinal);
+
+    public PerceptionAvailability Availability { get; set; } =
+        PerceptionAvailability.Ready(PerceptionExecutionProvider.Cpu);
+
+    public Task<PerceptionAvailability> Warmup => Task.FromResult(Availability);
+
+    public List<string> Started { get; } = [];
+
+    public List<string> Stopped { get; } = [];
+
+    public void StartFollowing(PreviewFrameTap tap)
+    {
+        Started.Add(tap.CameraId);
+        _following.Add(tap.CameraId);
+        _statuses[tap.CameraId] = new PerceptionCameraStatus(PerceptionCameraState.Fresh);
+    }
+
+    public void StopFollowing(string cameraId)
+    {
+        Stopped.Add(cameraId);
+        _following.Remove(cameraId);
+        _statuses.Remove(cameraId);
+    }
+
+    public IReadOnlyList<PersonObservation>? LatestObservations(
+        string cameraId,
+        TimeSpan? maxAge = null) =>
+        _following.Contains(cameraId) ? [] : null;
+
+    public PerceptionCameraStatus CameraStatus(string cameraId) =>
+        _statuses.TryGetValue(cameraId, out var status)
+            ? status
+            : new PerceptionCameraStatus(PerceptionCameraState.NotFollowing);
+
+    public void Dispose()
+    {
+    }
 }
 
 internal sealed class FakeShotWriter : IShotWriter

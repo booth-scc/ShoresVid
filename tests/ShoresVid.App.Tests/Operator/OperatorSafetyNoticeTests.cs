@@ -1,4 +1,6 @@
 using ShoresVid.App.Operator;
+using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Safety;
 
 namespace ShoresVid.App.Tests.Operator;
@@ -68,6 +70,53 @@ public class OperatorSafetyNoticeTests
         Assert.Contains("Cam-3 stopped", screen.NoticeText);
         Assert.Contains(expected, screen.NoticeText);
         Assert.Contains("acknowledged the stop", screen.NoticeText);
+    }
+
+    [Fact]
+    public void The_notice_and_the_Follow_panel_use_the_same_cause_wording_for_every_cause()
+    {
+        var expected = new Dictionary<SafetyStopCause, string>
+        {
+            [SafetyStopCause.Quit] = "ShoresVid is closing",
+            [SafetyStopCause.NextChanged] = "the switcher moved Next to another camera",
+            [SafetyStopCause.WentLive] = "the camera went Live",
+            [SafetyStopCause.LeaseLost] = "the control stopped renewing",
+            [SafetyStopCause.Released] = "the control was released",
+            [SafetyStopCause.Offline] = "the camera's control link went offline",
+            [SafetyStopCause.VolunteerStop] = "the volunteer stopped Follow",
+            [SafetyStopCause.LeftNextOrLive] = "the camera is no longer on Next or Live",
+            [SafetyStopCause.SwitcherUnknown] = "the switcher state is unknown",
+            [SafetyStopCause.PerceptionFault] = "perception faulted while following",
+        };
+
+        Assert.Equal(
+            Enum.GetValues<SafetyStopCause>().OrderBy(cause => cause),
+            expected.Keys.OrderBy(cause => cause));
+
+        foreach (var (cause, wording) in expected)
+        {
+            var follow = new FakeFollowRuntime();
+            follow.SetState(
+                TestConfig.Cam3,
+                FollowState.Stopped,
+                ShotSize.Waist,
+                reason: null,
+                cause: cause);
+            var safety = new FakeSafetyStops();
+            var screen = ScreenFactory.Create(
+                Stable(1, 3),
+                TestConfig.OnlineCommands(),
+                ScreenFactory.HealthyPreviews(),
+                safetyStops: safety,
+                follow: follow);
+
+            safety.Raise(cause, SafetyStopDelivery.Delivered);
+            screen.Refresh();
+
+            var row = screen.Follow.Rows.Single(item => item.CameraId == TestConfig.Cam3);
+            Assert.Contains(wording, screen.NoticeText, StringComparison.Ordinal);
+            Assert.Contains(wording, row.StatusText, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

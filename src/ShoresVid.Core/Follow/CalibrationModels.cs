@@ -7,6 +7,12 @@ namespace ShoresVid.Core.Follow;
 /// </summary>
 public sealed record EstimatedGeometryField(string Field, string Source);
 
+/// <summary>The calibration keys recorded in <see cref="CameraCalibration.EstimatedFields"/>.</summary>
+internal static class EstimatedFieldNames
+{
+    public const string CommandToMotion = "latencyMs.commandToMotion";
+}
+
 /// <summary>
 /// Where the camera hangs and how it was homed; recorded by the calibration run. Every field is
 /// nullable because a null in the calibration file means "not measured" and is never replaced with a
@@ -50,9 +56,10 @@ public sealed record LatencyCalibration(
 
 /// <summary>
 /// One camera's calibrated numbers. Missing measurements stay null and are named by
-/// <see cref="MissingMeasuredFields"/>; a declared estimate (the vendor HFOV curve or a speed cap)
-/// may satisfy a drive field, but then <see cref="UsesEstimatedGeometry"/> is true, the field and
-/// its source are in <see cref="EstimatedFields"/>, and the screen says **estimated** (ADR 0005).
+/// <see cref="MissingMeasuredFields"/>; a declared estimate (the vendor HFOV curve, an assumed zoom
+/// direction, a speed cap, or the conservative 250 ms delay when <c>latencyMs.commandToMotion</c> is
+/// null) may satisfy a drive field, but then <see cref="UsesEstimatedGeometry"/> is true, the field
+/// and its source are in <see cref="EstimatedFields"/>, and the screen says **estimated** (ADR 0005).
 /// <see cref="CanDrive"/> is the Follow drive gate. The Maki is fixed and never drivable.
 /// </summary>
 public sealed record CameraCalibration(

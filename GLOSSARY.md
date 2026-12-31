@@ -76,7 +76,7 @@ _Avoid_: Threshold, tolerance
 Space left in front of a person who is walking or facing, on the side they are heading.
 
 **Estimated geometry**:
-The vendor-derived zoom→HFOV curve and the declared speed cap used when no measured table exists. Follow may run on it, but the screen says **estimated**; a measured table replaces it without a code change. See ADR 0005.
+The vendor-derived zoom→HFOV curve, the declared speed cap, the assumed zoom direction and the conservative 250 ms delay used when no measurement exists. Follow may run on it, but the screen says **estimated**; a measured value replaces it without a code change. See ADR 0005.
 _Avoid_: Calibration, calibrated
 
 **Zone framing**:

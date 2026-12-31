@@ -74,6 +74,22 @@ public sealed record CameraSetup
         var tiltHigh = TiltDegrees(camera.Tilt.MaxCounts!.Value);
         var inverted = camera.Mount.Inverted == true;
 
+        // A hand-built or older CameraCalibration without the loader's delay field still gets the
+        // conservative-delay estimate when command-to-motion is missing; a measured delay clears it.
+        var estimatedFields = camera.EstimatedFields;
+        if (camera.Latency.CommandToMotion is null &&
+            !estimatedFields.Any(field =>
+                string.Equals(field.Field, EstimatedFieldNames.CommandToMotion, StringComparison.Ordinal)))
+        {
+            estimatedFields =
+            [
+                .. estimatedFields,
+                new EstimatedGeometryField(
+                    EstimatedFieldNames.CommandToMotion,
+                    ControllerOptions.ConservativeFallbackSource),
+            ];
+        }
+
         return new CameraSetup
         {
             PanMinDegrees = PanDegrees(camera.Pan.MinCounts!.Value),
@@ -92,8 +108,8 @@ public sealed record CameraSetup
             HomeTiltCounts = homeTilt,
             PanCountsPerDegree = panCountsPerDegree,
             TiltCountsPerDegree = tiltCountsPerDegree,
-            IsEstimated = camera.UsesEstimatedGeometry,
-            EstimatedFields = camera.EstimatedFields,
+            IsEstimated = camera.UsesEstimatedGeometry || estimatedFields.Count > 0,
+            EstimatedFields = estimatedFields,
         };
     }
 

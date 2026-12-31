@@ -89,10 +89,11 @@ The operator screen can append a shot to this array with its `Save shot` control
 optional Shot size (`full`, `waist`, `close`) that defaults to unset; a selected size is written as
 `size` with the Shot, and an unset choice writes no `size` key. It writes the Camera on Next's
 current reported counts, refuses a blank or duplicate name, and replaces the file atomically so
-every other field stays as it was. The guard learns the saved Shot immediately, so a saved size
-retargets Follow on a later manual zoom; a nearest Shot without a declared size keeps Follow's
-current Shot size and says **unchanged**. That is the only write the app makes to `config.json`;
-it is a config edit, not a camera command.
+every other field stays as it was. The guard learns the saved Shot immediately and the running
+Follow runtime reads the guard's reloaded list, so a saved size retargets Follow on a later manual
+zoom; a nearest Shot without a declared size keeps Follow's current Shot size and says
+**unchanged**. That is the only write the app makes to `config.json`; it is a config edit, not a
+camera command.
 
 ## `previews`
 

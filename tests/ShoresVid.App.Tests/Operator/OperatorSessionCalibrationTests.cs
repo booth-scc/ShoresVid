@@ -194,5 +194,7 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
         new(
             CreateSwitcher: () => switcher,
             NdiRuntimeOptions: new NdiRuntimeOptions(SearchDirectories: []),
-            ModelsDirectory: Path.Combine(Path.GetTempPath(), "shoresvid-missing-models-for-app-tests"));
+            ModelsDirectory: Path.Combine(
+                Path.GetTempPath(),
+                "shoresvid-missing-models-" + Guid.NewGuid().ToString("n")));
 }

@@ -27,7 +27,6 @@ public sealed class FollowRuntime : IFollowRuntime
 
     private readonly IReadOnlyList<CameraConfig> _orderedCameras;
     private readonly Dictionary<string, CameraConfig> _cameras;
-    private readonly Dictionary<string, ShotConfig> _shots;
     private readonly ISwitcherState _switcher;
     private readonly CameraCommandService _commands;
     private readonly IPerceptionPort _perception;
@@ -47,7 +46,6 @@ public sealed class FollowRuntime : IFollowRuntime
 
     public FollowRuntime(
         IReadOnlyList<CameraConfig> cameras,
-        IReadOnlyList<ShotConfig> shots,
         ISwitcherState switcher,
         CameraCommandService commands,
         IPerceptionPort perception,
@@ -55,23 +53,19 @@ public sealed class FollowRuntime : IFollowRuntime
         CalibrationSet? calibration,
         IAppLog log,
         TimeProvider? timeProvider = null,
-        FramingRule? framingRule = null,
-        ControllerOptions? controllerOptions = null,
-        TrackerOptions? trackerOptions = null,
-        TimeSpan? frameStaleAfter = null,
-        TimeSpan? tickInterval = null)
+        FollowRuntimeOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
-        ArgumentNullException.ThrowIfNull(shots);
         ArgumentNullException.ThrowIfNull(switcher);
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(perception);
         ArgumentNullException.ThrowIfNull(frameTapForCamera);
         ArgumentNullException.ThrowIfNull(log);
 
+        options ??= new FollowRuntimeOptions();
+
         _orderedCameras = cameras.ToArray();
         _cameras = _orderedCameras.ToDictionary(camera => camera.Id, StringComparer.Ordinal);
-        _shots = shots.ToDictionary(shot => shot.Id, StringComparer.Ordinal);
         _switcher = switcher;
         _commands = commands;
         _perception = perception;
@@ -79,27 +73,28 @@ public sealed class FollowRuntime : IFollowRuntime
         _calibration = calibration;
         _log = log;
         _clock = timeProvider ?? TimeProvider.System;
-        _baseRule = framingRule ?? FramingRule.Default;
-        _controllerOptions = controllerOptions ?? new ControllerOptions();
-        _trackerOptions = trackerOptions ?? TrackerOptions.Default;
-        _frameStaleAfter = frameStaleAfter ?? DefaultFrameStaleAfter;
-        _tickInterval = tickInterval ?? DefaultTickInterval;
+        _baseRule = options.FramingRule ?? FramingRule.Default;
+        _controllerOptions = options.ControllerOptions ?? new ControllerOptions();
+        _trackerOptions = options.TrackerOptions ?? TrackerOptions.Default;
+        _frameStaleAfter = options.FrameStaleAfter;
+        _tickInterval = options.TickInterval;
 
         if (_frameStaleAfter <= TimeSpan.Zero)
         {
-            throw new ArgumentOutOfRangeException(nameof(frameStaleAfter), "The Picture staleness window must be positive.");
+            throw new ArgumentOutOfRangeException(
+                nameof(FollowRuntimeOptions.FrameStaleAfter),
+                "The Picture staleness window must be positive.");
         }
 
         if (_tickInterval <= TimeSpan.Zero)
         {
-            throw new ArgumentOutOfRangeException(nameof(tickInterval), "The Follow tick interval must be positive.");
+            throw new ArgumentOutOfRangeException(
+                nameof(FollowRuntimeOptions.TickInterval),
+                "The Follow tick interval must be positive.");
         }
 
         _switcher.Changed += OnSwitcherChanged;
-        foreach (var transport in _commands.Transports.Values.Distinct())
-        {
-            transport.StateChanged += OnCameraStateChanged;
-        }
+        _commands.CameraConnectionChanged += OnCameraConnectionChanged;
     }
 
     public FollowCameraState Snapshot(string cameraId)
@@ -159,10 +154,7 @@ public sealed class FollowRuntime : IFollowRuntime
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return RefuseStart(
-                cameraId,
-                $"Refused: Follow on {candidate!.Camera.Name} could not start: {exception.Message}",
-                candidate!.Setup);
+            return RefuseStartFailed(candidate!, exception);
         }
 
         if (outcome is CommandOutcome.NeedsConfirmation)
@@ -171,46 +163,7 @@ public sealed class FollowRuntime : IFollowRuntime
             return outcome;
         }
 
-        if (outcome is CommandOutcome.Applied)
-        {
-            try
-            {
-                BeginSession(candidate!);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                _log.Error(
-                    "follow.start.failed",
-                    $"{candidate!.Camera.Name} Follow could not start: {exception.Message}",
-                    ("camera", cameraId),
-                    ("state", nameof(FollowState.Unavailable)),
-                    ("reason", exception.Message),
-                    ("outcome", "Faulted"));
-                try
-                {
-                    await _commands.StopFollowAsync(cameraId, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception stopException) when (stopException is not OutOfMemoryException)
-                {
-                    _log.Error(
-                        "follow.stop.failed",
-                        $"{candidate!.Camera.Name} Follow could not be stopped after a failed start: {stopException.Message}",
-                        ("camera", cameraId),
-                        ("state", nameof(FollowState.Stopped)),
-                        ("reason", stopException.Message),
-                        ("outcome", "Undelivered"));
-                }
-
-                return RefuseStart(
-                    cameraId,
-                    $"Refused: Follow on {candidate!.Camera.Name} could not start: {exception.Message}",
-                    candidate!.Setup);
-            }
-
-            return outcome;
-        }
-
-        return RefuseStart(cameraId, outcome.Message, candidate!.Setup);
+        return await CompleteStartAsync(candidate!, outcome, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<CommandOutcome> ConfirmStartAsync(
@@ -237,57 +190,69 @@ public sealed class FollowRuntime : IFollowRuntime
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return RefuseStart(
-                cameraId,
-                $"Refused: Follow on {candidate!.Camera.Name} could not start: {exception.Message}",
-                candidate!.Setup);
+            return RefuseStartFailed(candidate!, exception);
         }
 
-        if (outcome is CommandOutcome.Applied)
-        {
-            try
-            {
-                BeginSession(candidate!);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                _log.Error(
-                    "follow.start.failed",
-                    $"{candidate!.Camera.Name} Follow could not start: {exception.Message}",
-                    ("camera", cameraId),
-                    ("state", nameof(FollowState.Unavailable)),
-                    ("reason", exception.Message),
-                    ("outcome", "Faulted"));
-                try
-                {
-                    await _commands.StopFollowAsync(cameraId, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception stopException) when (stopException is not OutOfMemoryException)
-                {
-                    _log.Error(
-                        "follow.stop.failed",
-                        $"{candidate!.Camera.Name} Follow could not be stopped after a failed start: {stopException.Message}",
-                        ("camera", cameraId),
-                        ("state", nameof(FollowState.Stopped)),
-                        ("reason", stopException.Message),
-                        ("outcome", "Undelivered"));
-                }
+        return await CompleteStartAsync(candidate!, outcome, cancellationToken).ConfigureAwait(false);
+    }
 
-                return RefuseStart(
-                    cameraId,
-                    $"Refused: Follow on {candidate!.Camera.Name} could not start: {exception.Message}",
-                    candidate!.Setup);
-            }
+    private CommandOutcome RefuseStartFailed(StartCandidate candidate, Exception exception) =>
+        RefuseStart(
+            candidate.Camera.Id,
+            $"Refused: Follow on {candidate.Camera.Name} could not start: {exception.Message}",
+            candidate.Setup);
 
-            return outcome;
-        }
-
+    private async Task<CommandOutcome> CompleteStartAsync(
+        StartCandidate candidate,
+        CommandOutcome outcome,
+        CancellationToken cancellationToken)
+    {
         if (outcome is CommandOutcome.NeedsConfirmation)
         {
             return outcome;
         }
 
-        return RefuseStart(cameraId, outcome.Message, candidate!.Setup);
+        if (outcome is not CommandOutcome.Applied)
+        {
+            return RefuseStart(candidate.Camera.Id, outcome.Message, candidate.Setup);
+        }
+
+        var cameraId = candidate.Camera.Id;
+        try
+        {
+            BeginSession(candidate);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _log.Error(
+                "follow.start.failed",
+                $"{candidate.Camera.Name} Follow could not start: {exception.Message}",
+                ("camera", cameraId),
+                ("state", nameof(FollowState.Unavailable)),
+                ("reason", exception.Message),
+                ("outcome", "Faulted"));
+            try
+            {
+                await _commands.StopFollowAsync(cameraId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception stopException) when (stopException is not OutOfMemoryException)
+            {
+                _log.Error(
+                    "follow.stop.failed",
+                    $"{candidate.Camera.Name} Follow could not be stopped after a failed start: {stopException.Message}",
+                    ("camera", cameraId),
+                    ("state", nameof(FollowState.Stopped)),
+                    ("reason", stopException.Message),
+                    ("outcome", "Undelivered"));
+            }
+
+            return RefuseStart(
+                cameraId,
+                $"Refused: Follow on {candidate.Camera.Name} could not start: {exception.Message}",
+                candidate.Setup);
+        }
+
+        return outcome;
     }
 
     public void CancelStart(string token)
@@ -390,10 +355,7 @@ public sealed class FollowRuntime : IFollowRuntime
         }
 
         _switcher.Changed -= OnSwitcherChanged;
-        foreach (var transport in _commands.Transports.Values.Distinct())
-        {
-            transport.StateChanged -= OnCameraStateChanged;
-        }
+        _commands.CameraConnectionChanged -= OnCameraConnectionChanged;
 
         List<Session> sessions;
         lock (_gate)
@@ -906,9 +868,9 @@ public sealed class FollowRuntime : IFollowRuntime
             return;
         }
 
-        ShotConfig? shot = guardShotId is not null && _shots.TryGetValue(guardShotId, out var found)
-            ? found
-            : null;
+        // Read the guard's Shot list on each retarget, not a constructor snapshot, so a Shot saved
+        // and reloaded through CameraCommandService during a session reaches Follow.
+        var shot = guardShotId is not null ? _commands.Shot(guardShotId) : null;
         session.LastGuardShotId = guardShotId;
         session.LastGuardSize = guardSize;
 
@@ -1085,7 +1047,8 @@ public sealed class FollowRuntime : IFollowRuntime
 
     private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot) => SyncSessionsWithGuard();
 
-    private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change) => SyncSessionsWithGuard();
+    private void OnCameraConnectionChanged(object? sender, CameraStateChangedEventArgs change) =>
+        SyncSessionsWithGuard();
 
     private void SyncSessionsWithGuard()
     {

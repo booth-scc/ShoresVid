@@ -80,10 +80,12 @@ then a replace, so a failed write leaves the old config untouched and preserves 
 (including unknown keys). It refuses a blank or duplicate name, a fixed source, and a camera with
 no current reported position. It sends **no camera command** — the Actuation guard is not involved.
 The grid and the guard's shot list update in place, so the new Shot can be recalled without a
-restart. A saved `size` lets a later manual zoom during Follow retarget the framing rule to that
-declared Shot size; a Shot with no declared size leaves the current Follow Shot size unchanged and
-says so. A Shot is saved from the camera's *current* position, so it is only meaningful after the
-camera has answered its position inquiry.
+restart; the running Follow runtime reads the guard's reloaded list on its next tick. A saved
+`size` lets a later manual zoom during Follow retarget the framing rule to that declared Shot size;
+a Shot with no declared size leaves the current Follow Shot size unchanged and says so. The
+end-to-end test saves a Close shot through the real guard and Follow runtime, zooms manually, and
+asserts the running Follow adopts Close. A Shot is saved from the camera's *current* position, so
+it is only meaningful after the camera has answered its position inquiry.
 
 ## What this ticket changed from the prototype
 
@@ -143,9 +145,10 @@ wired by ticket #36:
   service, perception and preview teardown inside the 2 s shutdown budget; the NDI hard-exit
   behaviour is unchanged.
 - **Shot size.** `Save shot` offers optional `size` (`full`, `waist`, `close`) defaulting to unset,
-  writes it with the Shot to `config.json`, and reloads the guard's Shot list. A later manual zoom
-  keeps Follow running and retargets the nearest saved Shot's declared size; when the nearest Shot
-  has no declared size, Follow keeps its current size and says **unchanged**.
+  writes it with the Shot to `config.json`, and reloads the guard's Shot list, which the running
+  Follow runtime reads. A later manual zoom keeps Follow running and retargets the nearest saved
+  Shot's declared size; when the nearest Shot has no declared size, Follow keeps its current size
+  and says **unchanged**.
 
 No ATEM, Camera, NDI source, GPU or volunteer has been used to verify the Follow panel yet; the
 Pilot judges it. The screen's claims are the offline tests listed below.
@@ -260,9 +263,12 @@ own (research §1). Without a runtime, a normal close returns the lifetime's 0.
   further; a Live press raising one confirmation and no repeat.
 - a Shot save using the reported position, the optional Shot size defaulting to unset and being
   written to the config and reloaded into the guard, the grid and the guard's shot list reloading
-  in place, a writer refusal shown rather than swallowed, and no save when the position is
+  in place, a saved size retargeting a running Follow through the real guard and runtime on a later
+  manual zoom, a writer refusal shown rather than swallowed, and no save when the position is
   unavailable or the panel is disabled.
-- the Follow panel replacing the placeholder: Start only on the Camera on Next; Start on Next with
+- the Follow panel replacing the placeholder (the Core logging tests pin the conservative
+  250 ms delay, like the declared curve, speed cap and assumed direction, in the **estimated**
+  state and logs); Start only on the Camera on Next; Start on Next with
   no confirmation; Next == Live and transition starting through the guard's Live confirmation
   rendered verbatim; Cancel as a no-op; Confirm starting through the Follow runtime without arming
   manual controls; Stop offered for every following Camera including Live-not-Next with no
