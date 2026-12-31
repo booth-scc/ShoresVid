@@ -2,6 +2,8 @@ using ShoresVid.App.Operator;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
+using ShoresVid.Core.Previews;
 
 namespace ShoresVid.App.Tests.Operator;
 
@@ -95,7 +97,7 @@ public class OperatorShotSaveTests
     }
 
     [Fact]
-    public async Task Saving_with_a_size_writes_it_to_the_config_and_reloads_it_for_a_later_manual_zoom()
+    public async Task Saving_with_a_size_writes_it_to_the_config_and_reloads_the_guard_for_a_later_manual_zoom_that_retargets_Follow()
     {
         var root = Path.Combine(Path.GetTempPath(), "shoresvid-save-size-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
@@ -106,7 +108,7 @@ public class OperatorShotSaveTests
             var configPath = Path.Combine(root, "config.json");
             File.WriteAllText(
                 configPath,
-                $$"""
+                """
                 {
                   "schemaVersion": 1,
                   "switcher": { "host": "127.0.0.1", "port": 9910 },
@@ -131,44 +133,95 @@ public class OperatorShotSaveTests
             var loaded = ConfigLoader.Load(configPath);
             Assert.True(loaded.IsValid, loaded.DescribeErrors());
             var config = loaded.Config!;
-            var shooterConfig = config with
+            var clock = new ManualTestClock();
+            var switcher = new FakeSwitcher();
+            switcher.Stable(1, 3);
+            var log = new RecordingLog();
+            var transport = new FakeCameraTransport
             {
-                Cameras =
-                [
-                    new CameraConfig(
-                        TestConfig.Cam3,
-                        "Cam-3",
-                        "BirdDog X4 Ultra",
-                        "127.0.0.1",
-                        CameraKind.Ptz,
-                        3,
-                        "CAM3 (NDI)"),
-                ],
+                CameraId = TestConfig.Cam3,
+                LastPosition = new CameraPosition(500, 600, 700),
             };
-            var commands = TestConfig.OnlineCommands();
-            var screen = new OperatorScreenViewModel(
-                configPath,
-                shooterConfig,
-                [],
-                Stable(1, 3),
+            var transports = new Dictionary<string, ICameraTransport>(StringComparer.Ordinal)
+            {
+                [TestConfig.Cam3] = transport,
+            };
+            var calibration = new CalibrationSet(
+                [MeasuredCalibration(TestConfig.Cam3)],
+                CalibrationSource.File,
+                calibrationPath);
+            await using var commands = new CameraCommandService(
+                switcher,
+                config.Cameras,
+                config.Shots,
+                transports,
+                log,
+                clock,
+                calibration: calibration);
+            using var tap = new PreviewFrameTap(TestConfig.Cam3, clock);
+            await using var follow = new FollowRuntime(
+                config.Cameras,
+                switcher,
                 commands,
+                new FakePerceptionPort(),
+                cameraId => cameraId == TestConfig.Cam3 ? tap : null,
+                calibration,
+                log,
+                clock);
+            using var screen = new OperatorScreenViewModel(
+                configPath,
+                config,
+                [],
+                switcher,
+                new GuardedCameraCommands(commands),
                 ScreenFactory.HealthyPreviews(),
                 previewsUnavailable: null,
-                clock: new FakeClock(),
-                shotWriter: new ConfigShotWriter());
-            screen.Controls.NewShotName = "Waist centre";
-            screen.Controls.NewShotSize = ShotSize.Waist;
+                clock: clock,
+                shotWriter: new ConfigShotWriter(),
+                log: log,
+                follow: follow);
 
+            using (var frame = PreviewFrame.Copy(
+                       64,
+                       36,
+                       64 * 4,
+                       NdiFourCC.Bgra,
+                       new byte[64 * 4 * 36],
+                       clock.GetTimestamp()))
+            {
+                tap.Publish(frame);
+            }
+
+            await screen.StartFollowAsync();
+            Assert.Contains("Cam-3", screen.NoticeText);
+            Assert.True(screen.Follow.Rows.Single(row => row.CameraId == TestConfig.Cam3).IsFollowing);
+
+            screen.Controls.NewShotName = "Close lectern";
+            screen.Controls.NewShotSize = ShotSize.Close;
             await screen.SaveShotAsync();
 
-            Assert.True(screen.Controls.HasShots);
+            Assert.Contains("Saved", screen.NoticeText);
             var reloaded = ConfigLoader.Load(configPath);
             Assert.True(reloaded.IsValid, reloaded.DescribeErrors());
-            var shot = Assert.Single(reloaded.Config!.Shots);
-            Assert.Equal(ShotSize.Waist, shot.Size);
-            var guardShots = Assert.Single(commands.ReloadedShots);
-            Assert.Equal(ShotSize.Waist, Assert.Single(guardShots).Size);
-            Assert.Empty(commands.Calls);
+            var saved = Assert.Single(reloaded.Config!.Shots);
+            Assert.Equal(ShotSize.Close, saved.Size);
+
+            // A later manual zoom keeps Follow running and retargets the guard's nearest Shot.
+            await screen.ZoomAsync(50);
+            Assert.Contains("Close lectern", screen.NoticeText, StringComparison.OrdinalIgnoreCase);
+            Assert.True(screen.Follow.Rows.Single(row => row.CameraId == TestConfig.Cam3).IsFollowing);
+
+            // The real Follow runtime tick must see the reloaded Shot and adopt its Close size.
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            var state = follow.Snapshot(TestConfig.Cam3);
+            Assert.True(state.IsFollowing);
+            Assert.Equal(ShotSize.Close, state.ShotSize);
+            Assert.Equal(FramingRule.CloseShotScale, state.Rule!.ShotScale);
+
+            screen.Refresh();
+            var row = screen.Follow.Rows.Single(item => item.CameraId == TestConfig.Cam3);
+            Assert.Contains("close", row.ShotSizeText, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, transport.StopCalls);
         }
         finally
         {
@@ -181,6 +234,24 @@ public class OperatorShotSaveTests
             }
         }
     }
+
+    private static CameraCalibration MeasuredCalibration(string cameraId) =>
+        new(
+            Id: cameraId,
+            Model: "BirdDog X4 Ultra",
+            Ip: "127.0.0.1",
+            Mount: new CameraMount("test mount", false, HomePanCounts: 0, HomeTiltCounts: 0)
+            {
+                PositionSpace = "signed",
+            },
+            Pan: new AxisCalibration(14.4, MinCounts: -2000, MaxCounts: 2000),
+            Tilt: new AxisCalibration(14.4, MinCounts: -1000, MaxCounts: 3000),
+            Zoom: new ZoomCalibration(16384, [new HfovSample(0, 60), new HfovSample(16384, 3.5)])
+            {
+                WideEnd = "low",
+            },
+            Speed: new SpeedCalibration(15, 15, 15, 15),
+            Latency: new LatencyCalibration(TimeSpan.FromMilliseconds(180), 0));
 
     [Fact]
     public async Task A_writer_refusal_is_shown_and_the_grid_does_not_change()

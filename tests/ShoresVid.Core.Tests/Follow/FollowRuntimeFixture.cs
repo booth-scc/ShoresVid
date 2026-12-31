@@ -89,7 +89,6 @@ internal sealed class FollowRuntimeFixture : IAsyncDisposable
 
         Runtime = new FollowRuntime(
             Cameras,
-            Shots,
             Switcher,
             Service,
             Perception,

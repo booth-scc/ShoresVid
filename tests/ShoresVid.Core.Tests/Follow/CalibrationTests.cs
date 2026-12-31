@@ -185,6 +185,10 @@ public class CalibrationTests : IDisposable
             Assert.Contains("assumed", direction.Source);
             Assert.Contains("ADR 0005", direction.Source);
 
+            // commandToMotion is null in the committed file, so the conservative delay is marked too.
+            var delay = Assert.Single(x4.EstimatedFields, field => field.Field == "latencyMs.commandToMotion");
+            Assert.Contains("ADR 0005", delay.Source);
+
             Assert.Equal(60, x4.Zoom.HfovDegrees[0].Hfov);
             Assert.Equal(3.5, x4.Zoom.HfovDegrees[^1].Hfov);
             Assert.Equal("low", x4.Zoom.WideEnd);
@@ -199,6 +203,73 @@ public class CalibrationTests : IDisposable
         Assert.True(maki.Fixed);
         Assert.False(maki.CanDrive);
         Assert.Contains("fixed", maki.DescribeReadiness());
+    }
+
+    [Fact]
+    public void A_missing_measured_delay_is_recorded_as_an_estimated_horizon_and_measured_latency_clears_it()
+    {
+        var withoutDelay = WriteCameras("""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 58 }, { "position": 16384, "hfov": 3.175 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14, "panDegPerSecondTele": 12,
+                "tiltDegPerSecondWide": 12, "tiltDegPerSecondTele": 11
+              },
+              "latencyMs": { "commandToMotion": null, "positionPollLowerBoundMs": 140 }
+            }
+            """);
+
+        var estimated = Assert.Single(CalibrationSet.Load(withoutDelay).Cameras);
+        Assert.True(estimated.CanDrive);
+        Assert.True(estimated.UsesEstimatedGeometry);
+        var delay = Assert.Single(estimated.EstimatedFields);
+        Assert.Equal("latencyMs.commandToMotion", delay.Field);
+        Assert.Contains("ADR 0005", delay.Source);
+        Assert.Contains("not measured", delay.Source, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(estimated.MissingMeasuredFields, field => field.Contains("latency", StringComparison.Ordinal));
+        Assert.True(CameraSetup.TryFromCalibration(estimated, out var setup, out var refusal), refusal);
+        Assert.True(setup!.IsEstimated);
+        Assert.Equal([delay], setup.EstimatedFields);
+
+        var withDelay = WriteCameras("""
+            {
+              "id": "cam-1",
+              "model": "BirdDog X4 Ultra",
+              "mount": {
+                "inverted": false, "positionSpace": "signed",
+                "homePanCounts": 0, "homeTiltCounts": 0
+              },
+              "pan": { "countsPerDegree": 14.4, "minCounts": -2448, "maxCounts": 2448 },
+              "tilt": { "countsPerDegree": 14.4, "minCounts": -432, "maxCounts": 1296 },
+              "zoom": {
+                "maxPosition": 16384, "wideEnd": "low",
+                "hfovDegrees": [ { "position": 0, "hfov": 58 }, { "position": 16384, "hfov": 3.175 } ]
+              },
+              "speed": {
+                "panDegPerSecondWide": 14, "panDegPerSecondTele": 12,
+                "tiltDegPerSecondWide": 12, "tiltDegPerSecondTele": 11
+              },
+              "latencyMs": { "commandToMotion": 180 }
+            }
+            """);
+
+        var measured = Assert.Single(CalibrationSet.Load(withDelay).Cameras);
+        Assert.False(measured.UsesEstimatedGeometry);
+        Assert.Empty(measured.EstimatedFields);
+        Assert.True(CameraSetup.TryFromCalibration(measured, out var measuredSetup, out var measuredRefusal), measuredRefusal);
+        Assert.False(measuredSetup!.IsEstimated);
+        Assert.Empty(measuredSetup.EstimatedFields);
     }
 
     [Fact]
@@ -228,7 +299,8 @@ public class CalibrationTests : IDisposable
                 "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
                 "tiltDegPerSecondWide": 15, "tiltDegPerSecondTele": 15,
                 "source": "assumed conservative cap"
-              }
+              },
+              "latencyMs": { "commandToMotion": 180 }
             }
             """);
 
@@ -357,7 +429,8 @@ public class CalibrationTests : IDisposable
                 "panDegPerSecondWide": 15, "panDegPerSecondTele": 15,
                 "tiltDegPerSecondWide": 15, "tiltDegPerSecondTele": 15,
                 "source": "assumed conservative cap"
-              }
+              },
+              "latencyMs": { "commandToMotion": 180 }
             }
             """);
 
@@ -539,7 +612,8 @@ public class CalibrationTests : IDisposable
                 "panDegPerSecondWide": 0, "panDegPerSecondTele": -2,
                 "tiltDegPerSecondWide": 12.2, "tiltDegPerSecondTele": 11
               },
-              "speedEstimate": null
+              "speedEstimate": null,
+              "latencyMs": { "commandToMotion": 180 }
             }
             """);
 
@@ -899,15 +973,10 @@ public class CalibrationTests : IDisposable
 
     private static string RepoFile()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(directory.FullName, "calibration", "cameras.json");
-            if (File.Exists(candidate))
-                return candidate;
-            directory = directory.Parent;
-        }
+        var path = TestRepository.PathTo("calibration", "cameras.json");
+        if (File.Exists(path))
+            return path;
 
-        throw new FileNotFoundException("calibration/cameras.json not found above the test output.");
+        throw new FileNotFoundException($"calibration/cameras.json not found at '{path}'.");
     }
 }

@@ -194,14 +194,25 @@ public sealed record CalibrationSet(
             MergeSpeed(measuredSpeed?.TiltDegPerSecondWide, estimateSpeed?.TiltDegPerSecondWide, "tiltDegPerSecondWide"),
             MergeSpeed(measuredSpeed?.TiltDegPerSecondTele, estimateSpeed?.TiltDegPerSecondTele, "tiltDegPerSecondTele"));
 
+        var commandToMotion = dto.LatencyMs?.CommandToMotion is { } value
+            ? TimeSpan.FromMilliseconds(value)
+            : (TimeSpan?)null;
         var latency = new LatencyCalibration(
-            dto.LatencyMs?.CommandToMotion is { } commandToMotion
-                ? TimeSpan.FromMilliseconds(commandToMotion)
-                : null,
+            commandToMotion,
             dto.LatencyMs?.AbsolutePositionAccuracyCounts)
         {
             PositionPollLowerBoundMs = dto.LatencyMs?.PositionPollLowerBoundMs,
         };
+
+        // With no measured command-to-motion, Follow predicts on ADR 0005's conservative 250 ms
+        // estimate. That is a declared estimate too, so it is recorded and labelled **estimated**;
+        // a measured commandToMotion clears it.
+        if (commandToMotion is null)
+        {
+            estimatedFields.Add(new EstimatedGeometryField(
+                EstimatedFieldNames.CommandToMotion,
+                ControllerOptions.ConservativeFallbackSource));
+        }
 
         var zoom = new ZoomCalibration(dto.Zoom?.MaxPosition, samples)
         {

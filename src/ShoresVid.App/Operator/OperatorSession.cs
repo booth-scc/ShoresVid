@@ -180,7 +180,6 @@ public sealed class OperatorSession : IAsyncDisposable
         {
             follow = new FollowRuntime(
                 config.Cameras,
-                config.Shots,
                 switcher,
                 commands,
                 perception,
