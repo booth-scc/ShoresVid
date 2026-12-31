@@ -2,6 +2,7 @@ using ShoresVid.App.Operator;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -172,6 +173,168 @@ internal sealed class FakeCameraCommands : ICameraCommands
     }
 }
 
+/// <summary>
+/// The screen's whole Follow port, faked for headless panel tests. It mirrors the production
+/// runtime's observable behaviour: a refused start leaves the snapshot Unavailable with the same
+/// reason, a Live start waits for confirmation, and a stop clears the session with a named cause
+/// and delivery.
+/// </summary>
+internal sealed class FakeFollowRuntime : IFollowRuntime
+{
+    private readonly Dictionary<string, FollowCameraState> _states = new(StringComparer.Ordinal);
+
+    public List<string> StartCalls { get; } = [];
+
+    public List<string> StopCalls { get; } = [];
+
+    public List<(string Token, string CameraId, CameraCommand Command)> ConfirmCalls { get; } = [];
+
+    public List<string> CancelCalls { get; } = [];
+
+    public Dictionary<string, string> StartRefusals { get; } = new(StringComparer.Ordinal);
+
+    public Func<string, string?>? StartRefusal { get; set; }
+
+    public Func<string, ConfirmationRequest?>? StartConfirmation { get; set; }
+
+    public CommandOutcome? ConfirmOutcome { get; set; }
+
+    public CommandOutcome? StopOutcome { get; set; }
+
+    public bool StartEstimated { get; set; }
+
+    public ShotSize DefaultStartShotSize { get; set; } = ShotSize.Waist;
+
+    public int DisposeCalls { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public Action? OnDispose { get; set; }
+
+    public FollowCameraState Snapshot(string cameraId) =>
+        _states.TryGetValue(cameraId, out var state) ? state : FollowCameraState.Off(cameraId);
+
+    public IReadOnlyList<FollowCameraState> Snapshots => _states.Values.ToArray();
+
+    public IReadOnlyList<string> FollowingCameras =>
+        _states.Where(pair => pair.Value.IsFollowing).Select(pair => pair.Key).ToArray();
+
+    public void SetState(
+        string cameraId,
+        FollowState state,
+        ShotSize? size = null,
+        bool estimated = false,
+        string? reason = null,
+        SafetyStopCause? cause = null)
+    {
+        IReadOnlyList<EstimatedGeometryField> fields = estimated
+            ? [new EstimatedGeometryField("zoom.hfovEstimateDegrees", "declared estimate (test)")]
+            : [];
+        _states[cameraId] = new FollowCameraState(
+            cameraId,
+            state,
+            size,
+            estimated,
+            fields,
+            reason,
+            cause,
+            null,
+            null,
+            null,
+            null,
+            null);
+    }
+
+    public Task<CommandOutcome> StartAsync(string cameraId, CancellationToken cancellationToken = default)
+    {
+        StartCalls.Add(cameraId);
+
+        var refusal = StartRefusals.TryGetValue(cameraId, out var configured)
+            ? configured
+            : StartRefusal?.Invoke(cameraId);
+        if (refusal is not null)
+        {
+            SetState(cameraId, FollowState.Unavailable, reason: refusal);
+            return Task.FromResult<CommandOutcome>(new CommandOutcome.Refused(refusal));
+        }
+
+        if (StartConfirmation?.Invoke(cameraId) is { } request)
+        {
+            return Task.FromResult<CommandOutcome>(new CommandOutcome.NeedsConfirmation(request));
+        }
+
+        SetState(cameraId, FollowState.Following, DefaultStartShotSize, StartEstimated);
+        return Task.FromResult<CommandOutcome>(
+            new CommandOutcome.Applied($"Applied: Follow started on {cameraId}.", []));
+    }
+
+    public Task<CommandOutcome> ConfirmStartAsync(
+        string token,
+        string cameraId,
+        CameraCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        ConfirmCalls.Add((token, cameraId, command));
+        if (ConfirmOutcome is { } forced)
+        {
+            if (forced is CommandOutcome.Applied)
+            {
+                SetState(cameraId, FollowState.Following, DefaultStartShotSize, StartEstimated);
+            }
+
+            return Task.FromResult(forced);
+        }
+
+        SetState(cameraId, FollowState.Following, DefaultStartShotSize, StartEstimated);
+        return Task.FromResult<CommandOutcome>(
+            new CommandOutcome.Applied($"Applied: Follow started on {cameraId}.", []));
+    }
+
+    public void CancelStart(string token) => CancelCalls.Add(token);
+
+    public Task<CommandOutcome> StopAsync(string cameraId, CancellationToken cancellationToken = default)
+    {
+        StopCalls.Add(cameraId);
+        if (StopOutcome is { } forced)
+        {
+            if (forced is CommandOutcome.Applied)
+            {
+                SetStopped(cameraId);
+            }
+
+            return Task.FromResult(forced);
+        }
+
+        SetStopped(cameraId);
+        return Task.FromResult<CommandOutcome>(new CommandOutcome.Applied(
+            $"Applied: stop Follow on {cameraId} (VolunteerStop). " +
+            "the volunteer stopped Follow. The camera acknowledged the stop.",
+            [],
+            SafetyStopCause.VolunteerStop,
+            SafetyStopDelivery.Delivered));
+    }
+
+    private void SetStopped(string cameraId)
+    {
+        var current = Snapshot(cameraId);
+        SetState(
+            cameraId,
+            FollowState.Stopped,
+            current.ShotSize,
+            current.Estimated,
+            "the volunteer stopped Follow",
+            SafetyStopCause.VolunteerStop);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        DisposeCalls++;
+        Disposed = true;
+        OnDispose?.Invoke();
+        return ValueTask.CompletedTask;
+    }
+}
+
 internal sealed class FakePreviewSource : IPreviewSource
 {
     public required string CameraId { get; init; }
@@ -264,11 +427,20 @@ internal sealed class FakeShotWriter : IShotWriter
         string configPath,
         string cameraId,
         string name,
-        CameraPosition? position)
+        CameraPosition? position,
+        ShotSize? size = null)
     {
+        var sizeKey = size switch
+        {
+            ShotSize.Full => "full",
+            ShotSize.Waist => "waist",
+            ShotSize.Close => "close",
+            _ => "unset",
+        };
         Calls.Add(
             $"{configPath}|{cameraId}|{name}|" +
-            (position is { } value ? $"{value.PanCounts},{value.TiltCounts},{value.ZoomCounts}" : "null"));
+            (position is { } value ? $"{value.PanCounts},{value.TiltCounts},{value.ZoomCounts}" : "null") +
+            $"|{sizeKey}");
 
         return Result ?? new ShotSaveResult(
             ShotSaveStatus.Saved,
@@ -339,7 +511,8 @@ internal static class ScreenFactory
         bool noConfig = false,
         ISafetyStops? safetyStops = null,
         IShotWriter? shotWriter = null,
-        ShoresVid.Core.Logging.IAppLog? log = null)
+        ShoresVid.Core.Logging.IAppLog? log = null,
+        IFollowRuntime? follow = null)
     {
         return new OperatorScreenViewModel(
             ConfigPath,
@@ -352,7 +525,8 @@ internal static class ScreenFactory
             clock ?? new FakeClock(),
             safetyStops: safetyStops,
             shotWriter: shotWriter,
-            log: log);
+            log: log,
+            follow: follow);
     }
 
     public static FakeClock HealthyClock() => new();

@@ -1,3 +1,5 @@
+using ShoresVid.Core.Configuration;
+
 namespace ShoresVid.App.Operator;
 
 /// <summary>
@@ -23,7 +25,11 @@ public sealed class ControlsPanelViewModel : ObservableObject
     private string _fixedSourceText = "";
     private string _positionText = "position not reported";
     private string _newShotName = "";
+    private int _selectedShotSizeIndex;
     private IReadOnlyList<ShotViewModel> _shots = [];
+
+    private static readonly ShotSize?[] ShotSizes = [null, ShotSize.Full, ShotSize.Waist, ShotSize.Close];
+    private static readonly string[] ShotSizeLabels = ["size: unset", "size: full", "size: waist", "size: close"];
 
     public string Heading
     {
@@ -102,6 +108,33 @@ public sealed class ControlsPanelViewModel : ObservableObject
     {
         get => _newShotName;
         set => Set(ref _newShotName, value);
+    }
+
+    /// <summary>The optional Shot size choices; index 0 is unset, which is the default.</summary>
+    public IReadOnlyList<string> ShotSizeChoices => ShotSizeLabels;
+
+    public int SelectedShotSizeIndex
+    {
+        get => _selectedShotSizeIndex;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, ShotSizes.Length - 1);
+            if (Set(ref _selectedShotSizeIndex, clamped))
+            {
+                Notify(nameof(NewShotSize));
+            }
+        }
+    }
+
+    /// <summary>The size a saved Shot will carry, or null (unset) unless the Volunteer picks one.</summary>
+    public ShotSize? NewShotSize
+    {
+        get => ShotSizes[_selectedShotSizeIndex];
+        set
+        {
+            var index = Array.IndexOf(ShotSizes, value);
+            SelectedShotSizeIndex = index < 0 ? 0 : index;
+        }
     }
 
     public IReadOnlyList<ShotViewModel> Shots

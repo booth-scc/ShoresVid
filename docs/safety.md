@@ -82,10 +82,32 @@ the lease at 10 Hz, and pointer-up or a lost capture calls `ReleaseAsync`. `Next
 interval is uncalibrated: no held nudge has been sent to a camera, and it is a placeholder for the
 first rehearsal.
 
+## The operator screen and Follow
+
+The operator screen exposes the Follow panel from ticket #36 and drives the Core Follow runtime
+through `IFollowRuntime`. Starting Follow on the Camera on Next starts without confirmation; when
+that Camera is also Live (`Next == Live` or a transition) the Actuation guard's confirmation is
+rendered verbatim, Cancel leaves the Camera untouched and starts nothing, and Confirm starts Follow
+without arming manual controls. Stop is reachable for every following Camera including one on Live
+that is not on Next, needs no confirmation, and its notice names the supervisor's cause and
+delivery outcome:
+
+> Cam-3 stopped: the volunteer stopped Follow. The camera acknowledged the stop.
+>
+> Cam-3 stopped: the camera is no longer on Next or Live. The stop was not confirmed: no reply to stop.
+
+The panel and tiles show Following, Lost, **estimated** geometry and the plain stopped or
+unavailable reason; a perception fault, offline Camera, unknown switcher or leaving Next/Live
+clears the state and says why. Manual controls, Previews and Shots keep working when Follow fails,
+including when the ONNX models are missing or corrupt. On close the session disposes the Follow
+runtime first, then the supervisor runs its single 2 s `Quit` stop pass. This module honours
+ADR 0004's exemption when a following Camera goes Live and owns the Follow stop causes above; the
+screen's wording for each cause lives in [`operator-screen.md`](operator-screen.md) and
+[`operator-screen-failure-states.md`](operator-screen-failure-states.md).
+
 ## What is not here
 
-No operator-screen Follow panel yet: the Core Follow runtime owns the sessions and drives the
-guard's steering seam; this module honours ADR 0004's exemption when a following Camera goes Live
-and owns the Follow stop causes above. The screen's wording for each cause lives in
-[`operator-screen.md`](operator-screen.md) and
-[`operator-screen-failure-states.md`](operator-screen-failure-states.md).
+No camera, ATEM, NDI source, GPU or volunteer was moved or observed: the Follow panel and runtime
+are exercised offline with fakes and fixtures, and the Pilot judges Follow on the rig. Follow's
+framing defaults are prototype placeholders, not measured tuning; estimated geometry is labelled
+**estimated** rather than claimed as measured.

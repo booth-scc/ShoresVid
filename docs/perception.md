@@ -7,11 +7,11 @@ Ticket: [#33](https://github.com/booth-scc/ShoresVid/issues/33), part of the Fol
 [`src/ShoresVid.Core/Perception/`](../src/ShoresVid.Core/Perception/).
 
 This page covers the Core perception path; the Core Follow runtime that consumes it is ticket #35
-([`FollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntime.cs)), while the Follow button and
-operator-screen wiring are ticket #36. Nothing here is a claim that Follow has run on the rig, a
-Camera or the livestream PC's GPU from this ticket: the deterministic tests run offline, and the
-on-disk check exercises the checked-in ONNX models when they are present. The research numbers are
-in [`docs/research/follow-perception.md`](research/follow-perception.md).
+([`FollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntime.cs)), and the Follow panel and
+session wiring are ticket #36. Nothing here is a claim that Follow has run on the rig, a Camera or
+the livestream PC's GPU: the deterministic tests run offline, and the on-disk check exercises the
+checked-in ONNX models when they are present. The research numbers are in
+[`docs/research/follow-perception.md`](research/follow-perception.md).
 
 ## The Preview tap
 
