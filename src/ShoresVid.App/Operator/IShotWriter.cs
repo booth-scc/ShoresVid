@@ -9,7 +9,12 @@ namespace ShoresVid.App.Operator;
 /// </summary>
 public interface IShotWriter
 {
-    ShotSaveResult Save(string configPath, string cameraId, string name, CameraPosition? position);
+    ShotSaveResult Save(
+        string configPath,
+        string cameraId,
+        string name,
+        CameraPosition? position,
+        ShotSize? size = null);
 }
 
 /// <summary>Adapts the Core file writer to the screen's port. There is no policy here.</summary>
@@ -19,6 +24,7 @@ public sealed class ConfigShotWriter : IShotWriter
         string configPath,
         string cameraId,
         string name,
-        CameraPosition? position) =>
-        ShotStore.Save(configPath, cameraId, name, position);
+        CameraPosition? position,
+        ShotSize? size = null) =>
+        ShotStore.Save(configPath, cameraId, name, position, size);
 }

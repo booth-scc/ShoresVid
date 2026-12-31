@@ -18,9 +18,11 @@ in each direction parses the committed file. Core's `CalibrationSet` is the prod
 reader: it never substitutes `referenceDefaults` for Follow, so a `null` stays missing and the
 Follow drive gate names every missing field. The loader, drive gate and framing controller are
 implemented and tested offline in Core (#30); the operator session loads the calibration file named
-by `calibrationFile` at startup and injects the `CalibrationSet` into the camera command service,
-whose guard uses it for guarded travel checks (#31). The Follow panel/runtime arrive in later
-tickets ([operator-screen](../docs/operator-screen.md)).
+by `calibrationFile` at startup and injects the `CalibrationSet` into the camera command service
+for guarded travel checks (#31) and into the Follow runtime the Follow panel drives (#35, #36). The
+Follow panel refuses a Camera whose calibration cannot drive it with every missing field named,
+and labels **estimated** geometry rather than measured
+([operator-screen](../docs/operator-screen.md)).
 
 ## Units
 

@@ -17,7 +17,7 @@ signpost, not a replacement.
 | Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown, bounded latest-frame tap | `PreviewEngine`, `IPreviewSource`, `PreviewFrame`, `PreviewFrameTap` |
 | Perception | `src/ShoresVid.Core/Perception` | ONNX model loading and provider selection, preprocessing/decode, per-Camera schedule, pre-warm, observation snapshots and per-Camera fault status | `PerceptionEngine`, `IPerceptionPort`, `PerceptionAvailability`, `PerceptionCameraStatus`, `PersonObservation` |
 | Logging | `src/ShoresVid.Core/Logging` | structured events and the rolling file | `IAppLog` |
-| Operator screen | `src/ShoresVid.App/Operator` | view models, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel` |
+| Operator screen | `src/ShoresVid.App/Operator` | view models, Follow panel, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel`, `FollowPanelViewModel` |
 
 Wiring: `Program` → `AppBootstrap.Load` → `OperatorSession.Start` → the modules above. `Core` has no
 Avalonia reference; the app is a thin shell over its view models.
@@ -92,6 +92,18 @@ Avalonia reference; the app is a thin shell over its view models.
   automatically except leaving Next/Live. The per-Camera snapshot and `FollowingCameras` list carry
   state, Shot size, estimated geometry fields/sources, reason, stop cause, horizon basis and rule.
   Disposal stops and disposes every Follow loop before the safety supervisor's Quit stop.
+- **The operator screen drives Follow only through the runtime.** The Follow panel calls
+  `IFollowRuntime` for Start, Confirm, Cancel and Stop and reads per-Camera snapshots; manual
+  controls call `CameraCommandService` through `ICameraCommands` and still act only on the Camera
+  on Next. The screen never sees a transport or VISCA byte, renders the guard's Live confirmation
+  verbatim, offers Start only on the Camera on Next (never on a fixed source), Stop for every
+  following Camera without confirmation, and has no tuning controls. It shows Following, Lost,
+  **estimated** geometry and plain refusal/stopped reasons on the panel and tiles, and shows the
+  safety supervisor's cause and delivery outcome when a Follow stops. `OperatorSession` wires the
+  runtime with the switcher, command service, safety supervisor, Preview frame taps (one receiver
+  per Camera) and perception, and disposes the Follow loops before the safety supervisor's Quit
+  stop. `Save shot` offers optional `size` (`full`, `waist`, `close`, default unset) and reloads
+  the guard's Shot list so a saved size retargets Follow on a later manual zoom.
 - **The app does not move the switcher.** No staging, no cutting, no aux.
 
 ## Where to read next
