@@ -43,6 +43,7 @@ param(
     [string]$OutputRoot,
     [string]$NdiSource,
     [string]$CalibrationSource,
+    [string]$ModelsSource,
     [switch]$ValidateOnly
 )
 
@@ -59,6 +60,12 @@ $calibrationSource = if ($CalibrationSource) {
     [System.IO.Path]::GetFullPath($CalibrationSource)
 } else {
     Join-Path $repoRoot 'calibration\cameras.json'
+}
+
+$modelsSource = if ($ModelsSource) {
+    [System.IO.Path]::GetFullPath($ModelsSource)
+} else {
+    Join-Path $repoRoot 'src\ShoresVid.App\Models'
 }
 
 $ndiFiles = @('Processing.NDI.Lib.x64.dll', 'Processing.NDI.Lib.Licenses.txt')
@@ -214,6 +221,87 @@ if ($null -eq $camerasProperty -or -not ($camerasProperty.Value -is [System.Arra
 
 $calibrationTemplate = New-AllNullCalibrationTemplate -Source $calibrationSourceJson
 
+# --- preflight: perception models ----------------------------------------------------------
+# The artifact promises both ONNX models and their licence text in Models\. Validate the
+# provenance manifest and every file's SHA-256 before publishing anything.
+
+if (-not (Test-Path -Path $modelsSource -PathType Container)) {
+    Fail "Models source folder is missing: '$modelsSource'."
+}
+
+$provenancePath = Join-Path $modelsSource 'provenance.json'
+if (-not (Test-Path -Path $provenancePath -PathType Leaf)) {
+    Fail "Model provenance manifest is missing: '$provenancePath'."
+}
+
+try {
+    $provenanceJson = Get-Content -Path $provenancePath -Raw | ConvertFrom-Json
+} catch {
+    Fail "Model provenance manifest '$provenancePath' is not valid JSON: $($_.Exception.Message)"
+}
+
+if ($null -eq $provenanceJson -or $provenanceJson -isnot [pscustomobject]) {
+    Fail "Model provenance manifest '$provenancePath' must be a JSON object."
+}
+
+$provenanceSchema = $provenanceJson.PSObject.Properties['schemaVersion']
+if ($null -eq $provenanceSchema -or $provenanceSchema.Value -ne 1) {
+    Fail "Model provenance manifest '$provenancePath' must declare schemaVersion 1."
+}
+
+$modelsProperty = $provenanceJson.PSObject.Properties['models']
+if ($null -eq $modelsProperty -or -not ($modelsProperty.Value -is [System.Array]) -or $modelsProperty.Value.Count -eq 0) {
+    Fail "Model provenance manifest '$provenancePath' must contain a non-empty 'models' array."
+}
+
+$modelFiles = @()
+foreach ($model in @($modelsProperty.Value)) {
+    $fileProperty = $model.PSObject.Properties['file']
+    $modelFile = if ($null -eq $fileProperty) { '' } else { [string]$fileProperty.Value }
+    if ([string]::IsNullOrWhiteSpace($modelFile)) {
+        Fail "A model entry in '$provenancePath' has no 'file' name."
+    }
+    if ($modelFile -match '(?i)ultralytics|yolo11|yolov8') {
+        Fail "Model file '$modelFile' in '$provenancePath' is not an open-mmlab Apache-2.0 artefact."
+    }
+
+    $modelPath = Join-Path $modelsSource $modelFile
+    if (-not (Test-Path -Path $modelPath -PathType Leaf)) {
+        Fail "Model file '$modelFile' named in '$provenancePath' is missing from '$modelsSource'."
+    }
+
+    $hashProperty = $model.PSObject.Properties['sha256']
+    $expectedHash = if ($null -eq $hashProperty) { '' } else { ([string]$hashProperty.Value).ToLowerInvariant() }
+    if ($expectedHash -notmatch '^[0-9a-f]{64}$') {
+        Fail "Model entry '$modelFile' in '$provenancePath' has no valid SHA-256."
+    }
+    $actualHash = (Get-FileHash -Path $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHash) {
+        Fail "Model file '$modelFile' in '$modelsSource' has SHA-256 $actualHash but '$provenancePath' declares $expectedHash."
+    }
+
+    $licenceProperty = $model.PSObject.Properties['licence']
+    $licence = if ($null -eq $licenceProperty) { '' } else { [string]$licenceProperty.Value }
+    if ($licence -ne 'Apache-2.0') {
+        Fail "Model entry '$modelFile' in '$provenancePath' has licence '$licence'; the open-mmlab models must be Apache-2.0."
+    }
+
+    $modelFiles += $modelFile
+}
+
+foreach ($modelDoc in @('LICENSES.md', 'LICENSE-APACHE-2.0.txt')) {
+    if (-not (Test-Path -Path (Join-Path $modelsSource $modelDoc) -PathType Leaf)) {
+        Fail "The models folder '$modelsSource' is missing '$modelDoc'."
+    }
+}
+
+foreach ($modelFile in $modelFiles) {
+    $requiredFiles += "Models/$modelFile"
+}
+foreach ($modelDoc in @('provenance.json', 'LICENSES.md', 'LICENSE-APACHE-2.0.txt')) {
+    $requiredFiles += "Models/$modelDoc"
+}
+
 if ($ValidateOnly) {
     Write-Host "pack: OK (validation only) $calibrationSource"
     exit 0
@@ -310,6 +398,17 @@ foreach ($ndiFile in $ndiFiles) {
 }
 
 Copy-Item -Path $noticeSource -Destination (Join-Path $artifactDir 'NOTICE') -Force
+
+# --- perception models ---------------------------------------------------------------------
+
+$artifactModelsDir = Join-Path $artifactDir 'Models'
+New-Item -ItemType Directory -Path $artifactModelsDir -Force | Out-Null
+foreach ($modelDoc in @('provenance.json', 'LICENSES.md', 'LICENSE-APACHE-2.0.txt')) {
+    Copy-Item -Path (Join-Path $modelsSource $modelDoc) -Destination (Join-Path $artifactModelsDir $modelDoc) -Force
+}
+foreach ($modelFile in $modelFiles) {
+    Copy-Item -Path (Join-Path $modelsSource $modelFile) -Destination (Join-Path $artifactModelsDir $modelFile) -Force
+}
 
 $templateDir = Join-Path $artifactDir 'templates'
 New-Item -ItemType Directory -Path (Join-Path $templateDir 'calibration') -Force | Out-Null

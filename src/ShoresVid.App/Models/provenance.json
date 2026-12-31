@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "runtimeDownload": false,
+  "licenceFile": "LICENSE-APACHE-2.0.txt",
+  "licenceNotes": "LICENSES.md",
+  "models": [
+    {
+      "id": "yolox-nano-person",
+      "role": "person detector",
+      "file": "yolox_nano_person_416.onnx",
+      "sha256": "b449d6fcb2d130b0ba34709198092d8994a2b8bd521c280d0b30a331334b685f",
+      "licence": "Apache-2.0",
+      "upstream": [
+        {
+          "project": "open-mmlab/mmpose",
+          "repository": "https://github.com/open-mmlab/mmpose",
+          "version": "v1.3.2",
+          "commit": "5408bc76f5b848cf925a0d1857899011d8c5b497",
+          "config": "projects/rtmpose/yolox/humanart/yolox_nano_8xb8-300e_humanart.py",
+          "checkpoint": {
+            "url": "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/yolox_nano_8xb8-300e_humanart-40f6f0d0.pth",
+            "sha256": "40f6f0d0845b5e27c2235cbea7d47e585bac99147ebd627e4bf60295da361e7c"
+          }
+        },
+        {
+          "project": "open-mmlab/mmdetection",
+          "repository": "https://github.com/open-mmlab/mmdetection",
+          "version": "v3.3.0",
+          "commit": "44ebd17b145c2372c4b700bfb9cb20dbd28ab64a",
+          "use": "YOLOX model, head and preprocessing code"
+        }
+      ],
+      "exportMethod": {
+        "tool": "torch.onnx.export",
+        "script": "tools/model-export/export_detector.py",
+        "opset": 11,
+        "staticBatch": 1,
+        "python": "3.11",
+        "pytorch": "2.1.0+cu121",
+        "description": "mmdet YOLOX-nano built from the open-mmlab/mmpose humanart config and checkpoint, exported with the head outputs concatenated into one tensor."
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "shape": [1, 3, 416, 416],
+          "dtype": "float32",
+          "layout": "NCHW",
+          "preprocessing": "BGR channel order, pixel values 0-255; resize the 640x360 Preview keep-ratio into 416x416 and pad to square with 114."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "shape": [1, 3549, 85],
+          "dtype": "float32",
+          "layout": "anchor-major [batch, anchor, 85]: raw YOLOX bbox terms tx, ty, tw, th followed by objectness and 80 COCO class scores. Objectness and class scores are sigmoided; class 0 is person."
+        }
+      ]
+    },
+    {
+      "id": "rtmpose-m",
+      "role": "pose estimator",
+      "file": "rtmpose_m_256x192.onnx",
+      "sha256": "a8fcd5ded1b027bf5ee5a1a2716d6a5a262893e4b824e097f4cf64cb2cbf9e10",
+      "licence": "Apache-2.0",
+      "upstream": [
+        {
+          "project": "open-mmlab/mmpose",
+          "repository": "https://github.com/open-mmlab/mmpose",
+          "version": "v1.3.2",
+          "commit": "5408bc76f5b848cf925a0d1857899011d8c5b497",
+          "config": "projects/rtmpose/rtmpose/body_2d_keypoint/rtmpose-m_8xb256-420e_coco-256x192.py",
+          "checkpoint": {
+            "url": "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-m_simcc-aic-coco_pt-aic-coco_420e-256x192-63eb25f7_20230126.pth",
+            "sha256": "5e55be2a03f6e5dcd14d088afc4ae5afe94a4f9de93c22e5deb725ad0eee899d"
+          }
+        }
+      ],
+      "exportMethod": {
+        "tool": "torch.onnx.export",
+        "script": "tools/model-export/export_pose.py",
+        "opset": 11,
+        "staticBatch": 1,
+        "python": "3.11",
+        "pytorch": "2.1.0+cu121",
+        "description": "mmpose TopdownPoseEstimator RTMPose-M backbone and SimCC head exported with the two SimCC outputs."
+      },
+      "inputs": [
+        {
+          "name": "input",
+          "shape": [1, 3, 256, 192],
+          "dtype": "float32",
+          "layout": "NCHW",
+          "preprocessing": "RGB channel order, normalized per ImageNet mean [123.675, 116.28, 103.53] and std [58.395, 57.12, 57.375] on the 256x192 person crop."
+        }
+      ],
+      "outputs": [
+        {
+          "name": "simcc_x",
+          "shape": [1, 17, 384],
+          "dtype": "float32",
+          "layout": "SimCC x-axis distribution per joint."
+        },
+        {
+          "name": "simcc_y",
+          "shape": [1, 17, 512],
+          "dtype": "float32",
+          "layout": "SimCC y-axis distribution per joint."
+        }
+      ]
+    }
+  ]
+}

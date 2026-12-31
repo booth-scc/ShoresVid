@@ -23,7 +23,8 @@ no code-signing certificate. Nothing on this page is a claim that a production i
 | `ShoresVid.exe` | The app. Self-contained: no .NET runtime needed on the booth PC. |
 | `Processing.NDI.Lib.x64.dll` | The NDI 6 runtime, copied in by the pack. |
 | `Processing.NDI.Lib.Licenses.txt` | The NDI licence text, next to the DLL. The pack fails without it. |
-| `NOTICE` | The project's third-party credits, including NDI. |
+| `NOTICE` | The project's third-party credits, including NDI and the perception models. |
+| `Models/` | The two open-mmlab ONNX perception models, their `provenance.json`, `LICENSES.md` and `LICENSE-APACHE-2.0.txt`. The pack verifies each model's SHA-256 against the provenance manifest. |
 | `templates/config.example.json` | The commented config example. |
 | `templates/calibration/cameras.json` | The all-null calibration template, generated from `calibration/cameras.json` with every measured field reset. A calibrated repository still packs. |
 | `version.txt` | The SemVer version, one line. |
@@ -49,6 +50,8 @@ The pack checks before it publishes, and stops if any of these is wrong:
   `C:\Program Files\NDI\NDI 6 Tools\Runtime`); when `-NdiSource` is given it is the only source used;
 - `Processing.NDI.Lib.Licenses.txt` is missing from the same folder;
 - `NOTICE`, the config example or `calibration/cameras.json` is missing;
+- a model in `src\ShoresVid.App\Models` is missing, its SHA-256 disagrees with `provenance.json`,
+  its licence is not Apache-2.0, or the licence documents are missing;
 - the calibration template cannot be generated (the source is not the shared shape);
 - the finished folder has anything under `prototypes\`, `tools\` or `spike\`.
 
