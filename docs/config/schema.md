@@ -55,11 +55,13 @@ A path to `calibration/cameras.json` in the shared shape documented in
 [`calibration/schema.md`](../../calibration/schema.md). The app validates that the file
 exists, parses as JSON, has `schemaVersion: 1` and a `cameras` array. At session start,
 `OperatorSession` loads the measurements through Core's `CalibrationSet` and injects that set into
-`CameraCommandService` for guarded Follow travel checks; a load failure (missing after validation,
-unreadable or malformed) logs `calibration.load.failed` with structured `path` and `reason` fields
-and leaves guarded steering refusing for want of calibration. The loader
-never substitutes reference defaults for a missing field; the Follow panel wiring arrives in a later
-ticket.
+`CameraCommandService` for guarded Follow travel checks and into the Follow runtime the Follow
+panel drives; a load failure (missing after validation, unreadable or malformed) logs
+`calibration.load.failed` with structured `path` and `reason` fields and leaves guarded steering
+and Follow refusing for want of calibration. The loader never substitutes reference defaults for a
+missing field: the Follow panel refuses a Camera whose calibration cannot drive it and names every
+missing field, and any geometry that rests on ADR 0005's declared estimate is labelled
+**estimated** on the screen.
 
 **Path resolution.** An absolute path is used as written. A relative path is resolved against the
 directory containing the config file, so `"calibration/cameras.json"` next to
@@ -83,10 +85,15 @@ fabricated count would be a false calibration claim. A config whose shots omit `
 as it did before the key existed. An invalid `size` value is rejected with the named error
 `config.shot.size-invalid`.
 
-The operator screen can append a shot to this array with its `Save shot` control. It writes the
-Camera on Next's current reported counts, refuses a blank or duplicate name, and replaces the file
-atomically so every other field stays as it was. That is the only write the app makes to
-`config.json`; it is a config edit, not a camera command.
+The operator screen can append a shot to this array with its `Save shot` control. It offers an
+optional Shot size (`full`, `waist`, `close`) that defaults to unset; a selected size is written as
+`size` with the Shot, and an unset choice writes no `size` key. It writes the Camera on Next's
+current reported counts, refuses a blank or duplicate name, and replaces the file atomically so
+every other field stays as it was. The guard learns the saved Shot immediately and the running
+Follow runtime reads the guard's reloaded list, so a saved size retargets Follow on a later manual
+zoom; a nearest Shot without a declared size keeps Follow's current Shot size and says
+**unchanged**. That is the only write the app makes to `config.json`; it is a config edit, not a
+camera command.
 
 ## `previews`
 

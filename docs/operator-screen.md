@@ -7,9 +7,10 @@ Ticket: [#16](https://github.com/booth-scc/ShoresVid/issues/16), part of the map
 [failure-states](operator-screen-failure-states.md).
 
 This is the production screen over the Core modules: switcher truth (#11), the camera transport
-(#12), the Actuation guard (#13), the safety work (#14) and NDI previews (#15). Its layout follows
-[the prototype](prototypes/operator-screen.md); its behaviour is the guard's, and the model is
-tested in [`tests/ShoresVid.App.Tests/Operator`](../tests/ShoresVid.App.Tests/Operator/).
+(#12), the Actuation guard (#13), the safety work (#14), NDI previews (#15) and the Follow runtime
+and perception (#35, #36). Its layout follows [the prototype](prototypes/operator-screen.md); its
+behaviour is the guard's and the Follow runtime's, and the model is tested in
+[`tests/ShoresVid.App.Tests/Operator`](../tests/ShoresVid.App.Tests/Operator/).
 
 It has **not** been run with a volunteer, at booth distance, or against an ATEM, a camera or an NDI
 source. Ticket [#8](https://github.com/booth-scc/ShoresVid/issues/8) still owns that protocol, and
@@ -24,13 +25,17 @@ its findings may change the layout and the confirmation model.
   size, wording and area, not a tint.
 - **Four source tiles** — `Cam-1`, `Cam-2S Maki`, `Cam-3`, `Cam-4`, in config order, each with its
   model, a mount label, its switcher input, a Preview (or a labelled placeholder), `LIVE`/`NEXT`
-  badges and the camera link state. The tile the controls are bound to carries
+  badges, the camera link state and a Follow line. A following Camera carries a `FOLLOWING` badge
+  (or `LOST` while its person is not in the Picture) and a plain state line: `Following`, `Lost —
+  holding the shot`, **estimated geometry**, or the plain stopped/unavailable reason. A fixed
+  source says `fixed source — never follows`. The tile the controls are bound to carries
   `THESE CONTROLS MOVE THIS CAMERA`; a fixed source carries
-  `NO CONTROLS — FIXED PICTURE` instead, so the Maki is never labelled as movable or as selected.
+  `NO CONTROLS — FIXED PICTURE` instead, so the Maki is never shown as movable or as a Camera.
 - **Controls panel** — the heading names the Camera the controls move (`· NEXT`, `· LIVE`, or
   `· LIVE — both sides of a transition`), with pan/tilt, zoom and the Shot grid from config.
-- **Follow space, reserved** — a panel that says Follow is not in this build. There is no Follow
-  button, badge or state.
+- **Follow panel** — one row per source: Start on the Camera on Next, Stop for every following
+  Camera, the state (Following, Lost, estimated geometry, stopped or unavailable reason), Shot size
+  and the manual Handoff wording. No sliders or tuning controls.
 - **One banner** at the top for the current primary failure, with the cause and what the volunteer
   can do. Everything else stays on its tile.
 
@@ -67,15 +72,20 @@ Shots come from `shots[]` in config, filtered to the Camera on Next. A Shot with
 shown as `Name — not saved yet` and cannot be pressed. The Maki has no shots because the type is
 `fixed` and the screen filters by camera id.
 
-**Saving a Shot.** The Shot grid has a name field and a `Save shot` button for the Camera on Next.
-It writes the reported pan/tilt/zoom into the config's `shots[]` through
+**Saving a Shot.** The Shot grid has a name field, an optional Shot size selector (`size: unset` by
+default, or `full`, `waist` or `close`) and a `Save shot` button for the Camera on Next.
+It writes the reported pan/tilt/zoom and, when selected, `size` into the config's `shots[]` through
 [`ShotStore`](../src/ShoresVid.Core/Configuration/ShotStore.cs): a temp file in the same folder,
 then a replace, so a failed write leaves the old config untouched and preserves every other field
 (including unknown keys). It refuses a blank or duplicate name, a fixed source, and a camera with
 no current reported position. It sends **no camera command** — the Actuation guard is not involved.
 The grid and the guard's shot list update in place, so the new Shot can be recalled without a
-restart. A Shot is saved from the camera's *current* position, so it is only meaningful after the
-camera has answered its position inquiry.
+restart; the running Follow runtime reads the guard's reloaded list on its next tick. A saved
+`size` lets a later manual zoom during Follow retarget the framing rule to that declared Shot size;
+a Shot with no declared size leaves the current Follow Shot size unchanged and says so. The
+end-to-end test saves a Close shot through the real guard and Follow runtime, zooms manually, and
+asserts the running Follow adopts Close. A Shot is saved from the camera's *current* position, so
+it is only meaningful after the camera has answered its position inquiry.
 
 ## What this ticket changed from the prototype
 
@@ -96,10 +106,52 @@ a command on it asks for confirmation; the screen never targets the outgoing cam
 confirmation is open, pressing any control (including a hold or `Save shot`) does not act and says
 *Finish or cancel the Live confirmation first.*; it never silently does nothing.
 
-**Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
-Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
-so. Follow's binding, guarded steering, stop path and shot-size retarget live in Core, waiting for
-their screen ticket.
+**Follow is on the screen.** The Follow panel drives the Core Follow runtime
+([`IFollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntimeTypes.cs)) through the session's
+`FollowRuntime`; the screen never sees a transport or a VISCA byte. The panel and the session are
+wired by ticket #36:
+
+- **Start** appears for the Camera on Next, and never for a fixed source (the Maki says
+  `fixed source — never follows` and has no Follow control). On Next alone it starts with no
+  confirmation. When that Camera is also Live (`Next == Live`, or during a transition) the runtime
+  returns the Actuation guard's `NeedsConfirmation`; the existing dialog renders the guard's
+  headline, detail and button labels **verbatim**. Cancel leaves the Camera untouched and starts
+  nothing; Confirm starts Follow through the runtime and **does not arm manual controls or a
+  hold**. A refusal starts nothing and shows the runtime's plain reason (offline or connecting
+  Camera, no reported position, calibration that cannot drive it with its missing fields named, no
+  fresh Picture, perception not ready or a missing/corrupt model, unknown switcher, or a refused
+  guard policy) on the notice line, the Follow panel row and the tile. Follow failures never raise
+  a blocking banner: manual controls, Previews and Shots keep working.
+- **Stop** appears for every following Camera — including one on Live that is no longer on Next
+  after a Cut or Fade — and needs **no confirmation**. The safety supervisor's stop notice names
+  the cause and delivery outcome (`Cam-3 stopped: the volunteer stopped Follow. The camera
+  acknowledged the stop.` or the undelivered transport reason). Stop is not blocked by an open
+  confirmation for another command.
+- **Per-Camera state** is on the panel row and the tile: `Follow` shows `Following`, `Lost — holding
+  the shot and waiting`, the Shot size, **estimated geometry** whenever ADR 0005's declared curve,
+  speed cap, assumed zoom direction or conservative horizon is in use, and a plain unavailable or
+  stopped reason. Leaving Next/Live clears the state and shows why (`LeftNextOrLive`); a perception
+  fault, offline Camera or unknown switcher also stops Follow and shows its cause.
+- **Handoff is two deliberate actions**: start Follow on the new Next, then stop the old Camera.
+  Nothing starts or stops automatically; two Cameras (Live and Next) can show Following at once
+  during Handoff. There are no tuning sliders or framing controls on the screen; the framing rule
+  in use is logged by the runtime at start.
+- **Session wiring and shutdown.** `OperatorSession` constructs `FollowRuntime` with the switcher,
+  `CameraCommandService`, `CameraSafetySupervisor`, the Preview engine's frame taps (the single
+  receiver per Camera, never a second receiver) and the pre-warmed perception engine. The ONNX
+  sessions are pre-warmed off the UI thread at startup; missing or corrupt models leave the rest of
+  the screen working with a named availability reason. On close the session stops and disposes the
+  Follow loops before the safety supervisor's `Quit` stop, then runs the existing switcher, command
+  service, perception and preview teardown inside the 2 s shutdown budget; the NDI hard-exit
+  behaviour is unchanged.
+- **Shot size.** `Save shot` offers optional `size` (`full`, `waist`, `close`) defaulting to unset,
+  writes it with the Shot to `config.json`, and reloads the guard's Shot list, which the running
+  Follow runtime reads. A later manual zoom keeps Follow running and retargets the nearest saved
+  Shot's declared size; when the nearest Shot has no declared size, Follow keeps its current size
+  and says **unchanged**.
+
+No ATEM, Camera, NDI source, GPU or volunteer has been used to verify the Follow panel yet; the
+Pilot judges it. The screen's claims are the offline tests listed below.
 
 **Next's copy names the Stream Deck.** The prototype said *goes Live only when you press CUT*. This
 screen has no CUT, so the sentence would point at a button that is not there. It now says the
@@ -122,8 +174,11 @@ lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, rep
 **200 ms** while held, and renews the lease every **100 ms** (10 Hz). The window's 50 ms timer pumps
 both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
 `WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`, `VolunteerStop`, `LeftNextOrLive`,
-`SwitcherUnknown`) ends the hold; the supervisor's stop is shown
-with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
+`SwitcherUnknown`, `PerceptionFault`) ends the hold; the supervisor's stop is shown
+with its own cause. Follow stops go through the same notice line: `VolunteerStop` (volunteer Stop,
+manual pan/tilt or Shot recall), `LeftNextOrLive`, `SwitcherUnknown`, `Offline`, `PerceptionFault`
+and `Quit` all produce `... stopped: <cause>. <delivery>` with the camera's acknowledgement or the
+reason it was not confirmed. A Live press that raises the confirmation abandons the hold immediately — nothing
 moved, so no stop is sent — and shows one dialog, never one per repeat. If a supervisor stop
 arrives while a nudge is in flight, that generation of the hold is finished: the screen starts no
 further nudge and never sends a `Released` stop over the supervisor's cause. It logs
@@ -173,10 +228,14 @@ error in `--monitor` also exits 2 before the app starts. A normal close logs `sh
 with the lifetime's code, normally 0.
 
 The window refreshes every 50 ms: it re-reads the switcher snapshot, each camera's link state, the
-preview sources, the pending confirmation's expiry and any safety-stop notices. Recovery is therefore
-visible without a refresh button. A background loop refreshes NDI discovery and restarts stopped
-receivers every five seconds. Shutdown unsubscribes the screen, disposes the safety supervisor (one
-`Quit` stop per Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service,
+preview sources, the Follow snapshots, the pending confirmation's expiry and any safety-stop
+notices. Recovery is therefore visible without a refresh button. A background loop refreshes NDI
+discovery and restarts stopped receivers every five seconds. `OperatorSession.Start` opens the
+preview engine and pre-warms perception off the UI thread, then wires the Follow runtime with the
+switcher, command service, safety supervisor, Preview frame taps and perception. Shutdown stops the
+preview discovery loop, disposes the Follow runtime (stopping and disposing its loops and
+perception workers), unsubscribes the screen, disposes the safety supervisor (one `Quit` stop per
+Camera inside its 2 s budget), stops the ATEM reader, disposes the camera service and perception,
 and shuts the preview engine down inside its bounded teardown wait. If an NDI runtime session was
 opened, the app then exits the process with `Environment.Exit` **after** the log is flushed — even
 when every destroy call returned — because the runtime can leave the process unable to exit on its
@@ -202,9 +261,27 @@ own (research §1). Without a runtime, a normal close returns the lifetime's 0.
   release on pointer-up, and no repeat after `LeaseLost`, `NextChanged` or `WentLive`; a stop that
   arrives during a nudge wins over release (no `Released` stop, logged cause) and sends nothing
   further; a Live press raising one confirmation and no repeat.
-- a Shot save using the reported position, the grid and the guard's shot list reloading in place, a
-  writer refusal shown rather than swallowed, and no save when the position is unavailable or the
-  panel is disabled.
+- a Shot save using the reported position, the optional Shot size defaulting to unset and being
+  written to the config and reloaded into the guard, the grid and the guard's shot list reloading
+  in place, a saved size retargeting a running Follow through the real guard and runtime on a later
+  manual zoom, a writer refusal shown rather than swallowed, and no save when the position is
+  unavailable or the panel is disabled.
+- the Follow panel replacing the placeholder (the Core logging tests pin the conservative
+  250 ms delay, like the declared curve, speed cap and assumed direction, in the **estimated**
+  state and logs); Start only on the Camera on Next; Start on Next with
+  no confirmation; Next == Live and transition starting through the guard's Live confirmation
+  rendered verbatim; Cancel as a no-op; Confirm starting through the Follow runtime without arming
+  manual controls; Stop offered for every following Camera including Live-not-Next with no
+  confirmation; Stop notice naming the supervisor's cause and delivery; Handoff as two deliberate
+  actions with two Cameras following at once; leaving Next/Live clearing the state and showing
+  why; the fixed Maki never offered Follow; Following, Lost, **estimated** geometry and plain
+  refusal reasons on the panel and tiles; refusal messages for offline Camera, calibration,
+  Picture, perception and unknown switcher while manual controls, Previews and Shots keep working;
+  and no tuning controls.
+- the session constructing the real `FollowRuntime` with the switcher, command service, safety
+  supervisor, Preview frame taps and perception; a refused start reaching the real runtime and
+  logging `follow.start.refused`; missing models leaving the screen open; and the Follow runtime
+  being disposed before the safety supervisor's `Quit` stop.
 - a control pressed while a confirmation is open showing the "finish or cancel" notice.
 - every control label being a signed raw count and never a direction.
 - recovery clearing each banner when its port reports healthy, and a stale picture being removed.
@@ -224,6 +301,9 @@ and offline behaviour. No guard policy, transport rule or config schema changed.
   camera offline, preview missing. If a volunteer cannot act on five banners, #8 should collapse
   them.
 - The nudge step sizes remain placeholders, and the Follow/Shot semantics behind the guard are
-  untested with a volunteer.
+  untested with a volunteer. The Follow panel has not been run against a Camera or the stage: its
+  behaviour is covered offline with fakes; the framing defaults are prototype placeholders, not
+  measured tuning; and any estimated geometry is labelled **estimated** rather than claimed as
+  measured.
 - The screen reads Live from the ATEM's program input; whether the stream follows that input is G8
   in [`companion/gaps.md`](companion/gaps.md), still to be confirmed at the switcher.

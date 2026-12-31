@@ -181,6 +181,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnStartFollowClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen)
+        {
+            await screen.StartFollowAsync();
+        }
+    }
+
+    private async void OnStopFollowClick(object? sender, RoutedEventArgs e)
+    {
+        if (Screen is { } screen &&
+            sender is Button { DataContext: FollowCameraViewModel row })
+        {
+            await screen.StopFollowAsync(row.CameraId);
+        }
+    }
+
     private async void OnConfirmClick(object? sender, RoutedEventArgs e)
     {
         if (Screen is { } screen)

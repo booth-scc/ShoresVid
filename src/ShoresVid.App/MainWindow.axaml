@@ -110,6 +110,12 @@
     <Style Selector="Border.badge.controlBadge">
       <Setter Property="Background" Value="#FFC107" />
     </Style>
+    <Style Selector="Border.badge.followBadge">
+      <Setter Property="Background" Value="#2E7D32" />
+    </Style>
+    <Style Selector="Border.badge.followBadge.lost">
+      <Setter Property="Background" Value="#EF6C00" />
+    </Style>
     <Style Selector="Border.badge TextBlock">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="FontWeight" Value="Bold" />
@@ -298,11 +304,19 @@
                   <TextBlock Text="{Binding PositionText}" FontSize="10" Foreground="#6F7B89"
                              TextWrapping="Wrap" />
                   <TextBlock Text="{Binding PreviewStatusText}" FontSize="9" Foreground="#5A6572" />
+                  <TextBlock Text="{Binding FollowText}" IsVisible="{Binding HasFollowText}"
+                             FontSize="10" Foreground="#A5D6A7" TextWrapping="Wrap" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="badge controlBadge" IsVisible="{Binding IsControlled}"
-                        VerticalAlignment="Top">
-                  <TextBlock Text="{Binding ControlMarker}" />
-                </Border>
+                <StackPanel Grid.Column="1" Spacing="4" HorizontalAlignment="Right"
+                            VerticalAlignment="Top">
+                  <Border Classes="badge controlBadge" IsVisible="{Binding IsControlled}">
+                    <TextBlock Text="{Binding ControlMarker}" />
+                  </Border>
+                  <Border Classes="badge followBadge" Classes.lost="{Binding IsLost}"
+                          IsVisible="{Binding HasFollowBadge}">
+                    <TextBlock Text="{Binding FollowBadgeText}" />
+                  </Border>
+                </StackPanel>
               </Grid>
             </Grid>
           </Border>
@@ -403,9 +417,13 @@
                          IsVisible="{Binding !Controls.HasShots}" FontSize="11"
                          Foreground="#6F7B89" />
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBox Width="240" PlaceholderText="Shot name"
+                <TextBox Width="200" PlaceholderText="Shot name"
                          Text="{Binding Controls.NewShotName, Mode=TwoWay}"
                          IsEnabled="{Binding Controls.IsEnabled}" />
+                <ComboBox Width="130"
+                          ItemsSource="{Binding Controls.ShotSizeChoices}"
+                          SelectedIndex="{Binding Controls.SelectedShotSizeIndex, Mode=TwoWay}"
+                          IsEnabled="{Binding Controls.IsEnabled}" />
                 <Button Content="Save shot"
                         IsEnabled="{Binding Controls.IsEnabled}"
                         Click="OnSaveShotClick" />
@@ -430,14 +448,52 @@
       </Border>
 
       <Border Grid.Column="1" Classes="panel">
-        <StackPanel Spacing="8">
-          <TextBlock Text="FOLLOW — reserved" FontSize="18" FontWeight="Bold"
-                     Foreground="#8A94A3" />
-          <TextBlock FontSize="12" Foreground="#7A8593" TextWrapping="Wrap"
-                     Text="Follow belongs to a Camera and runs only while that Camera is Next or Live. The perception runtime is not part of this build, so there is no Follow button here — the space is reserved rather than shown as a dead control." />
-          <TextBlock FontSize="11" Foreground="#5A6572" TextWrapping="Wrap"
-                     Text="Follow will return in its own ticket. Nothing on this screen claims it is running." />
-        </StackPanel>
+        <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+          <TextBlock Text="{Binding Follow.Heading}" FontSize="18" FontWeight="Bold" />
+          <TextBlock Grid.Row="1" Text="{Binding Follow.GuidanceText}" FontSize="11"
+                     Foreground="#8A94A3" TextWrapping="Wrap" />
+          <Border Grid.Row="2" IsVisible="{Binding Follow.HasMessage}"
+                  Background="#332A0B" BorderBrush="#FFB300" BorderThickness="1"
+                  CornerRadius="6" Padding="8">
+            <TextBlock Text="{Binding Follow.Message}" FontSize="11" FontWeight="Bold"
+                       Foreground="#FFD180" TextWrapping="Wrap" />
+          </Border>
+          <ScrollViewer Grid.Row="3">
+            <ItemsControl ItemsSource="{Binding Follow.Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="operator:FollowCameraViewModel">
+                  <Border Background="#0B1118" BorderBrush="#223041" BorderThickness="1"
+                          CornerRadius="8" Padding="8" Margin="0,0,0,6">
+                    <StackPanel Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                        <StackPanel>
+                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" />
+                          <TextBlock Text="{Binding RoleText}" FontSize="10" Foreground="#8A94A3" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Start" FontSize="12" Padding="10,6"
+                                IsVisible="{Binding ShowsStart}" Click="OnStartFollowClick" />
+                        <Button Grid.Column="2" Content="Stop" FontSize="12" Padding="10,6"
+                                IsVisible="{Binding ShowsStop}" Click="OnStopFollowClick" />
+                      </Grid>
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Border Classes="badge followBadge" Classes.lost="{Binding IsLost}"
+                                IsVisible="{Binding HasBadge}">
+                          <TextBlock Text="{Binding BadgeText}" />
+                        </Border>
+                        <TextBlock Text="{Binding EstimatedText}" IsVisible="{Binding ShowEstimated}"
+                                   FontSize="11" FontWeight="Bold" Foreground="#FFCC80"
+                                   VerticalAlignment="Center" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#C8D0D8"
+                                 TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding ShotSizeText}" FontSize="10" Foreground="#9AA4AE" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
       </Border>
     </Grid>
 

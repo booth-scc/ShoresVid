@@ -18,9 +18,11 @@ in each direction parses the committed file. Core's `CalibrationSet` is the prod
 reader: it never substitutes `referenceDefaults` for Follow, so a `null` stays missing and the
 Follow drive gate names every missing field. The loader, drive gate and framing controller are
 implemented and tested offline in Core (#30); the operator session loads the calibration file named
-by `calibrationFile` at startup and injects the `CalibrationSet` into the camera command service,
-whose guard uses it for guarded travel checks (#31). The Follow panel/runtime arrive in later
-tickets ([operator-screen](../docs/operator-screen.md)).
+by `calibrationFile` at startup and injects the `CalibrationSet` into the camera command service
+for guarded travel checks (#31) and into the Follow runtime the Follow panel drives (#35, #36). The
+Follow panel refuses a Camera whose calibration cannot drive it with every missing field named,
+and labels **estimated** geometry rather than measured
+([operator-screen](../docs/operator-screen.md)).
 
 ## Units
 
@@ -62,7 +64,9 @@ declared (`speedEstimate`). `CameraCalibration.CanDrive` and `MissingMeasuredFie
 `src/ShoresVid.Core/Follow` are that gate (the prototype mirrors them for layout);
 `UsesEstimatedGeometry` says the drive rested on a declared value rather than a measurement, and
 `EstimatedFields` records each declared field with its source (a speed field supplied by
-`speedEstimate` is listed as `speedEstimate.<field>`, so a measured field is not marked estimated).
+`speedEstimate` is listed as `speedEstimate.<field>`, so a measured field is not marked estimated;
+a null `latencyMs.commandToMotion` is listed as `latencyMs.commandToMotion` because Follow uses
+ADR 0005's conservative 250 ms delay, and a measured delay clears it).
 `MissingMeasuredFields` names whatever is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a positive measured `speed`
 wins per field over `speedEstimate`; a non-positive measured speed is treated as absent for fallback, and kept only when no positive estimate exists; `referenceDefaults` and any placeholder are for layout only.
 The estimate is the **only** allowed substitute, and it is always labelled (ADR 0005).

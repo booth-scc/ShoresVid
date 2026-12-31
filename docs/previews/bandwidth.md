@@ -25,7 +25,11 @@ geometry is measured, but it is **not yet a measurement of the BirdDog install**
 | receiver name | `ShoresVid <camera id> preview` | identifies the receiver in NDI diagnostics |
 
 Each Camera's source is the exact `cameras[].ndiName`. There is one receiver per Camera, opened
-when its Preview starts and destroyed when it stops.
+when its Preview starts and destroyed when it stops. Each receiver also feeds a bounded
+latest-frame tap (`PreviewFrameTap`) with a copy of at most one frame, so a following Camera's
+perception reads the same 640×360 Preview without opening a second receiver; the tile keeps its own
+pooled frame. That extra copy is at most 0.88 MiB per received frame (~26 MiB/s per Camera at 30 fps
+— **estimate** from the measured geometry); Cameras that are not following run no inference on it.
 
 When a session that opened the runtime shuts down, the receivers and discovery are destroyed on a
 bounded-wait thread and the app then exits the process after its safety stops and log flush. The
@@ -118,7 +122,8 @@ other three stay proxies.
 | --- | ---: | --- |
 | Receive CPU | ~4.4 % of one core | **measured** (1.1 % × 4) |
 | Unpacked buffer copies | ~106 MiB/s | **estimate** from the measured 0.88 MiB/frame |
-| Pooled frame memory in flight | one frame per active Preview, plus one held by the consumer: 0.88 MiB each at 640×360 BGRA | **measured** geometry |
+| Pooled frame memory in flight | one frame per active Preview, plus one bounded tap frame and one held by the consumer: 0.88 MiB each at 640×360 BGRA | **measured** geometry |
+| Latest-frame tap copy | ≤ 0.88 MiB per frame ≈ 26 MiB/s per active Preview at 30 fps | **estimate** from the measured geometry |
 | Discovery | one finder, 206–320 ms at startup | **measured** |
 
 This leaves the GPU free for Follow's 5.0 ms p50 / 5.7 ms p95 per-camera frame (research §2) and

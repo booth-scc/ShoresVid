@@ -48,13 +48,16 @@ in the app composition test. The production App assembly is not a friend.
   pan/tilt nudge or Shot recall ends that Camera's Follow and sends an explicit stop with the
   `VolunteerStop` cause; a manual zoom keeps it running and retargets the nearest saved Shot's
   declared `size` (`full`, `waist`, `close`), or keeps the current size and says **unchanged** when
-  that Shot has no declared size. "Nearest saved Shot" is the prototype's model, not a rule invented
-  here: see [`prototypes/operator-screen.md`](prototypes/operator-screen.md) §"The model the screen
-  is testing", item 5. The guard exposes the following state (`FollowShot`, `FollowShotSize`) to the
-  Follow runtime; both are internal. Starting Follow on Live takes the same confirmation (ADR 0004),
-  on Next it does not. A Camera left behind by a Cut or staging change ends Follow and is stopped
-  with `LeftNextOrLive`; an unknown or disconnected switcher ends Follow and stops it with
-  `SwitcherUnknown`. A command prune fallback also logs the same `actuation.follow.stopped` event.
+  that Shot has no declared size. The operator screen's `Save shot` offers that optional size
+  (`size` defaults to unset) and reloads the guard's Shot list, so a saved size retargets Follow on
+  a later manual zoom without a restart. "Nearest saved Shot" is the prototype's model, not a rule
+  invented here: see [`prototypes/operator-screen.md`](prototypes/operator-screen.md) §"The model
+  the screen is testing", item 5. The guard exposes the following state (`FollowShot`,
+  `FollowShotSize`) to the Follow runtime; both are internal. Starting Follow on Live takes the
+  same confirmation (ADR 0004), on Next it does not. A Camera left behind by a Cut or staging
+  change ends Follow and is stopped with `LeftNextOrLive`; an unknown or disconnected switcher ends
+  Follow and stops it with `SwitcherUnknown`. A command prune fallback also logs the same
+  `actuation.follow.stopped` event.
 - **Follow steering** has its own entry point: exempt from the confirmation, but refused unless the
   Camera is following, is Next or Live, the switcher is usable, the Camera is online and the target
   is inside the calibrated travel. Travel comes from the Camera's calibration, not raw wire limits:
@@ -71,8 +74,18 @@ in the app composition test. The production App assembly is not a friend.
 - **Stop Follow** always passes without a confirmation, including a following Camera on Live that is
   not on Next. It ends the binding and sends the explicit stop with cause `VolunteerStop`, reporting
   the delivery outcome rather than assuming it. Every Follow ending writes one structured
-  `safety.stop` event carrying the cause (`VolunteerStop`, `LeftNextOrLive`, `SwitcherUnknown`, or the
-  reused `Offline` and `Quit`).
+  `safety.stop` event carrying the cause (`VolunteerStop`, `LeftNextOrLive`, `SwitcherUnknown`, the
+  runtime's `PerceptionFault`, or the reused `Offline` and `Quit`).
+- **The operator screen drives the guard only through its ports.** The Follow panel calls
+  `IFollowRuntime` (the session's `FollowRuntime`) for Start, Confirm, Cancel and Stop; the runtime
+  calls `CameraCommandService` for the guard's policy, and manual controls call the same service
+  through `ICameraCommands`. Start on the Camera on Next starts without confirmation; Start when
+  that Camera is also Live (`Next == Live` or a transition) returns the guard's confirmation, which
+  the screen renders verbatim. Cancel is the guard's no-op and promises nothing moved; Confirm
+  starts Follow without arming manual controls. Stop is reachable for every following Camera
+  (including Live-not-Next), needs no confirmation and shows the supervisor's cause and delivery
+  outcome in the notice. The screen never sees a transport or VISCA byte and has no Follow tuning
+  controls.
 
 ## Units and copy
 
@@ -106,9 +119,11 @@ by parsing prose.
 ## What is not here
 
 No ATEM client, no camera and no volunteer were involved; the tests use a fake `ISwitcherState`,
-fake transports and a manual `TimeProvider`. There is no perception runtime behind Follow yet; the
-binding, steering, stop path and safety causes are the seam the Follow runtime ticket will drive.
-One confirmation may be waiting at a time; issuing another replaces it. The guard is a library
-seam; the operator screen
-([#16](https://github.com/booth-scc/ShoresVid/issues/16), [`operator-screen.md`](operator-screen.md))
-drives it through `CameraCommandService` and reads camera link state, never a transport.
+fake transports and a manual `TimeProvider`. The Core Follow runtime
+([`FollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntime.cs)) drives the binding, steering,
+stop path and safety causes over the guard's entry points; it never bypasses the guard. One
+confirmation may be waiting at a time; issuing another replaces it. The guard is a library seam;
+the operator screen ([#16](https://github.com/booth-scc/ShoresVid/issues/16),
+[`operator-screen.md`](operator-screen.md)) drives manual commands through `CameraCommandService`
+and Follow through `IFollowRuntime` (which calls the same service), and reads camera link state
+and Follow snapshots; it never sees a transport.

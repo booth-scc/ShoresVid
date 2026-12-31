@@ -78,7 +78,16 @@ public sealed class CameraCommandService : IAsyncDisposable
     /// <summary>The transports and guard bindings the safety supervisor shares; never public.</summary>
     internal IReadOnlyDictionary<string, ICameraTransport> Transports => _transports;
 
+    /// <summary>
+    /// Raised after this service has reacted to a Camera link state change. The Follow runtime
+    /// observes this seam instead of reaching for the transports, so it owns no transport.
+    /// </summary>
+    internal event EventHandler<CameraStateChangedEventArgs>? CameraConnectionChanged;
+
     internal CameraConfig Camera(string cameraId) => _guard.Camera(cameraId);
+
+    /// <summary>The saved Shot the guard currently knows, so Follow reads the same reloaded list.</summary>
+    internal ShotConfig? Shot(string shotId) => _guard.Shot(shotId);
 
     internal bool IsFollowing(string cameraId) => _guard.IsFollowing(cameraId);
 
@@ -90,6 +99,8 @@ public sealed class CameraCommandService : IAsyncDisposable
     internal string? FollowShot(string cameraId) => _guard.FollowShot(cameraId);
 
     internal ShotSize? FollowShotSize(string cameraId) => _guard.FollowShotSize(cameraId);
+
+    internal FollowEndInfo? LastFollowEnd(string cameraId) => _guard.LastFollowEnd(cameraId);
 
     /// <summary>
     /// The safety supervisor attaches itself as the owner of Follow stop causes. Without one (the
@@ -121,8 +132,9 @@ public sealed class CameraCommandService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells the guard about a Shot that was just saved, so recall works without a restart. It
-    /// moves no camera and bypasses no policy: the next recall is still evaluated normally.
+    /// Tells the guard about a Shot that was just saved, so recall works without a restart and the
+    /// Follow runtime sees the same Shot list on its next tick. It moves no camera and bypasses no
+    /// policy: the next recall is still evaluated normally.
     /// </summary>
     public void ReloadShots(IReadOnlyList<ShotConfig> shots) => _guard.ReplaceShots(shots);
 
@@ -281,8 +293,24 @@ public sealed class CameraCommandService : IAsyncDisposable
     /// Stops Follow always: no confirmation, whatever the switcher or camera state. It ends the
     /// Follow binding and sends the explicit stop with cause VolunteerStop, reporting delivery.
     /// </summary>
-    public async Task<CommandOutcome> StopFollowAsync(
+    public Task<CommandOutcome> StopFollowAsync(
         string cameraId,
+        CancellationToken cancellationToken = default) =>
+        StopFollowForCauseAsync(
+            cameraId,
+            SafetyStopCause.VolunteerStop,
+            "the volunteer stopped Follow",
+            cancellationToken);
+
+    /// <summary>
+    /// Ends Follow with a named cause and sends the explicit stop through the same path as
+    /// <see cref="StopFollowAsync"/>. Used by the Follow runtime for a perception fault; always
+    /// permitted, no confirmation.
+    /// </summary>
+    internal async Task<CommandOutcome> StopFollowForCauseAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        string reason,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
@@ -291,17 +319,17 @@ public sealed class CameraCommandService : IAsyncDisposable
             camera.Kind != CameraKind.Ptz ||
             !_transports.ContainsKey(cameraId))
         {
-            var reason = camera is null
+            var refusal = camera is null
                 ? $"Refused: there is no camera '{cameraId}' in the configuration. Nothing was sent."
                 : $"Refused: {camera.Name} is a fixed source, so it has no camera controls. Nothing was sent.";
-            return new CommandOutcome.Refused(reason);
+            return new CommandOutcome.Refused(refusal);
         }
 
         var phase = _switcher.Current.Phase.ToString();
         var wasFollowing = _guard.EndFollow(
             cameraId,
-            SafetyStopCause.VolunteerStop,
-            "the volunteer stopped Follow",
+            cause,
+            reason,
             phase,
             queueStop: false);
 
@@ -312,9 +340,9 @@ public sealed class CameraCommandService : IAsyncDisposable
                 []);
         }
 
-        var stop = await StopForCauseAsync(cameraId, SafetyStopCause.VolunteerStop, cancellationToken)
+        var stop = await StopForCauseAsync(cameraId, cause, cancellationToken)
             .ConfigureAwait(false);
-        return StopOutcomeToCommand(camera.Name, SafetyStopCause.VolunteerStop, stop);
+        return StopOutcomeToCommand(camera.Name, cause, stop);
     }
 
     /// <summary>
@@ -366,24 +394,28 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     private void OnCameraStateChanged(object? sender, CameraStateChangedEventArgs change)
     {
-        if (Volatile.Read(ref _disposed) != 0 ||
-            change.Current != CameraConnectionState.Offline ||
-            sender is not ICameraTransport transport)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
-        var cameraId = transport.CameraId;
-        if (_guard.IsFollowing(cameraId) &&
-            _guard.EndFollow(
-                cameraId,
-                SafetyStopCause.Offline,
-                "the camera went offline",
-                _switcher.Current.Phase.ToString(),
-                queueStop: false))
+        if (change.Current == CameraConnectionState.Offline &&
+            sender is ICameraTransport transport)
         {
-            DispatchStopForCause(cameraId, SafetyStopCause.Offline);
+            var cameraId = transport.CameraId;
+            if (_guard.IsFollowing(cameraId) &&
+                _guard.EndFollow(
+                    cameraId,
+                    SafetyStopCause.Offline,
+                    "the camera went offline",
+                    _switcher.Current.Phase.ToString(),
+                    queueStop: false))
+            {
+                DispatchStopForCause(cameraId, SafetyStopCause.Offline);
+            }
         }
+
+        CameraConnectionChanged?.Invoke(this, change);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 
 namespace ShoresVid.App.Operator;
 
@@ -27,6 +28,10 @@ public sealed class SourceTileViewModel : ObservableObject
     private string _statusText = "control link not reported";
     private string _positionText = "position not reported";
     private string _previewStatusText = "";
+    private bool _isFollowing;
+    private bool _isLost;
+    private string _followBadgeText = "";
+    private string _followText = "";
 
     public SourceTileViewModel(CameraConfig camera)
     {
@@ -111,6 +116,48 @@ public sealed class SourceTileViewModel : ObservableObject
         private set => Set(ref _previewStatusText, value);
     }
 
+    /// <summary>True while this Camera is following, including the Lost hold state.</summary>
+    public bool IsFollowing
+    {
+        get => _isFollowing;
+        private set
+        {
+            if (Set(ref _isFollowing, value))
+            {
+                Notify(nameof(HasFollowBadge));
+            }
+        }
+    }
+
+    public bool IsLost
+    {
+        get => _isLost;
+        private set => Set(ref _isLost, value);
+    }
+
+    public string FollowBadgeText
+    {
+        get => _followBadgeText;
+        private set => Set(ref _followBadgeText, value);
+    }
+
+    public bool HasFollowBadge => _isFollowing;
+
+    /// <summary>Plain Follow state for the tile: Following, Lost, estimated, stopped or why it is unavailable.</summary>
+    public string FollowText
+    {
+        get => _followText;
+        private set
+        {
+            if (Set(ref _followText, value))
+            {
+                Notify(nameof(HasFollowText));
+            }
+        }
+    }
+
+    public bool HasFollowText => _followText.Length > 0;
+
     public PictureViewModel Picture { get; } = new();
 
     internal void Apply(
@@ -131,5 +178,22 @@ public sealed class SourceTileViewModel : ObservableObject
         StatusText = statusText;
         PositionText = positionText;
         PreviewStatusText = previewStatusText;
+    }
+
+    internal void ApplyFollow(FollowCameraState state)
+    {
+        if (IsFixed)
+        {
+            IsFollowing = false;
+            IsLost = false;
+            FollowBadgeText = "";
+            FollowText = "fixed source — never follows";
+            return;
+        }
+
+        IsFollowing = state.IsFollowing;
+        IsLost = state.State == FollowState.Lost;
+        FollowBadgeText = FollowDisplay.Badge(state);
+        FollowText = FollowDisplay.TileText(state);
     }
 }

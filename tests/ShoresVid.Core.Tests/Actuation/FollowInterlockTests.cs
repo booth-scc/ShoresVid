@@ -142,6 +142,32 @@ public class FollowInterlockTests
     }
 
     [Fact]
+    public async Task A_shot_size_reloaded_after_a_save_retargets_Follow_on_a_later_manual_zoom()
+    {
+        var shots = new[]
+        {
+            new ShotConfig("plain", GuardFixture.Cam3, "Plain", 400, 500, 700),
+        };
+        var fixture = new GuardFixture(live: 1, next: 3, shots: shots);
+        await fixture.Service.StartFollowAsync(GuardFixture.Cam3);
+
+        // The screen saves a Shot with a declared size and reloads the list into the guard.
+        var saved = new ShotConfig("saved", GuardFixture.Cam3, "Saved close", 500, 600, 710, ShotSize.Close);
+        fixture.Service.ReloadShots([.. shots, saved]);
+
+        // Current zoom is 700; +50 targets 750, whose nearest saved Shot is the new one at 710.
+        var outcome = await fixture.Service.ZoomAsync(GuardFixture.Cam3, 50);
+
+        var applied = Assert.IsType<CommandOutcome.Applied>(outcome);
+        Assert.Contains("Saved close", applied.Message);
+        Assert.Contains("close", applied.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(fixture.Service.IsFollowing(GuardFixture.Cam3));
+        Assert.Equal("saved", fixture.Service.FollowShot(GuardFixture.Cam3));
+        Assert.Equal(ShotSize.Close, fixture.Service.FollowShotSize(GuardFixture.Cam3));
+        Assert.Equal(0, fixture.Cam3Transport.StopCalls);
+    }
+
+    [Fact]
     public async Task Follow_steering_on_Live_is_exempt_from_the_confirmation()
     {
         var fixture = new GuardFixture(live: 1, next: 3);

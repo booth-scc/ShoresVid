@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
@@ -45,6 +46,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     private readonly bool _configValid;
     private readonly ISafetyStops? _safetyStops;
     private readonly IAppLog? _log;
+    private readonly IFollowRuntime? _follow;
     private readonly ConcurrentQueue<SafetyStopOutcome> _safetyNotices = new();
 
     private readonly Dictionary<string, PreviewFrame?> _heldFrames = new(StringComparer.Ordinal);
@@ -84,7 +86,8 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         string? appVersion = null,
         ISafetyStops? safetyStops = null,
         IShotWriter? shotWriter = null,
-        IAppLog? log = null)
+        IAppLog? log = null,
+        IFollowRuntime? follow = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
         ArgumentNullException.ThrowIfNull(configErrors);
@@ -109,6 +112,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _safetyStops = safetyStops;
         _shotWriter = shotWriter;
         _log = log;
+        _follow = follow;
 
         if (safetyStops is not null)
         {
@@ -132,6 +136,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             "NOT LIVE — the congregation sees this only after a cut on the Stream Deck");
 
         Controls = new ControlsPanelViewModel();
+        Follow = new FollowPanelViewModel(config?.Cameras);
 
         Refresh();
     }
@@ -151,6 +156,11 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     public MonitorViewModel Next { get; }
 
     public ControlsPanelViewModel Controls { get; }
+
+    public FollowPanelViewModel Follow { get; }
+
+    /// <summary>The Follow runtime port the screen drives; exposed internally to application tests.</summary>
+    internal IFollowRuntime? FollowPort => _follow;
 
     public FailureBanner? Banner
     {
@@ -224,6 +234,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         ApplyMonitors(snapshot, liveCamera, nextCamera);
         ApplyTiles(snapshot, statuses, usable, nextCamera);
         ApplyControls(snapshot, statuses, usable, nextCamera);
+        ApplyFollow(snapshot, usable, nextCamera);
 
         ExpireConfirmationIfNeeded();
         DrainSafetyNotices();
@@ -239,6 +250,115 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
 
     public Task RecallAsync(string shotId) =>
         SendAsync((commands, cameraId) => commands.RecallAsync(cameraId, shotId));
+
+    /// <summary>
+    /// Starts Follow on the Camera on Next through the Follow runtime. On Next alone it starts with
+    /// no confirmation; when that Camera is also Live (Next == Live or a transition) the runtime
+    /// returns the Actuation guard's confirmation, which the screen shows verbatim. A refusal
+    /// starts nothing and its plain reason is shown on the panel, the tile and the notice.
+    /// </summary>
+    public async Task StartFollowAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_pendingConfirmation is not null)
+        {
+            NoticeText = ConfirmationOpenNotice;
+            Refresh();
+            return;
+        }
+
+        var snapshot = _switcher.Current;
+
+        if (!_configValid || _config is null)
+        {
+            NoticeText = "The config file is invalid, so Follow cannot start.";
+            Refresh();
+            return;
+        }
+
+        if (_follow is null)
+        {
+            NoticeText = "Follow is not available in this build.";
+            Refresh();
+            return;
+        }
+
+        if (!snapshot.IsUsable)
+        {
+            NoticeText = FollowMessage(snapshot, usable: false, nextCamera: null);
+            Refresh();
+            return;
+        }
+
+        var nextCamera = FindCamera(snapshot.Next);
+        if (nextCamera is null)
+        {
+            NoticeText = FollowMessage(snapshot, usable: true, nextCamera: null);
+            Refresh();
+            return;
+        }
+
+        if (nextCamera.Kind == CameraKind.Fixed)
+        {
+            NoticeText = $"{nextCamera.Name} is a fixed source, so Follow is not available. Nothing was sent.";
+            Refresh();
+            return;
+        }
+
+        CommandOutcome outcome;
+        try
+        {
+            outcome = await _follow.StartAsync(nextCamera.Id).ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            NoticeText = $"Follow could not start: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        Accept(outcome);
+        Refresh();
+    }
+
+    /// <summary>
+    /// Stops Follow on any following Camera, including one on Live that is not on Next. It needs no
+    /// confirmation and is not blocked by an open confirmation for another command; a running
+    /// Follow always has to be stoppable immediately.
+    /// </summary>
+    public async Task StopFollowAsync(string cameraId)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(cameraId))
+        {
+            return;
+        }
+
+        if (_follow is null)
+        {
+            NoticeText = "Follow is not available in this build.";
+            Refresh();
+            return;
+        }
+
+        CommandOutcome outcome;
+        try
+        {
+            outcome = await _follow.StopAsync(cameraId).ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            NoticeText = $"Follow could not be stopped: {exception.Message}";
+            Refresh();
+            return;
+        }
+
+        NoticeText = outcome is CommandOutcome.Refused refused ? refused.Reason : outcome.Message;
+        Refresh();
+    }
 
     public Task TiltPositiveAsync() => NudgeAsync(0, TiltStep);
 
@@ -494,14 +614,41 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
     /// <summary>Accepts the waiting confirmation and applies exactly the command it named.</summary>
     public async Task ConfirmAsync()
     {
-        if (_pendingConfirmation is not { } pending || _commands is null)
+        if (_pendingConfirmation is not { } pending)
         {
             return;
         }
 
         PendingConfirmation = null;
-        var outcome = await _commands.ConfirmAsync(pending.Token, pending.CameraId, pending.Command)
-            .ConfigureAwait(true);
+        CommandOutcome outcome;
+        try
+        {
+            if (pending.Command is StartFollowCommand && _follow is not null)
+            {
+                // Follow confirms through the runtime so the session starts; it never arms a hold
+                // or a manual control on the Live Camera.
+                outcome = await _follow
+                    .ConfirmStartAsync(pending.Token, pending.CameraId, pending.Command)
+                    .ConfigureAwait(true);
+            }
+            else if (_commands is not null)
+            {
+                outcome = await _commands
+                    .ConfirmAsync(pending.Token, pending.CameraId, pending.Command)
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            NoticeText = $"The command failed: {exception.Message}";
+            Refresh();
+            return;
+        }
+
         Accept(outcome);
         Refresh();
     }
@@ -517,7 +664,15 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _commands?.Cancel(pending.Token);
+        if (pending.Command is StartFollowCommand && _follow is not null)
+        {
+            _follow.CancelStart(pending.Token);
+        }
+        else
+        {
+            _commands?.Cancel(pending.Token);
+        }
+
         PendingConfirmation = null;
         NoticeText = "Cancelled — nothing moved.";
         Refresh();
@@ -576,7 +731,12 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         ShotSaveResult result;
         try
         {
-            result = _shotWriter.Save(_configPath, cameraId, Controls.NewShotName, position);
+            result = _shotWriter.Save(
+                _configPath,
+                cameraId,
+                Controls.NewShotName,
+                position,
+                Controls.NewShotSize);
         }
         catch (Exception exception)
         {
@@ -595,6 +755,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
         _config = _config with { Shots = result.Shots };
         _commands.ReloadShots(result.Shots);
         Controls.NewShotName = "";
+        Controls.NewShotSize = null;
         NoticeText = result.Message;
         Refresh();
     }
@@ -765,19 +926,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             .FirstOrDefault(camera => string.Equals(camera.Id, outcome.CameraId, StringComparison.Ordinal))
             ?.Name ?? outcome.CameraId;
 
-        var cause = outcome.Cause switch
-        {
-            SafetyStopCause.Quit => "ShoresVid is closing",
-            SafetyStopCause.NextChanged => "the switcher moved Next to another camera",
-            SafetyStopCause.WentLive => "the camera went Live",
-            SafetyStopCause.LeaseLost => "the control stopped renewing",
-            SafetyStopCause.Released => "the control was released",
-            SafetyStopCause.Offline => "the camera's control link went offline",
-            SafetyStopCause.VolunteerStop => "the volunteer stopped Follow",
-            SafetyStopCause.LeftNextOrLive => "the camera is no longer on Next or Live",
-            SafetyStopCause.SwitcherUnknown => "the switcher state is unknown",
-            _ => "the camera was stopped",
-        };
+        var cause = SafetyStopText.Cause(outcome.Cause);
 
         var delivery = outcome.Delivery switch
         {
@@ -1148,6 +1297,79 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             fixedText,
             nextCamera is null ? "" : PositionText(status, isFixed),
             shots);
+    }
+
+    private void ApplyFollow(
+        SwitcherSnapshot snapshot,
+        bool usable,
+        CameraConfig? nextCamera)
+    {
+        var states = new Dictionary<string, FollowCameraState>(StringComparer.Ordinal);
+        if (_config is not null)
+        {
+            foreach (var camera in _config.Cameras)
+            {
+                states[camera.Id] = _follow?.Snapshot(camera.Id) ?? FollowCameraState.Off(camera.Id);
+            }
+        }
+
+        Follow.ApplyMessage(FollowMessage(snapshot, usable, nextCamera));
+        var canStartNow = _configValid &&
+                          _follow is not null &&
+                          usable &&
+                          nextCamera is not null &&
+                          nextCamera.Kind == CameraKind.Ptz;
+        Follow.Apply(
+            states,
+            switcherUsable: usable,
+            liveInputs: usable ? snapshot.LiveInputs : [],
+            nextInput: usable ? snapshot.Next : null,
+            canStartNow: canStartNow,
+            hasRuntime: _follow is not null);
+
+        foreach (var tile in Sources)
+        {
+            tile.ApplyFollow(
+                states.TryGetValue(tile.Id, out var state)
+                    ? state
+                    : FollowCameraState.Off(tile.Id));
+        }
+    }
+
+    private string FollowMessage(
+        SwitcherSnapshot snapshot,
+        bool usable,
+        CameraConfig? nextCamera)
+    {
+        if (!_configValid)
+        {
+            return "The config file is invalid, so Follow cannot start.";
+        }
+
+        if (_follow is null)
+        {
+            return "Follow is not available in this build.";
+        }
+
+        if (!usable)
+        {
+            return snapshot.Connection == SwitcherConnection.Connecting
+                ? "The switcher is connecting. Follow waits until Live and Next are known."
+                : "The switcher's Live and Next are unknown. Follow waits until it reconnects.";
+        }
+
+        if (nextCamera is null)
+        {
+            return "No configured Camera is on Next, so Follow has no Camera to start on. " +
+                   "A Follow on Live still continues.";
+        }
+
+        if (nextCamera.Kind == CameraKind.Fixed)
+        {
+            return $"{nextCamera.Name} is a fixed source, so Follow is not available on it.";
+        }
+
+        return "";
     }
 
     private string DisabledReason(

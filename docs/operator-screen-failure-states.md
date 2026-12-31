@@ -19,6 +19,7 @@ Only one primary banner is shown at a time. The order is explicit and covered by
 | 3 | Switcher transition | Banner; both sources carry LIVE on their tiles |
 | 4 | Camera offline or connecting | That camera's tile; its remembered position says `last known` |
 | 5 | Preview missing / no frames | That tile's labelled placeholder |
+| — | Follow unavailable or stopped | The Follow panel row, the tile's Follow line and the notice line; never a banner |
 
 A lower-priority state does not replace a higher one. A camera can be offline and a preview missing
 at once; the camera banner wins, and the tile still shows both facts.
@@ -189,11 +190,60 @@ right now, which is the preview version of a stale tally.
 refresh. If discovery or a receiver needs a restart, the session's background loop refreshes
 discovery and restarts stopped receivers every five seconds; the volunteer does nothing.
 
+## 6. Follow unavailable or stopped
+
+Follow has its own plain reasons on the Follow panel row, the tile's Follow line and the notice
+line; it never raises a blocking failure banner. Manual controls, Previews and Shots keep working
+when Follow cannot start or stops, so a perception, calibration or Picture fault for Follow does not
+take the rest of the screen down.
+
+**Start is refused with the runtime's reason, and nothing is sent, when:**
+
+| Cause | What the screen says (wording from the Follow runtime) |
+| --- | --- |
+| Switcher unknown, connecting or disconnected | The Follow panel says `The switcher is connecting. Follow waits until Live and Next are known.` or `The switcher's Live and Next are unknown. Follow waits until it reconnects.` Start is not offered; pressing the command path shows the same reason. |
+| No Camera on Next, or the Maki is on Next | `No configured Camera is on Next, so Follow has no Camera to start on. A Follow on Live still continues.` or `Cam-2S Maki is a fixed source, so Follow is not available on it.` The fixed source is never offered Start or Stop. |
+| Camera offline or connecting | `Refused: Follow on Cam-3 cannot start because the Camera is offline. Nothing was sent.` (or `still connecting`). |
+| No reported position | `Refused: Follow on Cam-3 cannot start because the Camera has not reported its position. Nothing was sent.` |
+| No calibration, no entry, or a calibration that cannot drive it | `Refused: Follow on Cam-3 cannot start because no calibration is loaded. Nothing was sent.` or the readiness sentence naming every missing field (`not measured: missing mount.inverted, …`). Never reference defaults. |
+| No usable Picture | `Refused: Follow on Cam-3 cannot start because the Picture is not receiving frames (no fresh Preview within 2 s). Nothing was sent.` |
+| Perception not ready | `Refused: Follow on Cam-3 cannot start because perception is still warming up (WarmingUp). Nothing was sent.` or the named `ModelMissing` / `ModelCorrupt` / `RuntimeUnavailable` / `Faulted` message with the model file and folder; when the models are missing or corrupt the rest of the screen still opens and works. |
+
+A refused start leaves the Camera untouched, starts no perception worker and shows the reason on
+the notice line, the Follow row and the tile. The panel row offers Start again so the Volunteer can
+retry after the port recovers.
+
+**While Follow is running:**
+
+- **Lost** — the bound person is not in the Picture (or is ambiguous): the panel and tile show
+  `Lost — holding the shot and waiting`, the reason, and **estimated geometry** when ADR 0005's
+  estimate is in use. Follow holds the pose and zoom with an explicit stop and never adopts a
+  different person; it resumes the same identity without a jump.
+- **Estimated geometry** — the word **estimated** appears on the panel row and the tile whenever
+  the lens curve, zoom direction, speed cap or conservative delay comes from a declared estimate.
+  A measured table wins over the estimate with no code change.
+- **Stopped by the system or the Volunteer** — the panel and tile clear the Following badge and say
+  why (`Follow stopped: …`): the volunteer's Stop, manual pan/tilt, Shot recall, leaving Next/Live
+  (`it is no longer on Next or Live after a Cut or staging change`), an offline Camera, an unknown
+  switcher, a perception fault, or quit. Queued motion never resumes on recovery.
+- **Stop notice** — the notice line names the safety supervisor's cause and the delivery outcome,
+  never a cause inferred from the last button:
+
+  > Cam-3 stopped: the volunteer stopped Follow. The camera acknowledged the stop.
+  >
+  > Cam-3 stopped: the camera is no longer on Next or Live. The camera acknowledged the stop.
+  >
+  > Cam-3 stopped: perception faulted while following. The stop was not confirmed: no reply to stop.
+
+**Clears.** A usable switcher, an online Camera with a reported position, a fresh Preview frame, a
+usable calibration and ready perception allow a fresh Start; a stopped Follow stays stopped until
+the Volunteer starts it again. The window re-reads every 50 ms.
+
 ## Recovery in one sentence
 
 Each state clears itself when its port reports healthy: the ATEM session resumes, a camera answers
-again, or a preview frame arrives. The window is a read model refreshed every 50 ms; there is no
-manual refresh, and nothing on screen has to be dismissed.
+again, a preview frame arrives, or perception finishes warming up. The window is a read model
+refreshed every 50 ms; there is no manual refresh, and nothing on screen has to be dismissed.
 
 ## Safety stops are not banners
 
@@ -205,5 +255,7 @@ happened once, and the supervisor says why.
 > Cam-3 stopped: the camera went Live. The stop was not confirmed: no reply to stop.
 
 A `Skipped` stop is not shown; nothing moved. The camera-offline banner and tile state are still
-driven by the camera port, so an offline stop usually appears beside them. See
+driven by the camera port, so an offline stop usually appears beside them. The Follow stop causes
+are the same notice path: `VolunteerStop`, `LeftNextOrLive`, `SwitcherUnknown`, `Offline`,
+`PerceptionFault` and `Quit` each name the cause and delivery outcome. See
 [`safety.md`](safety.md) for the causes and the supervisor's limits.

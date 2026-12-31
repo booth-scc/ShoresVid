@@ -11,10 +11,12 @@ stream or ATEM is involved. Every picture is a labelled offline placeholder, eve
 invented number, and Follow is a state machine without perception behind it.
 
 > **The production screen is [`docs/operator-screen.md`](../operator-screen.md).** It keeps this
-> layout and drops three things from the model below: clicking a tile no longer stages a source
-> (Companion keeps the switcher, ADR 0001), every Live command asks for its own confirmation rather
-> than one per takeover, and Follow is not exposed because the perception runtime is not in this
-> build. The prototype's protocol is still #8's; the production screen has not been volunteer-tested.
+> layout and changes the model below: clicking a tile no longer stages a source (Companion keeps
+> the switcher, ADR 0001), every Live command asks for its own confirmation rather than one per
+> takeover, and Follow is exposed in the Follow panel backed by the Core Follow runtime and
+> perception (ticket #36), labelled **estimated** where ADR 0005's estimate is in use. The
+> prototype's protocol is still #8's; the production screen has not been volunteer-tested and
+> Follow has not been verified on the rig.
 
 Vocabulary is the repository's: **Live**, **Next**, **Camera on Next**, **Camera on Live**, **Actuation
 guard**, **Shot**, **Follow**, **Volunteer** ([`GLOSSARY.md`](../../GLOSSARY.md)). Follow's operating

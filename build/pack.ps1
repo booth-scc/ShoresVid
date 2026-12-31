@@ -73,6 +73,15 @@ $requiredFiles = @(
     'ShoresVid.exe',
     'Processing.NDI.Lib.x64.dll',
     'Processing.NDI.Lib.Licenses.txt',
+    'onnxruntime.dll',
+    'onnxruntime_providers_shared.dll',
+    'DirectML.dll',
+    'Microsoft.ML.OnnxRuntime.dll',
+    'Licenses/ONNX-RUNTIME-LICENSE.txt',
+    'Licenses/ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt',
+    'Licenses/DIRECTML-LICENSE.txt',
+    'Licenses/DIRECTML-LICENSE-CODE.txt',
+    'Licenses/DIRECTML-THIRD-PARTY-NOTICES.txt',
     'NOTICE',
     'version.txt',
     'manifest.json',
@@ -302,6 +311,27 @@ foreach ($modelDoc in @('provenance.json', 'LICENSES.md', 'LICENSE-APACHE-2.0.tx
     $requiredFiles += "Models/$modelDoc"
 }
 
+$runtimeLicenceSource = Join-Path $repoRoot 'src\ShoresVid.App\Licenses'
+$runtimeLicenceFiles = @(
+    'ONNX-RUNTIME-LICENSE.txt',
+    'ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt',
+    'DIRECTML-LICENSE.txt',
+    'DIRECTML-LICENSE-CODE.txt',
+    'DIRECTML-THIRD-PARTY-NOTICES.txt'
+)
+foreach ($licenceFile in $runtimeLicenceFiles) {
+    if (-not (Test-Path -Path (Join-Path $runtimeLicenceSource $licenceFile) -PathType Leaf)) {
+        Fail "The runtime licences folder '$runtimeLicenceSource' is missing '$licenceFile'."
+    }
+}
+
+$coreProjectPath = Join-Path $repoRoot 'src\ShoresVid.Core\ShoresVid.Core.csproj'
+$coreProjectText = Get-Content -Path $coreProjectPath -Raw
+if ($coreProjectText.IndexOf('Microsoft.ML.OnnxRuntime.DirectML', [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+    $coreProjectText.IndexOf('1.24.4', [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+    Fail "ShoresVid.Core does not reference the pinned Microsoft.ML.OnnxRuntime.DirectML 1.24.4 package."
+}
+
 if ($ValidateOnly) {
     Write-Host "pack: OK (validation only) $calibrationSource"
     exit 0
@@ -408,6 +438,12 @@ foreach ($modelDoc in @('provenance.json', 'LICENSES.md', 'LICENSE-APACHE-2.0.tx
 }
 foreach ($modelFile in $modelFiles) {
     Copy-Item -Path (Join-Path $modelsSource $modelFile) -Destination (Join-Path $artifactModelsDir $modelFile) -Force
+}
+
+$artifactLicencesDir = Join-Path $artifactDir 'Licenses'
+New-Item -ItemType Directory -Path $artifactLicencesDir -Force | Out-Null
+foreach ($licenceFile in $runtimeLicenceFiles) {
+    Copy-Item -Path (Join-Path $runtimeLicenceSource $licenceFile) -Destination (Join-Path $artifactLicencesDir $licenceFile) -Force
 }
 
 $templateDir = Join-Path $artifactDir 'templates'

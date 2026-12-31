@@ -157,14 +157,15 @@ and re-run when it is healthy.
 
 Core's Follow calibration loader and framing controller are implemented and tested offline (#30). At
 startup the operator session loads the calibration file named by the config's `calibrationFile` and
-injects the resulting `CalibrationSet` into the camera command service, so guarded Follow steering
-can check calibrated travel (#31). If that file is missing after validation, unreadable or
-malformed at session start, the session logs `calibration.load.failed` with structured `path` and
-`reason` fields and continues without calibration; guarded Follow steering then refuses for want of
-calibration. The Follow panel and runtime arrive in later tickets: today's operator
-screen reserves the Follow space and runs no Follow, so no screen state yet says **estimated**
-([`operator-screen.md`](../operator-screen.md)). When the runtime lands, Core's Follow module treats
-the file for each camera as follows:
+injects the resulting `CalibrationSet` into the camera command service and the Follow runtime the
+operator screen drives, so guarded Follow steering and steering travel use the same file (#31,
+#35, #36). If that file is missing after validation, unreadable or malformed at session start, the
+session logs `calibration.load.failed` with structured `path` and `reason` fields and continues
+without calibration; guarded Follow steering and the Follow panel then refuse for want of
+calibration. The Follow panel shows the refusal reason, including every missing field, and says
+**estimated** whenever ADR 0005's declared estimate is used
+([`operator-screen.md`](../operator-screen.md)). Core's Follow module treats the file for each
+camera as follows:
 
 - **Unavailable:** when the Follow drive gate is missing any required measurement:
   `mount.positionSpace`, `mount.inverted`, both homes, pan/tilt `countsPerDegree` and end stops,
@@ -174,8 +175,8 @@ the file for each camera as follows:
   this camera's geometry.
 - **Estimated geometry (ADR 0005):** when `zoom.hfovDegrees` is empty but
   `zoom.hfovEstimateDegrees` is not, Core runs on the vendor-derived curve and marks the geometry
-  **estimated**; the estimated fields and their sources are recorded, and the Follow screen must
-  say **estimated** when it lands, not calibrated. `status: "partial"` with a mechanical-range
+  **estimated**; the estimated fields and their sources are recorded, and the Follow panel and
+  tiles say **estimated**, not measured or calibrated. `status: "partial"` with a mechanical-range
   derivation means the scale is assumed linear, not unavailable. A non-empty `zoom.hfovDegrees`
   table always wins over the declared curve, and measured speed wins per field over `speedEstimate`.
 - **Angle to counts:** `counts = angleDegrees × pan.countsPerDegree` (same for tilt), added to the

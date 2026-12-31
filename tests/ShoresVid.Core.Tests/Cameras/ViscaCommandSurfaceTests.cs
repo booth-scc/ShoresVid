@@ -76,7 +76,7 @@ public class ViscaCommandSurfaceTests
     [Fact]
     public void No_source_file_contains_an_undocumented_command_signature()
     {
-        var root = FindRepositoryRoot();
+        var root = TestRepository.Root;
         var offenders = new List<string>();
 
         foreach (var file in SourceFiles(root))
@@ -149,16 +149,4 @@ public class ViscaCommandSurfaceTests
         }
     }
 
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "ShoresVid.slnx")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("Could not find the repository root (ShoresVid.slnx) above the test output.");
-    }
 }
