@@ -14,7 +14,9 @@ public sealed class PreviewFrameTap : IDisposable
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _available = new(0, 1);
     private readonly Func<long> _nowTicks;
+    private readonly long _timestampFrequency;
     private PreviewFrame? _latest;
+    private long? _lastArrivalTicks;
     private long _publishedFrames;
     private long _replacedFrames;
     private long _staleFrames;
@@ -28,6 +30,7 @@ public sealed class PreviewFrameTap : IDisposable
         // PreviewFrame.ArrivalTicks is Stopwatch.GetTimestamp; TimeProvider.System uses the same
         // clock, and internal tests can supply a deterministic provider.
         _nowTicks = clock is null ? Stopwatch.GetTimestamp : clock.GetTimestamp;
+        _timestampFrequency = clock is null ? Stopwatch.Frequency : clock.TimestampFrequency;
     }
 
     public string CameraId { get; }
@@ -138,6 +141,7 @@ public sealed class PreviewFrameTap : IDisposable
             }
 
             _latest = copy;
+            _lastArrivalTicks = frame.ArrivalTicks;
             _publishedFrames++;
         }
 
@@ -151,6 +155,29 @@ public sealed class PreviewFrameTap : IDisposable
             {
                 // A previous signal is still pending; the slot already holds the latest frame.
             }
+        }
+    }
+
+    /// <summary>
+    /// True when this Camera's receiver has published a frame within <paramref name="maxAge"/>.
+    /// This does not consume the latest slot, so it can be checked before starting perception
+    /// without stealing the frame the perception worker will read.
+    /// </summary>
+    public bool HasFreshFrame(TimeSpan maxAge)
+    {
+        if (maxAge < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxAge));
+        }
+
+        lock (_gate)
+        {
+            if (_disposed || _lastArrivalTicks is not { } arrival)
+            {
+                return false;
+            }
+
+            return !IsStale(arrival, maxAge);
         }
     }
 
@@ -284,9 +311,9 @@ public sealed class PreviewFrameTap : IDisposable
             return true;
         }
 
-        // TimeSpan.Ticks is 100 ns; Stopwatch frequency is typically 10 MHz, but convert through
-        // seconds so a non-default frequency is also correct.
-        var ageSeconds = (double)ageTicks / Stopwatch.Frequency;
+        // Convert through seconds using the clock's timestamp frequency so a non-default
+        // frequency (or a deterministic test clock) is also correct.
+        var ageSeconds = (double)ageTicks / _timestampFrequency;
         return ageSeconds > maxAge.TotalSeconds;
     }
 }

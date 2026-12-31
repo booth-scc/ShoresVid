@@ -39,6 +39,7 @@ internal sealed class ActuationGuard
     private readonly Lock _gate = new();
     private readonly Dictionary<string, FollowBinding> _following = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SafetyStopCause> _lastEnded = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FollowEndInfo> _lastEndedInfo = new(StringComparer.Ordinal);
     private readonly List<EndedFollow> _endedFollows = [];
     private PendingConfirmation? _pending;
 
@@ -386,7 +387,17 @@ internal sealed class ActuationGuard
         {
             // Re-starting a running Follow keeps its retargeted shot instead of clearing it.
             _lastEnded.Remove(cameraId);
+            _lastEndedInfo.Remove(cameraId);
             _following.TryAdd(cameraId, new FollowBinding(null, null));
+        }
+    }
+
+    /// <summary>The last cause and reason that ended Follow on a Camera; read by the Follow runtime.</summary>
+    public FollowEndInfo? LastFollowEnd(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _lastEndedInfo.TryGetValue(cameraId, out var ended) ? ended : null;
         }
     }
 
@@ -407,6 +418,7 @@ internal sealed class ActuationGuard
 
             cameraName = _cameras.TryGetValue(cameraId, out var camera) ? camera.Name : cameraId;
             _lastEnded[cameraId] = cause;
+            _lastEndedInfo[cameraId] = new FollowEndInfo(cause, reason);
             if (queueStop)
             {
                 _endedFollows.Add(new EndedFollow(cameraId, cause));
@@ -453,6 +465,7 @@ internal sealed class ActuationGuard
             foreach (var cameraId in cameraIds)
             {
                 _lastEnded[cameraId] = cause;
+                _lastEndedInfo[cameraId] = new FollowEndInfo(cause, reason);
             }
         }
 
@@ -848,6 +861,8 @@ internal sealed class ActuationGuard
 }
 
 internal sealed record EndedFollow(string CameraId, SafetyStopCause Cause);
+
+internal sealed record FollowEndInfo(SafetyStopCause Cause, string Reason);
 
 internal enum ConfirmationTakeKind
 {

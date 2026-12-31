@@ -91,6 +91,49 @@ public class PersonTrackerLostIdentityTests
     }
 
     [Fact]
+    public void An_observation_carrying_its_torso_appearance_reacquires_without_frame_pixels()
+    {
+        var tracker = new PersonTracker();
+        var person = TrackerTestScene.Centred(200);
+        var frame = TrackerTestScene.Frame((person.Box, TrackerTestScene.Red));
+        var appearance = SpatialHsvHistogram.Compute(
+            frame,
+            TrackerTestScene.Stride,
+            TrackerTestScene.Width,
+            TrackerTestScene.Height,
+            person.Box,
+            TrackerOptions.Default);
+        Assert.NotNull(appearance);
+        var bound = tracker.Update(
+            [person with { Appearance = appearance }],
+            TrackerTestScene.DefaultFramingPoint,
+            TimeSpan.Zero);
+        Assert.Equal(TrackerState.Tracking, bound.State);
+
+        var lost = tracker.Update([], TrackerTestScene.DefaultFramingPoint, TimeSpan.FromSeconds(1.5));
+        Assert.Equal(TrackerState.Lost, lost.State);
+
+        var reappeared = TrackerTestScene.Centred(480);
+        var reappearedFrame = TrackerTestScene.Frame((reappeared.Box, TrackerTestScene.Red));
+        var reappearedAppearance = SpatialHsvHistogram.Compute(
+            reappearedFrame,
+            TrackerTestScene.Stride,
+            TrackerTestScene.Width,
+            TrackerTestScene.Height,
+            reappeared.Box,
+            TrackerOptions.Default);
+        var reacquired = tracker.Update(
+            [reappeared with { Appearance = reappearedAppearance }],
+            TrackerTestScene.DefaultFramingPoint,
+            TimeSpan.FromSeconds(1.6));
+
+        Assert.Equal(TrackerState.Tracking, reacquired.State);
+        Assert.True(reacquired.Reacquired);
+        Assert.False(reacquired.IdentitySwitched);
+        Assert.Equal(480, reacquired.Observation!.CentreX, 6);
+    }
+
+    [Fact]
     public void An_ambiguous_reappearance_with_two_matching_people_stays_Lost_and_emits_no_observation()
     {
         var tracker = TrackerWithLostRedPerson(out _);

@@ -15,11 +15,12 @@ Two things are still unproven or missing, and the plan says so wherever it matte
 - **The production app exists but has never run at the booth.** `src/ShoresVid.App` is the Windows
   app the volunteer would run; nothing in it has been tried against the real ATEM, Cameras, NDI
   sources or a volunteer. It is not the same as a tested pilot build.
-- **There is no Follow runtime.** Follow is specified in
-  [ADR 0004](../adr/0004-follow-belongs-to-the-camera.md) and prototyped offline in
-  [`docs/prototypes/framing-controller.md`](../prototypes/framing-controller.md), but nothing in this
-  repository runs it against a camera. Tasks 6 and the handoff half of 7 therefore stay **not run**
-  and the Pilot stays **partial** until a build contains it. They are not dropped.
+- **Follow is not exposed on the operator screen yet.** The Core Follow runtime exists (ticket
+  #35) and Follow is specified in
+  [ADR 0004](../adr/0004-follow-belongs-to-the-camera.md), but the screen panel and session wiring
+  are the next ticket and nothing in this repository runs Follow against a camera. Tasks 6 and the
+  handoff half of 7 therefore stay **not run** and the Pilot stays **partial** until a build
+  exposes it. They are not dropped.
 
 Every number this runbook uses is listed in §9 with its status: **measured**, a **vendor ceiling**, or
 a **chosen threshold**. The chosen ones are placeholders to be revised by the first real rehearsal.
@@ -303,8 +304,9 @@ and the observer's tally is the check on the log.
 
 ### Task 6 — Follow at a waist Shot and at tele — **not run without the runtime**
 
-**Status: not run. The Pilot is partial until Follow exists in the build.** There is no Follow runtime
-in this repository; the offline prototype has synthetic pictures and a recording sink only
+**Status: not run. The Pilot is partial until Follow is exposed in the operator screen.** The Core
+Follow runtime and offline prototype exist, but the screen panel that drives them is the next
+ticket; the offline prototype has synthetic pictures and a recording sink only
 ([`framing-controller.md`](../prototypes/framing-controller.md)).
 
 **Do, when a build has it.** Start Follow on the Camera on Next per
@@ -500,8 +502,8 @@ rehearsal should move them, and each change is written on the sheet with old →
 ## 10. What this plan cannot tell you
 
 - **Nothing has been rehearsed.** The order, the durations and every chosen threshold are paper.
-- **Follow cannot be judged yet.** Task 6 and task 7a stay not run until a build contains the runtime;
-  the Pilot stays partial until then, and the sheet says so.
+- **Follow cannot be judged yet.** Task 6 and task 7a stay not run until the operator screen exposes
+  the Follow runtime; the Pilot stays partial until then, and the sheet says so.
 - **The 100 ms is a ceiling, not this install.** The vendor's NDI|HX3 figure is for camera and
   network; the preview path through this PC and this monitor has never been measured.
 - **`commandToMotion` is null on every Camera today**, so the task 3 threshold falls back to a

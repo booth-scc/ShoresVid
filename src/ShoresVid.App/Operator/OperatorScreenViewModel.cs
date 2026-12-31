@@ -776,6 +776,7 @@ public sealed class OperatorScreenViewModel : ObservableObject, IDisposable
             SafetyStopCause.VolunteerStop => "the volunteer stopped Follow",
             SafetyStopCause.LeftNextOrLive => "the camera is no longer on Next or Live",
             SafetyStopCause.SwitcherUnknown => "the switcher state is unknown",
+            SafetyStopCause.PerceptionFault => "perception faulted while following",
             _ => "the camera was stopped",
         };
 

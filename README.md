@@ -68,8 +68,9 @@ chrome, and `Ctrl+Shift+Q` leaves it. Details in
 This build is the operator screen: on a valid config it connects to the ATEM, the four cameras and
 the NDI previews, shows Live and Next, and moves the Camera on Next through the Actuation guard. A
 Live move asks for confirmation on every command. It does not stage or cut — Companion keeps the
-switcher — and it does not expose Follow yet (the Core perception pipeline is pre-warmed in the
-background; see [`docs/perception.md`](docs/perception.md)). If the switcher, a camera or a preview
+switcher — and it does not expose Follow yet on the screen (the Core Follow runtime and perception
+pipeline are present, pre-warmed in the background; the screen panel is the next ticket; see
+[`docs/perception.md`](docs/perception.md)). If the switcher, a camera or a preview
 fails, the screen says so, disables what cannot act, and clears itself when the port recovers; the
 wording is in
 [`docs/operator-screen-failure-states.md`](docs/operator-screen-failure-states.md).

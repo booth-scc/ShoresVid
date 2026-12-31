@@ -32,4 +32,7 @@ public enum SafetyStopCause
 
     /// <summary>The switcher state is unknown or disconnected, so Follow fails closed.</summary>
     SwitcherUnknown,
+
+    /// <summary>Perception failed while following; Follow ended and the Camera was stopped.</summary>
+    PerceptionFault,
 }

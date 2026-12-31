@@ -24,6 +24,7 @@ acknowledged it. The operator screen says the cause; it does not infer it from t
 | The volunteer stops Follow, or a manual pan/tilt or Shot recall ends it | `VolunteerStop` | the following Camera, with reported delivery |
 | A following Camera leaves Next and Live after a Cut or staging change | `LeftNextOrLive` | the following Camera, with reported delivery |
 | The switcher becomes unknown or disconnected while a Camera is following | `SwitcherUnknown` | every following Camera, with reported delivery |
+| Perception faults while a Camera is following | `PerceptionFault` | the following Camera; Follow ends with the fault named |
 | The app closes | `Quit` | every Follow ends and every Camera is stopped once inside one 2 s budget |
 
 A **held move** is a lease the caller owns. `BeginHold(cameraId)` starts it, the screen's ~10 Hz
@@ -49,7 +50,9 @@ cause through; the supervisor remains the only owner of the record.
 - Every stop is one `safety.stop` log event naming the camera, the cause and the delivery outcome;
   every ending of Follow writes one such event with its cause, and the Follow binding is removed
   before the stop is sent so no later tick can continue moving. Going offline logs `safety.offline`,
-  and coming back logs `safety.online` (no queued motion is resumed).
+  and coming back logs `safety.online` (no queued motion is resumed). On quit the Follow runtime
+  stops and disposes its 10 Hz loops and perception workers before the supervisor's single 2 s
+  Quit stop pass, so the budget covers every Camera.
 - The Follow endings are owned by the guard/service and reported through the supervisor when one is
   attached (its `Stopped` event carries the cause to the screen). Without a supervisor, the camera
   service still sends the explicit stop and writes the same structured `safety.stop` event.
@@ -81,7 +84,8 @@ first rehearsal.
 
 ## What is not here
 
-No perception runtime. Follow's steering is the guard's seam; this module honours ADR 0004's
-exemption when a following Camera goes Live and owns the Follow stop causes above. The screen's
-wording for each cause lives in [`operator-screen.md`](operator-screen.md) and
+No operator-screen Follow panel yet: the Core Follow runtime owns the sessions and drives the
+guard's steering seam; this module honours ADR 0004's exemption when a following Camera goes Live
+and owns the Follow stop causes above. The screen's wording for each cause lives in
+[`operator-screen.md`](operator-screen.md) and
 [`operator-screen-failure-states.md`](operator-screen-failure-states.md).

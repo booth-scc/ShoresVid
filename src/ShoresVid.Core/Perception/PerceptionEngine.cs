@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
 
@@ -23,6 +24,7 @@ public sealed class PerceptionEngine : IPerceptionPort
     private readonly Dictionary<string, CameraWorker> _activeWorkers = new(StringComparer.Ordinal);
     private readonly List<CameraWorker> _allWorkers = [];
     private readonly Dictionary<string, StoredObservations> _latest = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _faults = new(StringComparer.Ordinal);
     private readonly Thread _prewarmThread;
     private volatile PerceptionAvailability _availability = PerceptionAvailability.WarmingUp();
     private IPerceptionModelSet? _models;
@@ -89,6 +91,7 @@ public sealed class PerceptionEngine : IPerceptionPort
             }
 
             _latest.Remove(tap.CameraId);
+            _faults.Remove(tap.CameraId);
             var worker = new CameraWorker(tap);
             _activeWorkers[tap.CameraId] = worker;
             _allWorkers.Add(worker);
@@ -109,6 +112,7 @@ public sealed class PerceptionEngine : IPerceptionPort
             }
 
             _latest.Remove(cameraId);
+            _faults.Remove(cameraId);
         }
 
         worker?.Cancel();
@@ -141,6 +145,42 @@ public sealed class PerceptionEngine : IPerceptionPort
         }
     }
 
+    public PerceptionCameraStatus CameraStatus(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
+        var now = _nowTicks();
+        lock (_gate)
+        {
+            if (!_activeWorkers.ContainsKey(cameraId))
+            {
+                return new PerceptionCameraStatus(PerceptionCameraState.NotFollowing);
+            }
+
+            if (_faults.TryGetValue(cameraId, out var faultReason))
+            {
+                return new PerceptionCameraStatus(PerceptionCameraState.Faulted, faultReason);
+            }
+
+            if (_latest.TryGetValue(cameraId, out var stored))
+            {
+                var ageSeconds = (double)(now - stored.ArrivalTicks) / Stopwatch.Frequency;
+                if (ageSeconds <= _options.ObservationStaleAfter.TotalSeconds)
+                {
+                    return new PerceptionCameraStatus(PerceptionCameraState.Fresh);
+                }
+
+                return new PerceptionCameraStatus(
+                    PerceptionCameraState.Stale,
+                    $"the latest observation is {Math.Round(ageSeconds * 1000.0, 1)} ms old " +
+                    "(stale or missing Picture)");
+            }
+
+            return new PerceptionCameraStatus(
+                PerceptionCameraState.Stale,
+                "no fresh observation has arrived (stale or missing Picture)");
+        }
+    }
+
     public void Dispose()
     {
         CameraWorker[] workers;
@@ -156,6 +196,7 @@ public sealed class PerceptionEngine : IPerceptionPort
             workers = _allWorkers.ToArray();
             _activeWorkers.Clear();
             _latest.Clear();
+            _faults.Clear();
         }
 
         foreach (var worker in workers)
@@ -327,6 +368,12 @@ public sealed class PerceptionEngine : IPerceptionPort
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            lock (_gate)
+            {
+                _latest.Remove(worker.CameraId);
+                _faults[worker.CameraId] = $"perception worker stopped: {exception.Message}";
+            }
+
             _log.Error(
                 "perception.worker.failed",
                 "A perception worker stopped unexpectedly",
@@ -391,11 +438,17 @@ public sealed class PerceptionEngine : IPerceptionPort
         }
 
         worker.ClearFault();
+        lock (_gate)
+        {
+            _faults.Remove(worker.CameraId);
+        }
 
         if (!result.Updated || token.IsCancellationRequested)
         {
             return;
         }
+
+        var observations = WithAppearance(result.Observations, frame);
 
         lock (_gate)
         {
@@ -406,15 +459,41 @@ public sealed class PerceptionEngine : IPerceptionPort
                 return;
             }
 
-            _latest[worker.CameraId] = new StoredObservations(
-                result.Observations.ToArray(), frame.ArrivalTicks);
+            _latest[worker.CameraId] = new StoredObservations(observations, frame.ArrivalTicks);
         }
+    }
+
+    private static PersonObservation[] WithAppearance(
+        IReadOnlyList<PersonObservation> observations,
+        PreviewFrame frame)
+    {
+        var result = new PersonObservation[observations.Count];
+        var pixels = frame.Pixels.Span;
+        for (var i = 0; i < observations.Count; i++)
+        {
+            var observation = observations[i];
+            var appearance = SpatialHsvHistogram.Compute(
+                pixels,
+                frame.Stride,
+                frame.Width,
+                frame.Height,
+                observation.Box,
+                TrackerOptions.Default);
+            result[i] = appearance is null ? observation : observation with { Appearance = appearance };
+        }
+
+        return result;
     }
 
     private void HandleFault(CameraWorker worker, Exception exception)
     {
         var logFault = worker.MarkFaultLogged();
-        ClearLatest(worker);
+        lock (_gate)
+        {
+            _latest.Remove(worker.CameraId);
+            _faults[worker.CameraId] = exception.Message;
+        }
+
         if (logFault)
         {
             _log.Error(
