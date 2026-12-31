@@ -167,8 +167,13 @@ public class CommittedCalibrationCrossSchemaTests
             Assert.True(x4.UsesEstimatedGeometry);
 
             // The lens is still the declared estimate; the speed sweep replaced the declared cap.
-            Assert.Contains("zoom.hfovEstimateDegrees", x4.EstimatedFields);
-            Assert.DoesNotContain("speedEstimate", x4.EstimatedFields);
+            Assert.Contains(x4.EstimatedFields, field => field.Field == "zoom.hfovEstimateDegrees");
+            Assert.DoesNotContain(
+                x4.EstimatedFields,
+                field => field.Field.StartsWith("speedEstimate", StringComparison.Ordinal));
+            Assert.Contains(
+                x4.EstimatedFields,
+                field => field.Field == "zoom.wideEnd" && field.Source.Contains("ADR 0005"));
             Assert.Equal(60, x4.Zoom.HfovDegrees[0].Hfov);
             Assert.Equal(3.5, x4.Zoom.HfovDegrees[^1].Hfov);
             Assert.Equal("low", x4.Zoom.WideEnd);

@@ -20,7 +20,11 @@ acknowledged it. The operator screen says the cause; it does not infer it from t
 | The held Camera becomes Live (a Cut or Fade) | `WentLive` | the manual move; a running Follow is exempt (ADR 0004) |
 | The volunteer releases the control | `Released` | the held move, immediately |
 | No renewal arrives for 500 ms | `LeaseLost` | the held move |
-| The Camera's control link goes offline | `Offline` | the Camera, best effort; queued motion never resumes |
+| The Camera's control link goes offline | `Offline` | the Camera, best effort; queued motion never resumes; a running Follow ends |
+| The volunteer stops Follow, or a manual pan/tilt or Shot recall ends it | `VolunteerStop` | the following Camera, with reported delivery |
+| A following Camera leaves Next and Live after a Cut or staging change | `LeftNextOrLive` | the following Camera, with reported delivery |
+| The switcher becomes unknown or disconnected while a Camera is following | `SwitcherUnknown` | every following Camera, with reported delivery |
+| The app closes | `Quit` | every Follow ends and every Camera is stopped once inside one 2 s budget |
 
 A **held move** is a lease the caller owns. `BeginHold(cameraId)` starts it, the screen's ~10 Hz
 loop calls `Renew(cameraId)` while the key or button is held, and `ReleaseAsync(cameraId)` ends it.
@@ -43,8 +47,12 @@ cause through; the supervisor remains the only owner of the record.
   outcome to the screen; it is raised on the thread that noticed the trigger, so the screen
   marshals it to its own thread.
 - Every stop is one `safety.stop` log event naming the camera, the cause and the delivery outcome;
-  going offline logs `safety.offline`, and coming back logs `safety.online` (no queued motion is
-  resumed).
+  every ending of Follow writes one such event with its cause, and the Follow binding is removed
+  before the stop is sent so no later tick can continue moving. Going offline logs `safety.offline`,
+  and coming back logs `safety.online` (no queued motion is resumed).
+- The Follow endings are owned by the guard/service and reported through the supervisor when one is
+  attached (its `Stopped` event carries the cause to the screen). Without a supervisor, the camera
+  service still sends the explicit stop and writes the same structured `safety.stop` event.
 
 ## The switcher seam
 
@@ -73,6 +81,7 @@ first rehearsal.
 
 ## What is not here
 
-No perception runtime. Follow's steering is the guard's seam; this module only honours ADR 0004's
-exemption when a following Camera goes Live. The screen's wording for each cause lives in
-[`operator-screen.md`](operator-screen.md) and [`operator-screen-failure-states.md`](operator-screen-failure-states.md).
+No perception runtime. Follow's steering is the guard's seam; this module honours ADR 0004's
+exemption when a following Camera goes Live and owns the Follow stop causes above. The screen's
+wording for each cause lives in [`operator-screen.md`](operator-screen.md) and
+[`operator-screen-failure-states.md`](operator-screen-failure-states.md).

@@ -100,6 +100,37 @@ public class ConfigLoaderTests
     }
 
     [Fact]
+    public void A_shot_with_a_declared_size_loads_it_and_an_absent_size_stays_unset()
+    {
+        using var fixture = new ConfigFixture();
+        var root = JsonNode.Parse(ConfigFixture.ValidJson)!.AsObject();
+        root["shots"]![0]!["size"] = "waist";
+        fixture.WriteConfig(root.ToJsonString());
+
+        var result = ConfigLoader.Load(fixture.ConfigPath);
+
+        Assert.True(result.IsValid, result.DescribeErrors());
+        var config = Assert.IsType<ShoresVidConfig>(result.Config);
+        Assert.Equal(ShotSize.Waist, config.Shots[0].Size);
+        Assert.Null(config.Shots[1].Size);
+    }
+
+    [Fact]
+    public void The_shipped_example_exercises_the_optional_shot_size()
+    {
+        using var fixture = new ConfigFixture();
+        var examplePath = Path.Combine(AppContext.BaseDirectory, "docs", "config", "example.json");
+        var example = JsonNode.Parse(File.ReadAllText(examplePath))!.AsObject();
+        example["calibrationFile"] = fixture.CalibrationPath;
+        fixture.WriteConfig(example.ToJsonString());
+
+        var result = ConfigLoader.Load(fixture.ConfigPath);
+
+        Assert.True(result.IsValid, result.DescribeErrors());
+        Assert.Contains(result.Config!.Shots, shot => shot.Size is not null);
+    }
+
+    [Fact]
     public void An_absolute_calibration_path_is_used_as_written()
     {
         using var fixture = new ConfigFixture();

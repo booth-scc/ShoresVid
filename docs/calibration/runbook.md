@@ -155,15 +155,29 @@ and re-run when it is healthy.
 
 ## 7. How the app consumes the file
 
-At startup the app reads `calibration/cameras.json` and, for each camera:
+Core's Follow calibration loader and framing controller are implemented and tested offline (#30). At
+startup the operator session loads the calibration file named by the config's `calibrationFile` and
+injects the resulting `CalibrationSet` into the camera command service, so guarded Follow steering
+can check calibrated travel (#31). If that file is missing after validation, unreadable or
+malformed at session start, the session logs `calibration.load.failed` with structured `path` and
+`reason` fields and continues without calibration; guarded Follow steering then refuses for want of
+calibration. The Follow panel and runtime arrive in later tickets: today's operator
+screen reserves the Follow space and runs no Follow, so no screen state yet says **estimated**
+([`operator-screen.md`](../operator-screen.md)). When the runtime lands, Core's Follow module treats
+the file for each camera as follows:
 
-- **Unavailable:** only when `countsPerDegree` is null or both `zoom.hfovDegrees` and
-  `zoom.hfovEstimateDegrees` are empty. Follow is refused and the UI names the missing field. Never
-  substitute raw `referenceDefaults`; they are vendor reference numbers, not this camera's geometry.
+- **Unavailable:** when the Follow drive gate is missing any required measurement:
+  `mount.positionSpace`, `mount.inverted`, both homes, pan/tilt `countsPerDegree` and end stops,
+  `zoom.maxPosition`, a lens geometry (a measured table with observed `zoom.wideEnd`, or the
+  declared curve), or speed (measured or declared). Follow is refused and the reason names every
+  missing field. Never substitute raw `referenceDefaults`; they are vendor reference numbers, not
+  this camera's geometry.
 - **Estimated geometry (ADR 0005):** when `zoom.hfovDegrees` is empty but
-  `zoom.hfovEstimateDegrees` is not, Follow runs on the vendor-derived curve and the screen says
-  **estimated**, not calibrated. `status: "partial"` with a mechanical-range derivation means the
-  scale is assumed linear, not unavailable. A non-empty `zoom.hfovDegrees` always wins.
+  `zoom.hfovEstimateDegrees` is not, Core runs on the vendor-derived curve and marks the geometry
+  **estimated**; the estimated fields and their sources are recorded, and the Follow screen must
+  say **estimated** when it lands, not calibrated. `status: "partial"` with a mechanical-range
+  derivation means the scale is assumed linear, not unavailable. A non-empty `zoom.hfovDegrees`
+  table always wins over the declared curve, and measured speed wins per field over `speedEstimate`.
 - **Angle to counts:** `counts = angleDegrees × pan.countsPerDegree` (same for tilt), added to the
   current position in the camera's `mount.positionSpace`. The sign of tilt comes from
   `mount.inverted`.

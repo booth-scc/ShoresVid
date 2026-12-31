@@ -49,6 +49,8 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
 
         _switcher.Changed += OnSwitcherChanged;
+        _commands.SetStopWithCauseHandler(
+            (cameraId, cause, cancellationToken) => StopFollowEndAsync(cameraId, cause, cancellationToken));
     }
 
     /// <summary>Raised once for every stop the supervisor actually decided to send, whatever its delivery.</summary>
@@ -167,6 +169,33 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         return Report(cameraId, cause, delivery, detail);
     }
 
+    /// <summary>
+    /// A Follow ending is its own motion even when the same cause ended an earlier Follow on that
+    /// Camera, so it opens a new stop generation instead of being deduplicated as the same lease.
+    /// </summary>
+    private Task<SafetyStopOutcome> StopFollowEndAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        CancellationToken cancellationToken)
+    {
+        KnownCamera(cameraId);
+        lock (_gate)
+        {
+            if (!_holds.TryGetValue(cameraId, out var hold))
+            {
+                hold = new HoldState();
+                _holds[cameraId] = hold;
+            }
+
+            hold.Active = false;
+            hold.Timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            hold.Generation++;
+            hold.LastCause = null;
+        }
+
+        return StopAsync(cameraId, cause, cancellationToken);
+    }
+
     private async Task<(SafetyStopDelivery Delivery, string Detail)> AskCameraToStopAsync(
         string cameraId,
         CancellationToken cancellationToken)
@@ -258,6 +287,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
         }
 
         _switcher.Changed -= OnSwitcherChanged;
+        _commands.SetStopWithCauseHandler(null);
 
         foreach (var transport in _commands.Transports.Values)
         {
@@ -275,12 +305,13 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             }
         }
 
+        _commands.EndAllFollows(SafetyStopCause.Quit, "ShoresVid is closing");
         await StopAllAsync(SafetyStopCause.Quit).ConfigureAwait(false);
     }
 
     private void OnSwitcherChanged(object? sender, SwitcherSnapshot snapshot)
     {
-        if (Volatile.Read(ref _disposed) != 0 || !snapshot.IsUsable)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
@@ -295,7 +326,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             held = [.. _holds.Where(pair => pair.Value.Active).Select(pair => pair.Key)];
         }
 
-        if (!previous.IsUsable)
+        if (!snapshot.IsUsable || !previous.IsUsable)
         {
             return;
         }
@@ -359,6 +390,7 @@ public sealed class CameraSafetySupervisor : IAsyncDisposable
             return;
         }
 
+        _commands.EndFollow(cameraId, SafetyStopCause.Offline, "the camera went offline", queueStop: false);
         if (RentStop(cameraId, SafetyStopCause.Offline, requireHeld: false))
         {
             _ = StopInBackgroundAsync(cameraId, SafetyStopCause.Offline);

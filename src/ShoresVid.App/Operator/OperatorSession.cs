@@ -1,11 +1,21 @@
+using System.Text.Json;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
+using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
 
 namespace ShoresVid.App.Operator;
+
+/// <summary>
+/// Test seam for <see cref="OperatorSession.Start"/>: lets the app tests drive the real
+/// composition without a real ATEM connection or NDI runtime. Production leaves it null.
+/// </summary>
+internal sealed record OperatorSessionTestPorts(
+    Func<ISwitcherState>? CreateSwitcher = null,
+    NdiRuntimeOptions? NdiRuntimeOptions = null);
 
 /// <summary>
 /// Wires the running app to the Core ports: the ATEM reader, the guarded camera service and the
@@ -55,7 +65,15 @@ public sealed class OperatorSession : IAsyncDisposable
         AppStartup startup,
         IAppLog log,
         TimeProvider? clock = null,
-        string? appVersion = null)
+        string? appVersion = null) =>
+        Start(startup, log, clock, appVersion, ports: null);
+
+    internal static OperatorSession Start(
+        AppStartup startup,
+        IAppLog log,
+        TimeProvider? clock,
+        string? appVersion,
+        OperatorSessionTestPorts? ports)
     {
         ArgumentNullException.ThrowIfNull(startup);
         ArgumentNullException.ThrowIfNull(log);
@@ -75,12 +93,29 @@ public sealed class OperatorSession : IAsyncDisposable
             return new OperatorSession(failed, null, null, null, null, new Dictionary<string, IPreviewSource>());
         }
 
-        var switcher = new AtemSwitcher(AtemSwitcherOptions.FromConfig(config.Switcher), log);
-        switcher.Start();
+        AtemSwitcher? switcherLifetime = null;
+        ISwitcherState switcher;
+        if (ports?.CreateSwitcher is { } createSwitcher)
+        {
+            switcher = createSwitcher();
+        }
+        else
+        {
+            var atem = new AtemSwitcher(AtemSwitcherOptions.FromConfig(config.Switcher), log);
+            atem.Start();
+            switcherLifetime = atem;
+            switcher = atem;
+        }
 
-        var commands = new CameraCommandService(switcher, config, log);
+        CalibrationSet? calibration = null;
+        if (startup.Config.CalibrationPath is { } calibrationPath)
+        {
+            calibration = LoadCalibration(calibrationPath, log);
+        }
+
+        var commands = new CameraCommandService(switcher, config, log, calibration: calibration);
         var safety = new CameraSafetySupervisor(commands, switcher, log, clock);
-        var previews = PreviewEngine.Open(config.Cameras, config.Previews, log);
+        var previews = PreviewEngine.Open(config.Cameras, config.Previews, log, ports?.NdiRuntimeOptions);
 
         var sources = new Dictionary<string, IPreviewSource>(StringComparer.Ordinal);
         foreach (var camera in config.Cameras)
@@ -114,10 +149,13 @@ public sealed class OperatorSession : IAsyncDisposable
             new ConfigShotWriter(),
             log);
 
-        var session = new OperatorSession(screen, switcher, commands, safety, previews, sources);
+        var session = new OperatorSession(screen, switcherLifetime, commands, safety, previews, sources);
         session.StartPreviewLoop(log);
         return session;
     }
+
+    /// <summary>The session's guard-backed command service; exposed internally to application tests.</summary>
+    internal CameraCommandService? Commands => _commands;
 
     public void Refresh() => Screen.Refresh();
 
@@ -167,6 +205,36 @@ public sealed class OperatorSession : IAsyncDisposable
         }
 
         _previewLoopStop.Dispose();
+    }
+
+    private static CalibrationSet? LoadCalibration(string path, IAppLog log)
+    {
+        string reason;
+        try
+        {
+            var loaded = CalibrationSet.Load(path);
+            if (loaded.Source != CalibrationSource.MissingFile)
+            {
+                return loaded;
+            }
+
+            reason = "calibration file does not exist";
+        }
+        catch (JsonException exception)
+        {
+            reason = $"not valid JSON: {exception.Message}";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            reason = $"could not be read: {exception.Message}";
+        }
+
+        log.Warning(
+            "calibration.load.failed",
+            $"The calibration file '{path}' could not be loaded for guarded Follow travel checks: {reason}",
+            ("path", path),
+            ("reason", reason));
+        return null;
     }
 
     private void StartPreviewLoop(IAppLog log)

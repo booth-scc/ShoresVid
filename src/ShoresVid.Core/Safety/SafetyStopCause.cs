@@ -23,4 +23,13 @@ public enum SafetyStopCause
 
     /// <summary>The Camera's control link went offline and queued motion will not resume.</summary>
     Offline,
+
+    /// <summary>The volunteer stopped Follow, or ended it with a manual pan/tilt move or Shot recall.</summary>
+    VolunteerStop,
+
+    /// <summary>The Camera left Next and Live after a Cut or a staging change.</summary>
+    LeftNextOrLive,
+
+    /// <summary>The switcher state is unknown or disconnected, so Follow fails closed.</summary>
+    SwitcherUnknown,
 }

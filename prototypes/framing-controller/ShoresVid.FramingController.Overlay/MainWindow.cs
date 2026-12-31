@@ -268,7 +268,7 @@ public sealed class MainWindow : Window
             ? " — measured fields are null, so the PTZOptics placeholders are in use; they are not measurements"
             : string.Empty;
         var estimated = camera.UsesEstimatedGeometry
-            ? $" — estimated geometry ({string.Join(", ", camera.EstimatedFields)}); not a measurement"
+            ? $" — estimated geometry ({string.Join(", ", camera.EstimatedFields.Select(field => $"{field.Field} ({field.Source})"))}); not a measurement"
             : string.Empty;
         return $"Calibration: {Path.GetFileName(calibration.FilePath)} — camera {camera.Id} " +
                $"({camera.Model}), {state}{fallbacks}{estimated}";

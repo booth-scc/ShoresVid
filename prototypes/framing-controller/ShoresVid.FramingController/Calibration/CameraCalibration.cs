@@ -45,6 +45,12 @@ public sealed record LatencyCalibration(
 }
 
 /// <summary>
+/// One drive-relevant value that came from a declared estimate rather than a measurement, plus the
+/// provenance text saying where the declared value came from (ADR 0005). Core mirrors this shape.
+/// </summary>
+public sealed record EstimatedGeometryField(string Field, string Source);
+
+/// <summary>
 /// One camera's calibrated numbers, merged with the reference defaults wherever the
 /// calibration file says null. <see cref="UsesReferenceDefaults"/> is true when any
 /// drive-relevant value came from the fallback, so the UI can say so rather than hiding it.
@@ -82,8 +88,12 @@ public sealed record CameraCalibration(
     /// </summary>
     public bool UsesEstimatedGeometry { get; init; }
 
-    /// <summary>The declared values this camera is running on, for display and provenance.</summary>
-    public IReadOnlyList<string> EstimatedFields { get; init; } = [];
+    /// <summary>
+    /// The declared values this camera is running on, each with its source, for display and
+    /// provenance. A speed field supplied by <c>speedEstimate</c> is named
+    /// <c>speedEstimate.&lt;field&gt;</c>, matching Core's loader.
+    /// </summary>
+    public IReadOnlyList<EstimatedGeometryField> EstimatedFields { get; init; } = [];
 
     /// <summary>
     /// Drive-relevant fields the loader had to substitute with a placeholder. Recorded at merge time
@@ -139,7 +149,8 @@ public sealed record CameraCalibration(
         ? "fixed camera: no pan, tilt or zoom"
         : CanDrive
             ? UsesEstimatedGeometry
-                ? $"estimated geometry: safe to drive on {string.Join(", ", EstimatedFields)}"
+                ? $"estimated geometry: safe to drive on " +
+                  string.Join(", ", EstimatedFields.Select(field => $"{field.Field} ({field.Source})"))
                 : "measured: safe to drive"
             : $"not measured: missing {string.Join(", ", MissingMeasuredFields)}";
 }

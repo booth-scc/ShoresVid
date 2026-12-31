@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ShoresVid.App.Tests" />
     <InternalsVisibleTo Include="ShoresVid.Core.Tests" />
   </ItemGroup>
 

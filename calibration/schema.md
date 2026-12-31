@@ -10,10 +10,17 @@ treat an uncalibrated camera as unusable for Follow and say so, rather than sile
 reference defaults. Vendor/documented numbers live under `referenceDefaults` and are labelled as
 defaults.
 
-**Two hand-maintained copies.** `tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs` and
-`prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` each
-deserialize this file; that duplication is deliberate for throwaway prototypes, and both must be
-changed together — a test in each direction parses the committed file.
+**Three hand-maintained copies.** `tools/ShoresVid.Calibration/Calibration/CalibrationModels.cs`,
+`prototypes/framing-controller/ShoresVid.FramingController/Calibration/CalibrationSet.cs` and
+`src/ShoresVid.Core/Follow/CalibrationSet.cs` each deserialize this file; the tool/prototype
+duplication is deliberate for throwaway prototypes, and those two must be changed together — a test
+in each direction parses the committed file. Core's `CalibrationSet` is the production Follow
+reader: it never substitutes `referenceDefaults` for Follow, so a `null` stays missing and the
+Follow drive gate names every missing field. The loader, drive gate and framing controller are
+implemented and tested offline in Core (#30); the operator session loads the calibration file named
+by `calibrationFile` at startup and injects the `CalibrationSet` into the camera command service,
+whose guard uses it for guarded travel checks (#31). The Follow panel/runtime arrive in later
+tickets ([operator-screen](../docs/operator-screen.md)).
 
 ## Units
 
@@ -47,14 +54,18 @@ clamp a camera at 0° on one side.
 
 ### What a drive path needs
 
-A camera may be driven when `mount.positionSpace`, both home values, counts/degree, the end-stop
-counts and `zoom.maxPosition` are measured, and the lens/geometry has either a measured
-`zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a declared `zoom.hfovEstimateDegrees`
-curve with its assumed direction. Speed may be measured (`speed`) or declared (`speedEstimate`).
-`CameraCalibration.CanDrive` in the prototype is that gate; `UsesEstimatedGeometry` says the drive
-rested on a declared value rather than a measurement, and `MissingMeasuredFields` names whatever is
-absent. `referenceDefaults` and any placeholder are for layout only. The estimate is the **only**
-allowed substitute, and it is always labelled (ADR 0005).
+A camera may be driven when `mount.positionSpace`, `mount.inverted`, both home values,
+counts/degree, the end-stop counts and `zoom.maxPosition` are measured, and the lens/geometry has
+either a measured `zoom.hfovDegrees` table with an observed `zoom.wideEnd`, or a declared
+`zoom.hfovEstimateDegrees` curve with its assumed direction. Speed may be measured (`speed`) or
+declared (`speedEstimate`). `CameraCalibration.CanDrive` and `MissingMeasuredFields` in
+`src/ShoresVid.Core/Follow` are that gate (the prototype mirrors them for layout);
+`UsesEstimatedGeometry` says the drive rested on a declared value rather than a measurement, and
+`EstimatedFields` records each declared field with its source (a speed field supplied by
+`speedEstimate` is listed as `speedEstimate.<field>`, so a measured field is not marked estimated).
+`MissingMeasuredFields` names whatever is absent. A measured `zoom.hfovDegrees` table wins whenever it has points, and a positive measured `speed`
+wins per field over `speedEstimate`; a non-positive measured speed is treated as absent for fallback, and kept only when no positive estimate exists; `referenceDefaults` and any placeholder are for layout only.
+The estimate is the **only** allowed substitute, and it is always labelled (ADR 0005).
 
 `zoom.wideEnd` is normally required because research §4.2 leaves the direction of the zoom axis
 OUTSTANDING. An estimate that is anchored at `0x0000` defines its own direction; the consumer may
@@ -105,7 +116,7 @@ reads them.
 | `speed.panDegPerSecondTele` | number \| null | °/s | Pan speed at the tele end. |
 | `speed.tiltDegPerSecondWide` | number \| null | °/s | Tilt speed at wide. |
 | `speed.tiltDegPerSecondTele` | number \| null | °/s | Tilt speed at tele. |
-| `speedEstimate.*` | object \| null | °/s | A declared conservative cap used only when `speed` is null; `source` says it is not a measurement. |
+| `speedEstimate.*` | object \| null | °/s | A declared conservative cap used per speed field when `speed.<field>` is null or non-positive and the estimate field itself is positive; `source` says it is not a measurement. A measured `0` (or negative) with no positive estimate is kept as that value and fails the drive gate. |
 | `latencyMs.commandToMotion` | number \| null | ms | Command to first observed motion. **Null unless an optical measurement exists** (LED + 240 fps phone, research §7.1B). The tool never fills it; position polling cannot see the servo. |
 | `latencyMs.positionPollLowerBoundMs` | number \| null | ms | A *lower bound* on command-to-motion from polling the position inquiry. Separate on purpose: it is not the latency, and Follow must not treat it as one. |
 | `latencyMs.absolutePositionAccuracyCounts` | number \| null | counts | Worst absolute error after a commanded position. |

@@ -52,6 +52,39 @@ public class ShotStoreTests
     }
 
     [Fact]
+    public void Saving_records_a_declared_shot_size_and_leaves_it_unset_when_none_is_given()
+    {
+        using var fixture = new ConfigFixture(ConfigJson);
+
+        var withSize = ShotStore.Save(
+            fixture.ConfigPath,
+            "cam-3",
+            "Waist",
+            new CameraPosition(400, 500, 600),
+            ShotSize.Waist);
+        var withoutSize = ShotStore.Save(
+            fixture.ConfigPath,
+            "cam-3",
+            "Full",
+            new CameraPosition(410, 510, 610));
+
+        Assert.True(withSize.Saved, withSize.Message);
+        Assert.Equal(ShotSize.Waist, withSize.Shot!.Size);
+        Assert.True(withoutSize.Saved, withoutSize.Message);
+        Assert.Null(withoutSize.Shot!.Size);
+
+        var root = JsonNode.Parse(File.ReadAllText(fixture.ConfigPath))!.AsObject();
+        var shots = root["shots"]!.AsArray();
+        Assert.Equal("waist", (string)shots[1]!["size"]!);
+        Assert.Null(shots[2]!.AsObject()["size"]);
+
+        var reloaded = ConfigLoader.Load(fixture.ConfigPath);
+        Assert.True(reloaded.IsValid, reloaded.DescribeErrors());
+        Assert.Equal(ShotSize.Waist, reloaded.Config!.Shots[1].Size);
+        Assert.Null(reloaded.Config.Shots[2].Size);
+    }
+
+    [Fact]
     public void A_duplicate_name_on_the_same_camera_is_refused_and_the_file_is_unchanged()
     {
         using var fixture = new ConfigFixture(ConfigJson);

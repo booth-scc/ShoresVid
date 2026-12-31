@@ -30,6 +30,8 @@ internal sealed class ViscaCameraTransport : ICameraTransport
     private CameraConnectionState _state = CameraConnectionState.Connecting;
     private CameraPosition? _lastPosition;
     private PendingMove? _inFlight;
+    private PendingSteer? _pendingSteer;
+    private PendingSteer? _steeringInFlight;
     private uint _nextSequence = 1;
     private DateTimeOffset _lastCommandAt = DateTimeOffset.MinValue;
     private DateTimeOffset _lastPollAt = DateTimeOffset.MinValue;
@@ -111,6 +113,13 @@ internal sealed class ViscaCameraTransport : ICameraTransport
     public Task<CameraMoveResult> ZoomToAsync(ushort zoomCounts, CancellationToken cancellationToken = default) =>
         OfferMove(ViscaCommands.ZoomAbsolute(zoomCounts), "absolute zoom move", cancellationToken);
 
+    public Task<CameraMoveResult> FollowSteerAsync(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken = default) =>
+        OfferFollowSteer(panVelocity, tiltVelocity, zoomCounts, cancellationToken);
+
     public async Task<CameraPosition?> PollPositionAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _disposed) != 0)
@@ -132,11 +141,16 @@ internal sealed class ViscaCameraTransport : ICameraTransport
 
         List<PendingMove> dropped;
         PendingMove? inFlight;
+        PendingSteer? pendingSteer;
+        PendingSteer? steeringInFlight;
         lock (_gate)
         {
             dropped = [.. _queue];
             _queue.Clear();
             inFlight = _inFlight;
+            pendingSteer = _pendingSteer;
+            _pendingSteer = null;
+            steeringInFlight = _steeringInFlight;
         }
 
         foreach (var move in dropped)
@@ -153,7 +167,21 @@ internal sealed class ViscaCameraTransport : ICameraTransport
                 "a stop preempted the move in flight"));
         }
 
-        if (dropped.Count > 0 || inFlight is not null)
+        if (pendingSteer is not null)
+        {
+            CompleteSteer(pendingSteer, new CameraMoveResult(
+                CameraMoveOutcome.Preempted,
+                "a stop preempted the Follow steering before it was sent"));
+        }
+
+        if (steeringInFlight is not null)
+        {
+            CompleteSteer(steeringInFlight, new CameraMoveResult(
+                CameraMoveOutcome.Preempted,
+                "a stop preempted the Follow steering in flight"));
+        }
+
+        if (dropped.Count > 0 || inFlight is not null || pendingSteer is not null || steeringInFlight is not null)
         {
             _log.Information(
                 "camera.transport.stop.preempted",
@@ -175,11 +203,16 @@ internal sealed class ViscaCameraTransport : ICameraTransport
 
         List<PendingMove> queued;
         PendingMove? inFlight;
+        PendingSteer? pendingSteer;
+        PendingSteer? steeringInFlight;
         lock (_gate)
         {
             queued = [.. _queue];
             _queue.Clear();
             inFlight = _inFlight;
+            pendingSteer = _pendingSteer;
+            _pendingSteer = null;
+            steeringInFlight = _steeringInFlight;
         }
 
         foreach (var move in queued)
@@ -194,6 +227,20 @@ internal sealed class ViscaCameraTransport : ICameraTransport
             inFlight.Completion.TrySetResult(new CameraMoveResult(
                 CameraMoveOutcome.Shutdown,
                 "the transport was disposed during the move"));
+        }
+
+        if (pendingSteer is not null)
+        {
+            CompleteSteer(pendingSteer, new CameraMoveResult(
+                CameraMoveOutcome.Shutdown,
+                "the transport was disposed before the Follow steering was sent"));
+        }
+
+        if (steeringInFlight is not null)
+        {
+            CompleteSteer(steeringInFlight, new CameraMoveResult(
+                CameraMoveOutcome.Shutdown,
+                "the transport was disposed during Follow steering"));
         }
 
         using var stopBudget = new CancellationTokenSource(_options.ShutdownStopBudget);
@@ -305,10 +352,93 @@ internal sealed class ViscaCameraTransport : ICameraTransport
             ("camera", _cameraId));
     }
 
+    private Task<CameraMoveResult> OfferFollowSteer(
+        int panVelocity,
+        int tiltVelocity,
+        int zoomCounts,
+        CancellationToken cancellationToken)
+    {
+        if (zoomCounts is < 0 or > ViscaCommands.ZoomPositionMax)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(zoomCounts),
+                zoomCounts,
+                $"Follow steering zoom must be 0-0x{ViscaCommands.ZoomPositionMax:X4}; the raw position field is not trusted.");
+        }
+
+        var steer = new PendingSteer(panVelocity, tiltVelocity, zoomCounts);
+
+        lock (_gate)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Task.FromResult(new CameraMoveResult(
+                    CameraMoveOutcome.Shutdown,
+                    "the transport was disposed"));
+            }
+
+            if (_state == CameraConnectionState.Offline)
+            {
+                return Task.FromResult(new CameraMoveResult(
+                    CameraMoveOutcome.Offline,
+                    "the camera is offline; the Follow steering was not sent"));
+            }
+
+            // Only the latest tick matters: a newer tick supersedes the older pending one rather
+            // than growing a queue, and any older in-flight tick reports Preempted.
+            if (_pendingSteer is not null)
+            {
+                CompleteSteer(_pendingSteer, new CameraMoveResult(
+                    CameraMoveOutcome.Preempted,
+                    "a newer Follow steering tick superseded this one before it was sent"));
+            }
+
+            if (_steeringInFlight is not null)
+            {
+                CompleteSteer(_steeringInFlight, new CameraMoveResult(
+                    CameraMoveOutcome.Preempted,
+                    "a newer Follow steering tick superseded this one"));
+            }
+
+            _pendingSteer = steer;
+        }
+
+        steer.Registration = cancellationToken.Register(() => CancelPendingSteer(steer));
+        _moveSignal.Release();
+        return steer.Completion.Task;
+    }
+
+    private void CancelPendingSteer(PendingSteer steer)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_pendingSteer, steer))
+            {
+                return;
+            }
+
+            _pendingSteer = null;
+        }
+
+        CompleteSteer(steer, new CameraMoveResult(
+            CameraMoveOutcome.Cancelled,
+            "the caller cancelled the Follow steering before it was sent"));
+        _log.Information(
+            "camera.transport.follow-steer.cancelled",
+            $"Camera {_cameraId} cancelled a queued Follow steering tick.",
+            ("camera", _cameraId));
+    }
+
     private static void Complete(PendingMove move, CameraMoveResult result)
     {
         move.Completion.TrySetResult(result);
         move.Registration.Dispose();
+    }
+
+    private static void CompleteSteer(PendingSteer steer, CameraMoveResult result)
+    {
+        steer.Completion.TrySetResult(result);
+        steer.Registration.Dispose();
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -431,23 +561,57 @@ internal sealed class ViscaCameraTransport : ICameraTransport
 
             while (true)
             {
-                PendingMove? move;
+                PendingMove? move = null;
+                PendingSteer? steer = null;
                 lock (_gate)
                 {
-                    if (_queue.Count == 0)
+                    if (_pendingSteer is not null)
+                    {
+                        steer = _pendingSteer;
+                        _pendingSteer = null;
+                        _steeringInFlight = steer;
+                    }
+                    else if (_queue.Count > 0)
+                    {
+                        move = _queue[0];
+                        _queue.RemoveAt(0);
+                        _inFlight = move;
+                    }
+                    else
                     {
                         break;
                     }
-
-                    move = _queue[0];
-                    _queue.RemoveAt(0);
-                    _inFlight = move;
                 }
 
                 CameraMoveResult result;
+                if (steer is not null)
+                {
+                    try
+                    {
+                        result = await SendSteerAsync(steer, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        result = new CameraMoveResult(
+                            CameraMoveOutcome.Shutdown,
+                            "the transport shut down during Follow steering");
+                    }
+
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_steeringInFlight, steer))
+                        {
+                            _steeringInFlight = null;
+                        }
+                    }
+
+                    CompleteSteer(steer, result);
+                    continue;
+                }
+
                 try
                 {
-                    result = await SendMoveAsync(move, cancellationToken).ConfigureAwait(false);
+                    result = await SendMoveAsync(move!, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -464,10 +628,68 @@ internal sealed class ViscaCameraTransport : ICameraTransport
                     }
                 }
 
-                Complete(move, result);
+                Complete(move!, result);
             }
         }
     }
+
+    private async Task<CameraMoveResult> SendSteerAsync(
+        PendingSteer steer,
+        CancellationToken cancellationToken)
+    {
+        if (steer.Completion.Task.IsCompleted)
+        {
+            return new CameraMoveResult(
+                CameraMoveOutcome.Preempted,
+                "a newer Follow steering tick superseded this one before it was sent");
+        }
+
+        var panTilt = await ConverseAsync(
+            ViscaCommands.PanTiltVelocity(steer.PanVelocity, steer.TiltVelocity),
+            ViscaPacketType.Command,
+            expectPosition: false,
+            cancellationToken).ConfigureAwait(false);
+
+        var panTiltResult = MapSteerConversation(panTilt, "pan/tilt velocity");
+        if (!panTiltResult.Succeeded)
+        {
+            return panTiltResult;
+        }
+
+        if (steer.Completion.Task.IsCompleted)
+        {
+            return new CameraMoveResult(
+                CameraMoveOutcome.Preempted,
+                "a newer Follow steering tick superseded this one");
+        }
+
+        var zoom = await ConverseAsync(
+            ViscaCommands.ZoomAbsolute((ushort)steer.ZoomCounts),
+            ViscaPacketType.Command,
+            expectPosition: false,
+            cancellationToken).ConfigureAwait(false);
+
+        return MapSteerConversation(zoom, "absolute zoom");
+    }
+
+    private CameraMoveResult MapSteerConversation(ConversationResult conversation, string what) =>
+        conversation.Status switch
+        {
+            ConversationStatus.Completed => new CameraMoveResult(
+                CameraMoveOutcome.Completed,
+                $"camera {_cameraId} completed the Follow {what}"),
+            ConversationStatus.CameraError when conversation.Error?.Code == 0x03 =>
+                new CameraMoveResult(CameraMoveOutcome.BufferFull, conversation.Error!.Description),
+            ConversationStatus.CameraError =>
+                new CameraMoveResult(CameraMoveOutcome.Rejected, conversation.Error!.Description),
+            ConversationStatus.Cancelled => new CameraMoveResult(
+                CameraMoveOutcome.Shutdown,
+                "the transport shut down during Follow steering"),
+            ConversationStatus.SendFailed => new CameraMoveResult(
+                CameraMoveOutcome.Failed,
+                conversation.Detail),
+            _ => new CameraMoveResult(CameraMoveOutcome.TimedOut, conversation.Detail),
+        };
 
     private async Task<CameraMoveResult> SendMoveAsync(PendingMove move, CancellationToken cancellationToken)
     {
@@ -991,10 +1213,13 @@ internal sealed class ViscaCameraTransport : ICameraTransport
     private void AbandonQueuedMoves()
     {
         List<PendingMove> dropped;
+        PendingSteer? droppedSteer;
         lock (_gate)
         {
             dropped = [.. _queue];
             _queue.Clear();
+            droppedSteer = _pendingSteer;
+            _pendingSteer = null;
         }
 
         foreach (var move in dropped)
@@ -1004,7 +1229,14 @@ internal sealed class ViscaCameraTransport : ICameraTransport
                 "the camera went offline before the move was sent"));
         }
 
-        if (dropped.Count > 0)
+        if (droppedSteer is not null)
+        {
+            CompleteSteer(droppedSteer, new CameraMoveResult(
+                CameraMoveOutcome.Offline,
+                "the camera went offline before the Follow steering was sent"));
+        }
+
+        if (dropped.Count > 0 || droppedSteer is not null)
         {
             _log.Warning(
                 "camera.transport.queue.cleared",
@@ -1054,6 +1286,20 @@ internal sealed class ViscaCameraTransport : ICameraTransport
         public byte[] Payload { get; } = payload;
 
         public string What { get; } = what;
+
+        public TaskCompletionSource<CameraMoveResult> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationTokenRegistration Registration { get; set; }
+    }
+
+    private sealed class PendingSteer(int panVelocity, int tiltVelocity, int zoomCounts)
+    {
+        public int PanVelocity { get; } = panVelocity;
+
+        public int TiltVelocity { get; } = tiltVelocity;
+
+        public int ZoomCounts { get; } = zoomCounts;
 
         public TaskCompletionSource<CameraMoveResult> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);

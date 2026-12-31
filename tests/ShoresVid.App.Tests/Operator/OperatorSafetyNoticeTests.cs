@@ -48,6 +48,27 @@ public class OperatorSafetyNoticeTests
         Assert.Contains("no reply to stop", screen.NoticeText);
     }
 
+    [Theory]
+    [InlineData(SafetyStopCause.VolunteerStop, "volunteer stopped Follow")]
+    [InlineData(SafetyStopCause.LeftNextOrLive, "no longer on Next or Live")]
+    [InlineData(SafetyStopCause.SwitcherUnknown, "switcher state is unknown")]
+    public void A_Follow_stop_cause_is_reported_in_the_notice(SafetyStopCause cause, string expected)
+    {
+        var safety = new FakeSafetyStops();
+        var screen = ScreenFactory.Create(
+            Stable(1, 3),
+            TestConfig.OnlineCommands(),
+            ScreenFactory.HealthyPreviews(),
+            safetyStops: safety);
+
+        safety.Raise(cause, SafetyStopDelivery.Delivered);
+        screen.Refresh();
+
+        Assert.Contains("Cam-3 stopped", screen.NoticeText);
+        Assert.Contains(expected, screen.NoticeText);
+        Assert.Contains("acknowledged the stop", screen.NoticeText);
+    }
+
     [Fact]
     public void A_skipped_stop_changes_nothing_on_screen()
     {
