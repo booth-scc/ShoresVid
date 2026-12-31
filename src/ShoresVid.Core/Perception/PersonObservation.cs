@@ -25,6 +25,12 @@ public sealed record PersonObservation(
     double Confidence,
     IReadOnlyList<PoseKeypoint> Keypoints)
 {
+    /// <summary>
+    /// The torso appearance histogram computed from the frame this observation came from, when
+    /// perception supplies it. The identity tracker uses it to tell the bound person from a
+    /// stranger while Lost, even when the steering loop has no frame pixels of its own.
+    /// </summary>
+    public SpatialHsvHistogram? Appearance { get; init; }
     public const int CocoKeypointCount = 17;
     public const int Nose = 0;
     public const int LeftEye = 1;

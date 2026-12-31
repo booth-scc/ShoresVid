@@ -12,10 +12,10 @@ signpost, not a replacement.
 | Switcher | `src/ShoresVid.Core/Switcher` | ATEM Live/Next, transitions, fail-closed unknown | `ISwitcherState`, `SwitcherSnapshot`, `AtemSwitcher`, `SwitcherInputMap` |
 | Cameras | `src/ShoresVid.Core/Cameras` | VISCA wire, pacing, positions, stops | `CameraPosition`, `CameraConnectionState` — **the transport itself is internal** |
 | Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard, guarded Follow steering and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
-| Follow geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller, identity tracker over perception observations | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController`, `PersonTracker`, `TrackerOptions`, `FramingPoint`, `TrackerUpdate`, `SpatialHsvHistogram` |
+| Follow runtime and geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller, identity tracker over perception observations, the Follow runtime sessions and steering-count conversion | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController`, `PersonTracker`, `TrackerOptions`, `FramingPoint`, `TrackerUpdate`, `SpatialHsvHistogram`, `FollowRuntime`, `IFollowRuntime`, `FollowCameraState`, `SteeringConverter` |
 | Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss and Follow ends | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
 | Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown, bounded latest-frame tap | `PreviewEngine`, `IPreviewSource`, `PreviewFrame`, `PreviewFrameTap` |
-| Perception | `src/ShoresVid.Core/Perception` | ONNX model loading and provider selection, preprocessing/decode, per-Camera schedule, pre-warm and observation snapshots | `PerceptionEngine`, `IPerceptionPort`, `PerceptionAvailability`, `PersonObservation` |
+| Perception | `src/ShoresVid.Core/Perception` | ONNX model loading and provider selection, preprocessing/decode, per-Camera schedule, pre-warm, observation snapshots and per-Camera fault status | `PerceptionEngine`, `IPerceptionPort`, `PerceptionAvailability`, `PerceptionCameraStatus`, `PersonObservation` |
 | Logging | `src/ShoresVid.Core/Logging` | structured events and the rolling file | `IAppLog` |
 | Operator screen | `src/ShoresVid.App/Operator` | view models, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel` |
 
@@ -65,7 +65,8 @@ Avalonia reference; the app is a thin shell over its view models.
 - **One receiver per Camera, one bounded tap.** `PreviewEngine` opens one NDI receiver per Camera;
   each receiver feeds a one-frame `PreviewFrameTap` with a **copy** of the Preview frame, so the tile
   keeps its own pooled frame and Follow never opens a second receiver. The tap keeps at most one
-  frame, drops stale frames, and the consumer disposes its taken copy before the tick ends.
+  frame, drops stale frames, exposes a non-consuming `HasFreshFrame` freshness check for the Follow
+  start prerequisite, and the consumer disposes its taken copy before the tick ends.
 - **Perception is Core-only and only for following Cameras.** `ShoresVid.Core.Perception` has no
   Avalonia reference and no NDI handle; it reads the 640x360 BGRA/BGRX Preview grid through the tap.
   ONNX Runtime 1.24.4 DirectML is tried first with a tested CPU fallback; sessions are pre-warmed on
@@ -73,8 +74,24 @@ Avalonia reference; the app is a thin shell over its view models.
   person crops. Missing/corrupt models or an unusable runtime are a named `PerceptionAvailability`
   reason while the rest of the app opens; stale or missing frames produce no observation; a slow
   frame or perception fault is logged and reported as no observation without blocking the 10 Hz
-  steering loop or crashing the screen. Non-following Cameras run no inference; the app never
-  downloads a model or runtime at run time.
+  steering loop or crashing the screen. `PerceptionCameraStatus` carries a per-Camera fault reason
+  for the Follow runtime, and each observation carries its torso `Appearance` for the identity
+  tracker. Non-following Cameras run no inference; the app never downloads a model or runtime at
+  run time.
+- **The Follow runtime owns one session per following Camera, at most two.** `FollowRuntime` is
+  pure Core (no Avalonia, no NDI handle, no transport). Start checks the switcher, Camera online
+  and reported position, drivable calibration, receiving Picture, ready perception and the guard's
+  start policy; a Live or Next==Live start only begins on Confirm. Initial pose comes from the
+  reported position through the calibration. The 10 Hz tick takes the observation or none, steps
+  the controller, converts rates and zoom through `SteeringConverter`, and sends only through
+  `CameraCommandService.SteerFollowAsync`; a stale or missing Picture is no observation. Lost and
+  stale/missing Picture hold pose and zoom with an explicit stop; a perception fault ends Follow
+  with `PerceptionFault` and stops the Camera; offline, an unusable switcher and leaving Next/Live
+  end Follow and never resume on return. Manual zoom keeps Follow running and retargets the rule to
+  the nearest saved Shot's declared Shot size (or logs it unchanged). Nothing starts or stops
+  automatically except leaving Next/Live. The per-Camera snapshot and `FollowingCameras` list carry
+  state, Shot size, estimated geometry fields/sources, reason, stop cause, horizon basis and rule.
+  Disposal stops and disposes every Follow loop before the safety supervisor's Quit stop.
 - **The app does not move the switcher.** No staging, no cutting, no aux.
 
 ## Where to read next

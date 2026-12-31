@@ -232,6 +232,60 @@ public class PerceptionEngineTests
     }
 
     [Fact]
+    public async Task Camera_status_reports_fault_and_recovery_and_observations_carry_appearance()
+    {
+        var clock = new ManualTickClock();
+        var fake = ReadyFake();
+        var attempts = 0;
+        fake.DetectHandler = _ =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                throw new InvalidOperationException("model exploded");
+            }
+
+            return PerceptionFixtures.DetectionOutputForFrameBox(PerceptionFixtures.PersonBox);
+        };
+        var (engine, log) = await ReadyEngineAsync(fake, clock);
+        using var _engine = engine;
+        using var tap = new PreviewFrameTap("cam-1");
+
+        Assert.Equal(PerceptionCameraState.NotFollowing, engine.CameraStatus("cam-1").State);
+
+        engine.StartFollowing(tap);
+        Assert.Equal(PerceptionCameraState.Stale, engine.CameraStatus("cam-1").State);
+
+        using (var first = PerceptionFixtures.Frame(clock.Now))
+        {
+            tap.Publish(first);
+        }
+
+        await PerceptionFixtures.WaitUntilAsync(
+            () => engine.CameraStatus("cam-1").State == PerceptionCameraState.Faulted,
+            what: "faulted status");
+        var faulted = engine.CameraStatus("cam-1");
+        Assert.Contains("model exploded", faulted.Reason);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var beforeTaken = tap.TakenFrames;
+            using var frame = PerceptionFixtures.Frame(clock.Now);
+            tap.Publish(frame);
+            await PerceptionFixtures.WaitUntilAsync(
+                () => tap.TakenFrames > beforeTaken, what: $"frame taken {i + 1}");
+        }
+
+        await PerceptionFixtures.WaitUntilAsync(
+            () => engine.LatestObservations("cam-1") is { Count: > 0 }, what: "recovered observation");
+        Assert.Equal(PerceptionCameraState.Fresh, engine.CameraStatus("cam-1").State);
+        var observation = Assert.Single(engine.LatestObservations("cam-1")!);
+        Assert.NotNull(observation.Appearance);
+
+        engine.StopFollowing("cam-1");
+        Assert.Equal(PerceptionCameraState.NotFollowing, engine.CameraStatus("cam-1").State);
+    }
+
+    [Fact]
     public async Task An_unavailable_engine_runs_no_inference_and_reports_no_observation()
     {
         var log = new PerceptionRecordingLog();

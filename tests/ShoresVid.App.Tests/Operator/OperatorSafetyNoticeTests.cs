@@ -52,6 +52,7 @@ public class OperatorSafetyNoticeTests
     [InlineData(SafetyStopCause.VolunteerStop, "volunteer stopped Follow")]
     [InlineData(SafetyStopCause.LeftNextOrLive, "no longer on Next or Live")]
     [InlineData(SafetyStopCause.SwitcherUnknown, "switcher state is unknown")]
+    [InlineData(SafetyStopCause.PerceptionFault, "perception faulted while following")]
     public void A_Follow_stop_cause_is_reported_in_the_notice(SafetyStopCause cause, string expected)
     {
         var safety = new FakeSafetyStops();

@@ -27,4 +27,10 @@ public interface IPerceptionPort : IDisposable
     /// person. This method never waits for inference.
     /// </summary>
     IReadOnlyList<PersonObservation>? LatestObservations(string cameraId, TimeSpan? maxAge = null);
+
+    /// <summary>
+    /// Per-Camera health for the Follow runtime; never throws. A fault is reported with its reason
+    /// so Follow can fail closed instead of mistaking it for a Lost person.
+    /// </summary>
+    PerceptionCameraStatus CameraStatus(string cameraId);
 }

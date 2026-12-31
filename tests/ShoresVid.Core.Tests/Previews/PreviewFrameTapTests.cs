@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Previews;
+using ShoresVid.Core.Tests.Actuation;
 
 namespace ShoresVid.Core.Tests.Previews;
 
@@ -89,6 +90,35 @@ public class PreviewFrameTapTests
         var cancelled = tap.WaitForLatestAsync(Timeout.InfiniteTimeSpan, cts.Token);
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+    }
+
+    [Fact]
+    public void Freshness_tracks_the_last_published_frame_without_consuming_the_slot()
+    {
+        var clock = new ManualClock();
+        using var tap = new PreviewFrameTap("cam-1", clock);
+        Assert.False(tap.HasFreshFrame(TimeSpan.FromSeconds(2)));
+
+        using (var frame = Frame(0x77, clock.GetTimestamp()))
+        {
+            tap.Publish(frame);
+        }
+
+        Assert.True(tap.HasFreshFrame(TimeSpan.FromSeconds(2)));
+
+        // Taking the frame for perception does not make the tap look non-receiving: the last
+        // published frame's arrival is what the Follow start prerequisite checks.
+        using (var taken = tap.TryTakeLatest(TimeSpan.FromSeconds(2)))
+        {
+            Assert.NotNull(taken);
+        }
+
+        Assert.True(tap.HasFreshFrame(TimeSpan.FromSeconds(2)));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(tap.HasFreshFrame(TimeSpan.FromSeconds(2)));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(tap.HasFreshFrame(TimeSpan.FromSeconds(2)));
     }
 
     [Fact]

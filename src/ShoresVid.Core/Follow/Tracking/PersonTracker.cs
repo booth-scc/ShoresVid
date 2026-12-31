@@ -513,7 +513,7 @@ public sealed class PersonTracker
 
             var histogram = hasFrame
                 ? SpatialHsvHistogram.Compute(frameBgra, stride, width, height, box, _options)
-                : null;
+                : observation.Appearance;
             candidates.Add(new Candidate(observation, IsComplete(box), histogram));
         }
 

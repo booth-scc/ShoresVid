@@ -6,9 +6,10 @@ Ticket: [#33](https://github.com/booth-scc/ShoresVid/issues/33), part of the Fol
 [`src/ShoresVid.Core/Previews/`](../src/ShoresVid.Core/Previews/) and
 [`src/ShoresVid.Core/Perception/`](../src/ShoresVid.Core/Perception/).
 
-This ticket lands the Core perception path only. There is no Follow button, Follow runtime or camera
-steering yet; those are tickets #35 and #36. Nothing here is a claim that Follow has run on the rig,
-a Camera or the livestream PC's GPU from this ticket: the deterministic tests run offline, and the
+This page covers the Core perception path; the Core Follow runtime that consumes it is ticket #35
+([`FollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntime.cs)), while the Follow button and
+operator-screen wiring are ticket #36. Nothing here is a claim that Follow has run on the rig, a
+Camera or the livestream PC's GPU from this ticket: the deterministic tests run offline, and the
 on-disk check exercises the checked-in ONNX models when they are present. The research numbers are
 in [`docs/research/follow-perception.md`](research/follow-perception.md).
 
@@ -96,6 +97,12 @@ Frame handling on the worker is fail-safe:
 - `LatestObservations(cameraId, maxAge)` is a non-blocking read of the latest fresh list; it returns
   `null` for a stale or missing frame, a fault, or a Camera that is not following, and an empty list
   for a fresh frame with no person. `StopFollowing` cancels the worker and clears its observation.
+- `CameraStatus(cameraId)` is a non-blocking per-Camera health read (`Fresh`, `Stale`, `Faulted`,
+  `NotFollowing`) with the fault reason; a fault is reported with its reason so the Follow runtime
+  fails closed instead of mistaking it for a Lost person.
+- observations carry their torso `Appearance` histogram computed from the same frame, so the
+  identity tracker can tell the bound person from a stranger while Lost without the steering loop
+  reading the Preview tap.
 
 ## Packaging and licences
 

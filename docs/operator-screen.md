@@ -96,11 +96,12 @@ a command on it asks for confirmation; the screen never targets the outgoing cam
 confirmation is open, pressing any control (including a hold or `Save shot`) does not act and says
 *Finish or cancel the Live confirmation first.*; it never silently does nothing.
 
-**Follow is not exposed.** The Follow runtime and panel are not part of this build yet. The Core
-perception pipeline is present and its ONNX sessions are pre-warmed in the background at session
-start, but there is no Start or Stop button and no badge that could imply Follow is running; the
-layout reserves the panel and says so. Follow's binding, guarded steering, stop path, shot-size
-retarget and perception live in Core, waiting for their screen ticket.
+**Follow is not exposed on the screen yet.** The Core Follow runtime is present (ticket #35), and
+the perception pipeline's ONNX sessions are pre-warmed in the background at session start, but the
+panel and session wiring are the next ticket: there is no Start or Stop button and no badge that
+could imply Follow is running; the layout reserves the panel and says so. Follow's binding, guarded
+steering, stop path, shot-size retarget and perception live in Core, waiting for their screen
+ticket.
 
 **Next's copy names the Stream Deck.** The prototype said *goes Live only when you press CUT*. This
 screen has no CUT, so the sentence would point at a button that is not there. It now says the
@@ -123,7 +124,7 @@ lease. Pointer-down calls `BeginHold`, sends one absolute nudge immediately, rep
 **200 ms** while held, and renews the lease every **100 ms** (10 Hz). The window's 50 ms timer pumps
 both. Pointer-up, a lost pointer capture, a disabled panel, or any supervisor stop (`NextChanged`,
 `WentLive`, `LeaseLost`, `Released`, `Offline`, `Quit`, `VolunteerStop`, `LeftNextOrLive`,
-`SwitcherUnknown`) ends the hold; the supervisor's stop is shown
+`SwitcherUnknown`, `PerceptionFault`) ends the hold; the supervisor's stop is shown
 with its own cause. A Live press that raises the confirmation abandons the hold immediately — nothing
 moved, so no stop is sent — and shows one dialog, never one per repeat. If a supervisor stop
 arrives while a nudge is in flight, that generation of the hold is finished: the screen starts no

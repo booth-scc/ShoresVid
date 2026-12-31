@@ -91,6 +91,8 @@ public sealed class CameraCommandService : IAsyncDisposable
 
     internal ShotSize? FollowShotSize(string cameraId) => _guard.FollowShotSize(cameraId);
 
+    internal FollowEndInfo? LastFollowEnd(string cameraId) => _guard.LastFollowEnd(cameraId);
+
     /// <summary>
     /// The safety supervisor attaches itself as the owner of Follow stop causes. Without one (the
     /// module used on its own in tests), the service still sends the stop and logs the same event.
@@ -281,8 +283,24 @@ public sealed class CameraCommandService : IAsyncDisposable
     /// Stops Follow always: no confirmation, whatever the switcher or camera state. It ends the
     /// Follow binding and sends the explicit stop with cause VolunteerStop, reporting delivery.
     /// </summary>
-    public async Task<CommandOutcome> StopFollowAsync(
+    public Task<CommandOutcome> StopFollowAsync(
         string cameraId,
+        CancellationToken cancellationToken = default) =>
+        StopFollowForCauseAsync(
+            cameraId,
+            SafetyStopCause.VolunteerStop,
+            "the volunteer stopped Follow",
+            cancellationToken);
+
+    /// <summary>
+    /// Ends Follow with a named cause and sends the explicit stop through the same path as
+    /// <see cref="StopFollowAsync"/>. Used by the Follow runtime for a perception fault; always
+    /// permitted, no confirmation.
+    /// </summary>
+    internal async Task<CommandOutcome> StopFollowForCauseAsync(
+        string cameraId,
+        SafetyStopCause cause,
+        string reason,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cameraId);
@@ -291,17 +309,17 @@ public sealed class CameraCommandService : IAsyncDisposable
             camera.Kind != CameraKind.Ptz ||
             !_transports.ContainsKey(cameraId))
         {
-            var reason = camera is null
+            var refusal = camera is null
                 ? $"Refused: there is no camera '{cameraId}' in the configuration. Nothing was sent."
                 : $"Refused: {camera.Name} is a fixed source, so it has no camera controls. Nothing was sent.";
-            return new CommandOutcome.Refused(reason);
+            return new CommandOutcome.Refused(refusal);
         }
 
         var phase = _switcher.Current.Phase.ToString();
         var wasFollowing = _guard.EndFollow(
             cameraId,
-            SafetyStopCause.VolunteerStop,
-            "the volunteer stopped Follow",
+            cause,
+            reason,
             phase,
             queueStop: false);
 
@@ -312,9 +330,9 @@ public sealed class CameraCommandService : IAsyncDisposable
                 []);
         }
 
-        var stop = await StopForCauseAsync(cameraId, SafetyStopCause.VolunteerStop, cancellationToken)
+        var stop = await StopForCauseAsync(cameraId, cause, cancellationToken)
             .ConfigureAwait(false);
-        return StopOutcomeToCommand(camera.Name, SafetyStopCause.VolunteerStop, stop);
+        return StopOutcomeToCommand(camera.Name, cause, stop);
     }
 
     /// <summary>

@@ -71,8 +71,8 @@ in the app composition test. The production App assembly is not a friend.
 - **Stop Follow** always passes without a confirmation, including a following Camera on Live that is
   not on Next. It ends the binding and sends the explicit stop with cause `VolunteerStop`, reporting
   the delivery outcome rather than assuming it. Every Follow ending writes one structured
-  `safety.stop` event carrying the cause (`VolunteerStop`, `LeftNextOrLive`, `SwitcherUnknown`, or the
-  reused `Offline` and `Quit`).
+  `safety.stop` event carrying the cause (`VolunteerStop`, `LeftNextOrLive`, `SwitcherUnknown`, the
+  runtime's `PerceptionFault`, or the reused `Offline` and `Quit`).
 
 ## Units and copy
 
@@ -106,9 +106,10 @@ by parsing prose.
 ## What is not here
 
 No ATEM client, no camera and no volunteer were involved; the tests use a fake `ISwitcherState`,
-fake transports and a manual `TimeProvider`. There is no perception runtime behind Follow yet; the
-binding, steering, stop path and safety causes are the seam the Follow runtime ticket will drive.
-One confirmation may be waiting at a time; issuing another replaces it. The guard is a library
-seam; the operator screen
-([#16](https://github.com/booth-scc/ShoresVid/issues/16), [`operator-screen.md`](operator-screen.md))
-drives it through `CameraCommandService` and reads camera link state, never a transport.
+fake transports and a manual `TimeProvider`. The Core Follow runtime
+([`FollowRuntime`](../src/ShoresVid.Core/Follow/FollowRuntime.cs)) drives the binding, steering,
+stop path and safety causes over the guard's entry points; it never bypasses the guard. One
+confirmation may be waiting at a time; issuing another replaces it. The guard is a library seam;
+the operator screen ([#16](https://github.com/booth-scc/ShoresVid/issues/16),
+[`operator-screen.md`](operator-screen.md)) drives it through `CameraCommandService` and reads
+camera link state, never a transport.
