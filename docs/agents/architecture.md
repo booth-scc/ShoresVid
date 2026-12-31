@@ -12,7 +12,7 @@ signpost, not a replacement.
 | Switcher | `src/ShoresVid.Core/Switcher` | ATEM Live/Next, transitions, fail-closed unknown | `ISwitcherState`, `SwitcherSnapshot`, `AtemSwitcher`, `SwitcherInputMap` |
 | Cameras | `src/ShoresVid.Core/Cameras` | VISCA wire, pacing, positions, stops | `CameraPosition`, `CameraConnectionState` — **the transport itself is internal** |
 | Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard, guarded Follow steering and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
-| Follow geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController` |
+| Follow geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller, identity tracker over perception observations | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController`, `PersonTracker`, `TrackerOptions`, `FramingPoint`, `TrackerUpdate`, `SpatialHsvHistogram` |
 | Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss and Follow ends | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
 | Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown, bounded latest-frame tap | `PreviewEngine`, `IPreviewSource`, `PreviewFrame`, `PreviewFrameTap` |
 | Perception | `src/ShoresVid.Core/Perception` | ONNX model loading and provider selection, preprocessing/decode, per-Camera schedule, pre-warm and observation snapshots | `PerceptionEngine`, `IPerceptionPort`, `PerceptionAvailability`, `PersonObservation` |
@@ -50,6 +50,16 @@ Avalonia reference; the app is a thin shell over its view models.
   inversion from `mount.inverted`. The prediction horizon adds `latencyMs.commandToMotion` to the
   labelled 100 ms Preview budget only when measured, otherwise ADR 0005's 250 ms estimate; the
   position-poll lower bound is never used. Lost forgets velocity and emits the explicit stop.
+- **Identity is bound once and kept.** `PersonTracker` is pure Core with no NDI, ONNX or Avalonia
+  dependency and no wall clock. It binds the nearest confident complete person to the framing
+  point, never a partial or edge detection while a complete person is available; keeps identity by
+  a constant-velocity Kalman filter and Hungarian motion assignment on IoU and centre distance,
+  with the 3x4 spatial HSV torso histogram only as a tie-breaker for boxes within about 1.5 box
+  heights; never switches identity on one ambiguous observation (two consecutive confident
+  observations are required); coasts on the prediction for up to one second; reports **Lost** with
+  no observation to steer by beyond that; never adopts a different person while Lost; resumes the
+  same identity without a jump when it unambiguously reappears; and keeps ambiguous re-appearance
+  Lost. The same observation sequence and timestamps produce identical updates.
 - **Preview is not Picture.** Tiles and Follow read the NDI Preview; the switcher's program is what
   the congregation sees. The Maki is a fixed source, not a Camera.
 - **One receiver per Camera, one bounded tap.** `PreviewEngine` opens one NDI receiver per Camera;
