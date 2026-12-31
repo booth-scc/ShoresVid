@@ -3,6 +3,7 @@ using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Configuration;
 using ShoresVid.Core.Follow;
 using ShoresVid.Core.Logging;
+using ShoresVid.Core.Perception;
 using ShoresVid.Core.Previews;
 using ShoresVid.Core.Safety;
 using ShoresVid.Core.Switcher;
@@ -15,7 +16,8 @@ namespace ShoresVid.App.Operator;
 /// </summary>
 internal sealed record OperatorSessionTestPorts(
     Func<ISwitcherState>? CreateSwitcher = null,
-    NdiRuntimeOptions? NdiRuntimeOptions = null);
+    NdiRuntimeOptions? NdiRuntimeOptions = null,
+    string? ModelsDirectory = null);
 
 /// <summary>
 /// Wires the running app to the Core ports: the ATEM reader, the guarded camera service and the
@@ -31,6 +33,7 @@ public sealed class OperatorSession : IAsyncDisposable
     private readonly CameraCommandService? _commands;
     private readonly CameraSafetySupervisor? _safety;
     private readonly PreviewEngine? _previews;
+    private readonly PerceptionEngine? _perception;
     private readonly IReadOnlyDictionary<string, IPreviewSource> _previewSources;
     private readonly CancellationTokenSource _previewLoopStop = new();
     private Task? _previewLoop;
@@ -42,7 +45,8 @@ public sealed class OperatorSession : IAsyncDisposable
         CameraCommandService? commands,
         CameraSafetySupervisor? safety,
         PreviewEngine? previews,
-        IReadOnlyDictionary<string, IPreviewSource> previewSources)
+        IReadOnlyDictionary<string, IPreviewSource> previewSources,
+        PerceptionEngine? perception = null)
     {
         Screen = screen;
         _switcher = switcher;
@@ -50,9 +54,13 @@ public sealed class OperatorSession : IAsyncDisposable
         _safety = safety;
         _previews = previews;
         _previewSources = previewSources;
+        _perception = perception;
     }
 
     public OperatorScreenViewModel Screen { get; }
+
+    /// <summary>Perception pre-warmed at session start; the Follow panel/runtime consumes it later.</summary>
+    internal IPerceptionPort? Perception => _perception;
 
     /// <summary>
     /// The NDI teardown's report, available after <see cref="DisposeAsync"/>. The window must not
@@ -116,6 +124,9 @@ public sealed class OperatorSession : IAsyncDisposable
         var commands = new CameraCommandService(switcher, config, log, calibration: calibration);
         var safety = new CameraSafetySupervisor(commands, switcher, log, clock);
         var previews = PreviewEngine.Open(config.Cameras, config.Previews, log, ports?.NdiRuntimeOptions);
+        // Pre-warm ONNX perception off the UI thread during startup. Missing models or an
+        // unusable runtime are a named availability state; the rest of the session still opens.
+        var perception = PerceptionEngine.Open(log, ports?.ModelsDirectory);
 
         var sources = new Dictionary<string, IPreviewSource>(StringComparer.Ordinal);
         foreach (var camera in config.Cameras)
@@ -149,7 +160,8 @@ public sealed class OperatorSession : IAsyncDisposable
             new ConfigShotWriter(),
             log);
 
-        var session = new OperatorSession(screen, switcherLifetime, commands, safety, previews, sources);
+        var session = new OperatorSession(
+            screen, switcherLifetime, commands, safety, previews, sources, perception);
         session.StartPreviewLoop(log);
         return session;
     }
@@ -196,6 +208,8 @@ public sealed class OperatorSession : IAsyncDisposable
         {
             await _commands.DisposeAsync().ConfigureAwait(false);
         }
+
+        _perception?.Dispose();
 
         if (_previews is not null)
         {
