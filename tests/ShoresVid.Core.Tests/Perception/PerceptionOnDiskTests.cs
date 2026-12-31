@@ -16,7 +16,7 @@ public class PerceptionOnDiskTests
     public PerceptionOnDiskTests(ITestOutputHelper output) => _output = output;
 
     private static string ModelsDirectory =>
-        Path.Combine(FindRepositoryRoot(), "src", "ShoresVid.App", "Models");
+        TestRepository.PathTo("src", "ShoresVid.App", "Models");
 
     [ModelFilesFact]
     public void The_checked_in_models_load_on_DirectML_or_with_a_reasoned_CPU_fallback()
@@ -101,21 +101,6 @@ public class PerceptionOnDiskTests
         Assert.Equal(observation.CentreX, observation.ToTargetObservation().CentreX, 6);
         Assert.Null(engine.LatestObservations("cam-2"));
     }
-
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
-             directory is not null;
-             directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "ShoresVid.slnx")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("Could not find the repository root (ShoresVid.slnx) above the test output.");
-    }
 }
 
 /// <summary>
@@ -126,7 +111,7 @@ internal sealed class ModelFilesFactAttribute : FactAttribute
 {
     public ModelFilesFactAttribute()
     {
-        var directory = Path.Combine(FindRepositoryRoot(), "src", "ShoresVid.App", "Models");
+        var directory = TestRepository.PathTo("src", "ShoresVid.App", "Models");
         var missing = new[] { PerceptionModelFiles.DetectorFile, PerceptionModelFiles.PoseFile }
             .Where(file => !File.Exists(Path.Combine(directory, file)))
             .ToArray();
@@ -136,20 +121,5 @@ internal sealed class ModelFilesFactAttribute : FactAttribute
                 $"Model file(s) {string.Join(", ", missing)} are absent from '{directory}', so the " +
                 "real ONNX check cannot run. No test downloads a model.";
         }
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
-             directory is not null;
-             directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "ShoresVid.slnx")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("Could not find the repository root (ShoresVid.slnx) above the test output.");
     }
 }

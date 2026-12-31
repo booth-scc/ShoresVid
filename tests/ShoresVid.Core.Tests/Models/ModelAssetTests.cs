@@ -11,8 +11,8 @@ namespace ShoresVid.Core.Tests.Models;
 /// </summary>
 public class ModelAssetTests
 {
-    private static readonly string ModelsDirectory = Path.Combine(
-        FindRepositoryRoot(), "src", "ShoresVid.App", "Models");
+    private static readonly string ModelsDirectory =
+        TestRepository.PathTo("src", "ShoresVid.App", "Models");
 
     [Fact]
     public void The_provenance_manifest_matches_the_model_files_on_disk()
@@ -89,7 +89,7 @@ public class ModelAssetTests
     [Fact]
     public void Notice_and_licence_files_name_both_models_and_their_upstream_projects()
     {
-        var notice = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "NOTICE"));
+        var notice = File.ReadAllText(TestRepository.PathTo("NOTICE"));
         var licences = File.ReadAllText(Path.Combine(ModelsDirectory, "LICENSES.md"));
         var apache = File.ReadAllText(Path.Combine(ModelsDirectory, "LICENSE-APACHE-2.0.txt"));
 
@@ -170,17 +170,4 @@ public class ModelAssetTests
 
     private static JsonDocument ReadProvenance() =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(ModelsDirectory, "provenance.json")));
-
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "ShoresVid.slnx")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("Could not find the repository root (ShoresVid.slnx) above the test output.");
-    }
 }

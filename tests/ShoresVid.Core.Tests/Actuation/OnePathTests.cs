@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.ML.OnnxRuntime;
 using ShoresVid.Core.Actuation;
 using ShoresVid.Core.Cameras;
 using ShoresVid.Core.Cameras.Visca;
@@ -310,6 +311,203 @@ public class OnePathTests
                 }
             }
         }
+    }
+
+    [Fact]
+    public void No_public_Core_api_exposes_an_ONNX_Avalonia_NDI_or_transport_type_anywhere()
+    {
+        var exported = typeof(CameraCommandService).Assembly.GetExportedTypes();
+        var violations = FindForbiddenSurfaceReferences(exported).ToArray();
+        Assert.True(
+            violations.Length == 0,
+            "Forbidden types leaked through the public Core surface:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void The_public_surface_scanner_catches_a_leaky_type()
+    {
+        var violations = FindForbiddenSurfaceReferences([typeof(LeakyPublicSurface)]).ToArray();
+        Assert.Contains(violations, violation => violation.Contains("InferenceSession", StringComparison.Ordinal));
+        Assert.Contains(violations, violation => violation.Contains("ICameraTransport", StringComparison.Ordinal));
+        Assert.Contains(violations, violation => violation.Contains("NdiRuntime", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<string> FindForbiddenSurfaceReferences(IEnumerable<Type> types)
+    {
+        var coreAssembly = typeof(CameraCommandService).Assembly;
+        foreach (var owner in types)
+        {
+            foreach (var (member, referenced) in SurfaceTypes(owner))
+            {
+                foreach (var candidate in Expand(referenced))
+                {
+                    if (IsForbiddenSurfaceType(candidate, coreAssembly, owner))
+                    {
+                        yield return $"{owner.FullName}.{member} exposes {candidate.FullName ?? candidate.Name}";
+                    }
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<(string Member, Type Referenced)> SurfaceTypes(Type owner)
+    {
+        if (owner.BaseType is { } baseType)
+        {
+            yield return ("<base>", baseType);
+        }
+
+        foreach (var implemented in owner.GetInterfaces())
+        {
+            yield return ("<interface>", implemented);
+        }
+
+        const BindingFlags declaredPublic =
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        foreach (var field in owner.GetFields(declaredPublic))
+        {
+            yield return (field.Name, field.FieldType);
+        }
+
+        foreach (var property in owner.GetProperties(declaredPublic))
+        {
+            yield return (property.Name, property.PropertyType);
+        }
+
+        foreach (var eventInfo in owner.GetEvents(declaredPublic))
+        {
+            if (eventInfo.EventHandlerType is { } handlerType)
+            {
+                yield return (eventInfo.Name, handlerType);
+            }
+        }
+
+        foreach (var constructor in owner.GetConstructors(BindingFlags.Public | BindingFlags.Instance))
+        {
+            foreach (var parameter in constructor.GetParameters())
+            {
+                yield return ($"ctor({parameter.Name})", parameter.ParameterType);
+            }
+        }
+
+        foreach (var method in owner.GetMethods(declaredPublic))
+        {
+            yield return ($"{method.Name}<return>", method.ReturnType);
+            foreach (var parameter in method.GetParameters())
+            {
+                yield return ($"{method.Name}({parameter.Name})", parameter.ParameterType);
+            }
+
+            foreach (var genericArgument in method.GetGenericArguments())
+            {
+                yield return ($"{method.Name}<T>", genericArgument);
+            }
+        }
+    }
+
+    private static IEnumerable<Type> Expand(Type root)
+    {
+        var seen = new HashSet<Type>();
+        var pending = new Stack<Type>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (!seen.Add(current))
+            {
+                continue;
+            }
+
+            yield return current;
+
+            if (current.IsGenericParameter)
+            {
+                foreach (var constraint in current.GetGenericParameterConstraints())
+                {
+                    pending.Push(constraint);
+                }
+
+                continue;
+            }
+
+            if (current.HasElementType && current.GetElementType() is { } element)
+            {
+                pending.Push(element);
+            }
+
+            if (current.IsGenericType)
+            {
+                foreach (var argument in current.GetGenericArguments())
+                {
+                    pending.Push(argument);
+                }
+            }
+        }
+    }
+
+    private static bool IsForbiddenSurfaceType(Type type, Assembly coreAssembly, Type owner)
+    {
+        if (type.IsGenericParameter)
+        {
+            return false;
+        }
+
+        var fullName = type.FullName ?? type.Name;
+        if (fullName.StartsWith("Microsoft.ML.OnnxRuntime", StringComparison.Ordinal) ||
+            fullName.StartsWith("Avalonia", StringComparison.Ordinal) ||
+            fullName.StartsWith("Processing.NDI", StringComparison.Ordinal) ||
+            type.Name.Contains("InferenceSession", StringComparison.Ordinal) ||
+            type.Name.Contains("NdiLib", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (type.Assembly == coreAssembly && !type.IsVisible)
+        {
+            return true;
+        }
+
+        if (type == typeof(ICameraTransport) ||
+            type == typeof(ViscaCameraTransport) ||
+            type.Name.Contains("Transport", StringComparison.Ordinal) ||
+            fullName == "ShoresVid.Core.Actuation.FollowSteer")
+        {
+            return true;
+        }
+
+        if (fullName.StartsWith("ShoresVid.Core.Cameras.Visca", StringComparison.Ordinal) &&
+            type != typeof(ViscaCameraOptions))
+        {
+            return true;
+        }
+
+        var ownerNamespace = owner.Namespace ?? string.Empty;
+        if (type.Name.StartsWith("Ndi", StringComparison.Ordinal) &&
+            !ownerNamespace.StartsWith("ShoresVid.Core.Previews", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if ((ownerNamespace is "ShoresVid.Core.Follow" or "ShoresVid.Core.Perception") &&
+            fullName.StartsWith("ShoresVid.Core.Cameras.Visca", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private sealed class LeakyPublicSurface
+    {
+        public InferenceSession? Session { get; set; }
+
+        public ICameraTransport? Transport { get; set; }
+
+        public ShoresVid.Core.Previews.NdiRuntime? NdiRuntime { get; set; }
     }
 
     private static string TypeName(Type type) =>
