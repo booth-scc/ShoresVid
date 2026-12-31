@@ -31,6 +31,18 @@ artifact built by build/pack.ps1 carries Processing.NDI.Lib.x64.dll and
 Processing.NDI.Lib.Licenses.txt inside the application folder, which the NDI licence permits; see
 docs/distribution/ndi-licence.md.
 
+ONNX Runtime and DirectML
+-------------------------
+ShoresVid uses ONNX Runtime 1.24.4 (`Microsoft.ML.OnnxRuntime.DirectML` and
+`Microsoft.ML.OnnxRuntime.Managed`, MIT, Copyright (c) Microsoft Corporation) with the DirectML
+execution provider from `Microsoft.AI.DirectML` 1.15.4 (DirectML redistributable, Microsoft
+Corporation, under the Microsoft DirectML license terms). The CPU execution provider is the tested
+fallback when DirectML is unavailable. The licence texts and third-party notices ship inside the
+application's `Licenses` folder: `ONNX-RUNTIME-LICENSE.txt`,
+`ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt`, `DIRECTML-LICENSE.txt`, `DIRECTML-LICENSE-CODE.txt` and
+`DIRECTML-THIRD-PARTY-NOTICES.txt`. These packages are redistributed inside the app folder; the app
+never downloads a runtime or a model at runtime.
+
 Perception models
 -----------------
 The model files shipped in the application's Models folder are ONNX exports from open-mmlab projects,

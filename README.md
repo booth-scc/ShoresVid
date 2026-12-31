@@ -8,8 +8,8 @@ Start with [`GLOSSARY.md`](GLOSSARY.md) for the vocabulary and [`docs/adr/`](doc
 decisions. The artifacts so far:
 
 - [`src/`](src/) and [`tests/`](tests/) — the v1 app: `ShoresVid.Core` (config, logging, the ATEM
-  reader, the camera transport, the Actuation guard and NDI previews), `ShoresVid.App` (the
-  operator screen) and xunit tests.
+  reader, the camera transport, the Actuation guard, NDI previews and the Core perception pipeline),
+  `ShoresVid.App` (the operator screen) and xunit tests.
 - [`docs/operator-screen.md`](docs/operator-screen.md) and
   [`docs/operator-screen-failure-states.md`](docs/operator-screen-failure-states.md) — the operator
   screen, what it says when a port fails, and the banner precedence.
@@ -68,9 +68,11 @@ chrome, and `Ctrl+Shift+Q` leaves it. Details in
 This build is the operator screen: on a valid config it connects to the ATEM, the four cameras and
 the NDI previews, shows Live and Next, and moves the Camera on Next through the Actuation guard. A
 Live move asks for confirmation on every command. It does not stage or cut — Companion keeps the
-switcher — and it does not expose Follow yet. If the switcher, a camera or a preview fails, the
-screen says so, disables what cannot act, and clears itself when the port recovers; the wording is in
+switcher — and it does not expose Follow yet (the Core perception pipeline is pre-warmed in the
+background; see [`docs/perception.md`](docs/perception.md)). If the switcher, a camera or a preview
+fails, the screen says so, disables what cannot act, and clears itself when the port recovers; the
+wording is in
 [`docs/operator-screen-failure-states.md`](docs/operator-screen-failure-states.md).
 
-Third-party credits — churchfront-video, the Figtree font and the NDI runtime/SDK — are in
-[`NOTICE`](NOTICE).
+Third-party credits — churchfront-video, the Figtree font, the NDI runtime/SDK, ONNX
+Runtime/DirectML and the perception models — are in [`NOTICE`](NOTICE).

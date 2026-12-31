@@ -96,10 +96,11 @@ a command on it asks for confirmation; the screen never targets the outgoing cam
 confirmation is open, pressing any control (including a hold or `Save shot`) does not act and says
 *Finish or cancel the Live confirmation first.*; it never silently does nothing.
 
-**Follow is not exposed.** The perception runtime is not part of this build. There is no Start or
-Stop button and no badge that could imply Follow is running; the layout reserves the panel and says
-so. Follow's binding, guarded steering, stop path and shot-size retarget live in Core, waiting for
-their screen ticket.
+**Follow is not exposed.** The Follow runtime and panel are not part of this build yet. The Core
+perception pipeline is present and its ONNX sessions are pre-warmed in the background at session
+start, but there is no Start or Stop button and no badge that could imply Follow is running; the
+layout reserves the panel and says so. Follow's binding, guarded steering, stop path, shot-size
+retarget and perception live in Core, waiting for their screen ticket.
 
 **Next's copy names the Stream Deck.** The prototype said *goes Live only when you press CUT*. This
 screen has no CUT, so the sentence would point at a button that is not there. It now says the

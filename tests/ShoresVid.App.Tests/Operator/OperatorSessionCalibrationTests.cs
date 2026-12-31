@@ -193,5 +193,6 @@ public sealed class OperatorSessionCalibrationTests : IDisposable
     private static OperatorSessionTestPorts TestPorts(ISwitcherState switcher) =>
         new(
             CreateSwitcher: () => switcher,
-            NdiRuntimeOptions: new NdiRuntimeOptions(SearchDirectories: []));
+            NdiRuntimeOptions: new NdiRuntimeOptions(SearchDirectories: []),
+            ModelsDirectory: Path.Combine(Path.GetTempPath(), "shoresvid-missing-models-for-app-tests"));
 }

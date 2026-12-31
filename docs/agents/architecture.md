@@ -14,7 +14,8 @@ signpost, not a replacement.
 | Actuation | `src/ShoresVid.Core/Actuation` | the Actuation guard, guarded Follow steering and the one command path | `CameraCommandService`, `CameraCommand` records, `CommandOutcome` |
 | Follow geometry | `src/ShoresVid.Core/Follow` | calibration loading and drive gate, Preview geometry, target observation/motion, Framing rule and controller | `CalibrationSet`, `CameraCalibration`, `CameraSetup`, `PreviewGeometry`, `FramingRule`, `FramingController` |
 | Safety | `src/ShoresVid.Core/Safety` | stops on quit, Next change, went-Live, lease loss and Follow ends | `CameraSafetySupervisor`, `SafetyOptions`, `SafetyStopCause` |
-| Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown | `PreviewEngine`, `IPreviewSource`, `PreviewFrame` |
+| Previews | `src/ShoresVid.Core/Previews` | NDI discovery/receive, frame buffers, shutdown, bounded latest-frame tap | `PreviewEngine`, `IPreviewSource`, `PreviewFrame`, `PreviewFrameTap` |
+| Perception | `src/ShoresVid.Core/Perception` | ONNX model loading and provider selection, preprocessing/decode, per-Camera schedule, pre-warm and observation snapshots | `PerceptionEngine`, `IPerceptionPort`, `PerceptionAvailability`, `PersonObservation` |
 | Logging | `src/ShoresVid.Core/Logging` | structured events and the rolling file | `IAppLog` |
 | Operator screen | `src/ShoresVid.App/Operator` | view models, windows, kiosk | `OperatorSession`, `OperatorScreenViewModel` |
 
@@ -51,11 +52,24 @@ Avalonia reference; the app is a thin shell over its view models.
   position-poll lower bound is never used. Lost forgets velocity and emits the explicit stop.
 - **Preview is not Picture.** Tiles and Follow read the NDI Preview; the switcher's program is what
   the congregation sees. The Maki is a fixed source, not a Camera.
+- **One receiver per Camera, one bounded tap.** `PreviewEngine` opens one NDI receiver per Camera;
+  each receiver feeds a one-frame `PreviewFrameTap` with a **copy** of the Preview frame, so the tile
+  keeps its own pooled frame and Follow never opens a second receiver. The tap keeps at most one
+  frame, drops stale frames, and the consumer disposes its taken copy before the tick ends.
+- **Perception is Core-only and only for following Cameras.** `ShoresVid.Core.Perception` has no
+  Avalonia reference and no NDI handle; it reads the 640x360 BGRA/BGRX Preview grid through the tap.
+  ONNX Runtime 1.24.4 DirectML is tried first with a tested CPU fallback; sessions are pre-warmed on
+  a background thread at session start. Detector runs every third frame, pose every second frame on
+  person crops. Missing/corrupt models or an unusable runtime are a named `PerceptionAvailability`
+  reason while the rest of the app opens; stale or missing frames produce no observation; a slow
+  frame or perception fault is logged and reported as no observation without blocking the 10 Hz
+  steering loop or crashing the screen. Non-following Cameras run no inference; the app never
+  downloads a model or runtime at run time.
 - **The app does not move the switcher.** No staging, no cutting, no aux.
 
 ## Where to read next
 
 [`config/schema.md`](../config/schema.md) · [`../calibration/schema.md`](../../calibration/schema.md) · [`actuation-guard.md`](../actuation-guard.md) ·
 [`safety.md`](../safety.md) · [`camera-transport.md`](../camera-transport.md) ·
-[`previews/bandwidth.md`](../previews/bandwidth.md) · [`operator-screen.md`](../operator-screen.md) ·
+[`previews/bandwidth.md`](../previews/bandwidth.md) · [`perception.md`](../perception.md) · [`operator-screen.md`](../operator-screen.md) ·
 [`research/atem-bmdp.md`](../research/atem-bmdp.md) · [`research/birddog-x4-visca.md`](../research/birddog-x4-visca.md)

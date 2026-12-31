@@ -143,15 +143,66 @@ try {
     Write-Utf8NoBom (Join-Path $noLicence 'LICENSE-APACHE-2.0.txt') 'licence text'
     Assert-ModelsRefused 'without LICENSES.md' $noLicence 'LICENSES.md'
 
-    # The app project must publish the model files so they land in the app folder.
+    # The app project must publish the model files and runtime licence files into the app folder.
     $csproj = Get-Content -Path (Join-Path $repoRoot 'src\ShoresVid.App\ShoresVid.App.csproj') -Raw
-    foreach ($needle in @('Models\*.onnx', 'Models\provenance.json', 'Models\LICENSES.md', 'Models\LICENSE-APACHE-2.0.txt')) {
+    foreach ($needle in @('Models\*.onnx', 'Models\provenance.json', 'Models\LICENSES.md', 'Models\LICENSE-APACHE-2.0.txt', 'Licenses\*.txt')) {
         if ($csproj.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             throw "ShoresVid.App.csproj does not copy '$needle' into the app folder."
         }
     }
 
-    Write-Host 'PASS: ShoresVid.App.csproj publishes the perception models into the app folder.'
+    Write-Host 'PASS: ShoresVid.App.csproj publishes the perception models and runtime licences into the app folder.'
+
+    # The pinned ONNX Runtime DirectML package and its licence files must be part of the shape.
+    $coreProject = Get-Content -Path (Join-Path $repoRoot 'src\ShoresVid.Core\ShoresVid.Core.csproj') -Raw
+    if ($coreProject.IndexOf('Microsoft.ML.OnnxRuntime.DirectML', [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+        $coreProject.IndexOf('1.24.4', [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw 'ShoresVid.Core.csproj must reference Microsoft.ML.OnnxRuntime.DirectML 1.24.4.'
+    }
+
+    $licenceChecks = @{
+        'ONNX-RUNTIME-LICENSE.txt' = 'MIT License'
+        'ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt' = 'Microsoft'
+        'DIRECTML-LICENSE.txt' = 'DIRECTX MACHINE LEARNING'
+        'DIRECTML-LICENSE-CODE.txt' = 'MIT License'
+        'DIRECTML-THIRD-PARTY-NOTICES.txt' = 'Microsoft'
+    }
+    foreach ($name in $licenceChecks.Keys) {
+        $path = Join-Path $repoRoot "src\ShoresVid.App\Licenses\$name"
+        if (-not (Test-Path -Path $path -PathType Leaf)) {
+            throw "Runtime licence file is missing: $path"
+        }
+        $text = Get-Content -Path $path -Raw
+        if ($text.IndexOf($licenceChecks[$name], [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "Runtime licence file $name does not contain '$($licenceChecks[$name])'."
+        }
+    }
+
+    $notice = Get-Content -Path (Join-Path $repoRoot 'NOTICE') -Raw
+    foreach ($needle in @('ONNX Runtime', 'DirectML', 'yolox_nano_person_416.onnx', 'rtmpose_m_256x192.onnx')) {
+        if ($notice.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "NOTICE does not name '$needle'."
+        }
+    }
+
+    # pack.ps1 and install.ps1 must require the runtime, models and licence files inside the app folder.
+    foreach ($scriptName in @('build\pack.ps1', 'build\install.ps1')) {
+        $scriptText = Get-Content -Path (Join-Path $repoRoot $scriptName) -Raw
+        foreach ($needle in @(
+            'onnxruntime.dll',
+            'onnxruntime_providers_shared.dll',
+            'DirectML.dll',
+            'Microsoft.ML.OnnxRuntime.dll',
+            'Licenses/ONNX-RUNTIME-LICENSE.txt',
+            'Licenses/DIRECTML-LICENSE.txt',
+            'Models/')) {
+            if ($scriptText.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                throw "$scriptName does not require '$needle' inside the app folder."
+            }
+        }
+    }
+
+    Write-Host 'PASS: ONNX Runtime DirectML, model and licence files are part of the packed app folder shape.'
 } finally {
     Remove-Item -Path $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
